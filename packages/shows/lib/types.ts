@@ -26,6 +26,8 @@ export type ShowWorld = MoodWorld & {
   defaultLanguage?: 'en' | 'fi'
   /** Optional guidance for the mind when writing this Show's lyrics. */
   lyricGuidance?: string
+  /** Optional show-specific seed / fallback lines per arrangement part (`spoken`, `refrain`, `pre-chorus`, `outro`, `default`). */
+  extraSeeds?: Partial<Record<string, readonly string[]>>
   /** Optional opening seed lyrics for Song 1 of this Show. */
   firstLyrics?: {
     chorus: string

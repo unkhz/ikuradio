@@ -23,7 +23,7 @@ export const jouluShow: Show = {
   ui: 'joulu',
   world: jouluWorld,
   visuals: {
-    scenes: ['snowfall', 'aurora', 'candlelight', 'starlight', 'frost'],
+    scenes: ['forest', 'window', 'stove', 'aurora', 'starlight'],
     fonts: {
       display: 'Baskerville / Palatino Holiday Serif',
       lyrics: 'Iowan Old Style / Palatino Editorial Serif',

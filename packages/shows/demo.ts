@@ -6,7 +6,7 @@
 //   bun run demo:joulu
 //   PORT=3025 bun packages/shows/demo.ts joulu
 //
-// Tip: pass `?scene=snowfall|aurora|candlelight|starlight|frost` to pin a winter sky,
+// Tip: pass `?scene=forest|window|stove|aurora|starlight` to pin a winter scene,
 // or `?show=main` to compare against the original ikuradio Receiver side-by-side.
 
 import { normalize } from 'node:path'

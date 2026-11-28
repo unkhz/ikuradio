@@ -622,6 +622,9 @@ export type ExtraPartAsk = {
   say?: string
 }
 
+/** Optional show-specific seed / fallback lines per part type (`spoken`, `refrain`, `pre-chorus`, `outro`, `default`). */
+export type ExtraSeeds = Partial<Record<string, readonly string[]>>
+
 /** Writes the words for a non-classic written or spoken region, keeping its line count and fit. */
 export async function writeExtraPart(
   ask: ExtraPartAsk,
@@ -633,9 +636,28 @@ export async function writeExtraPart(
   deep: readonly string[] = [],
   lang: 'en' | 'fi' = 'en',
   guidance?: string,
+  seeds?: ExtraSeeds,
 ): Promise<string> {
   const { name, part, lines, instruction, spoken, counts, check, measure, say } = ask
-  const seed = previous || (lang === 'fi' ? 'Hiljaisen taivaan alla laulu kääntyy.' : `Under ${mood.join(' and ')}, the song turns quietly.`)
+  const defaultFiLines = [
+    'Hiljaisen taivaan alla laulu kääntyy,',
+    'valon kajo lepää lumisilla puilla,',
+    'kaukaa yössä sävel jatkaa matkaa,',
+    'lämmin rauha viipyy hiljaisuudessa.',
+  ]
+  const defaultEnLines = [
+    `Under ${mood[0] ?? 'quiet skies'}, the song holds its breath.`,
+    'Far away the melody keeps turning in the dark.',
+  ]
+  const seedPool = seeds?.[part]?.length
+    ? seeds[part]!
+    : seeds?.default?.length
+      ? seeds.default!
+      : lang === 'fi'
+        ? defaultFiLines
+        : defaultEnLines
+  const shapedPool = Array.from({ length: lines }, (_, i) => seedPool[i % seedPool.length]!)
+  const seed = previous || shapedPool.join('\n')
   const shape =
     lang === 'fi'
       ? `Kirjoita tasan ${lines} säettä suomeksi. Palauta vain säkeet.`
@@ -702,14 +724,11 @@ export async function writeExtraPart(
     advise,
     mayRepeat: !previous,
   })
-  // if the mind gave up and returned the single-line fallback seed, shape it into `lines` lines cleanly
+  // if the mind gave up and returned the fallback seed, shape it into `lines` lines cleanly
   const got = written.split('\n').filter((l) => l.trim())
   if (got.length === lines) return got.join('\n')
   if (previous) return previous
-  const fallback = Array.from({ length: lines }, (_, i) =>
-    i === 0 ? `Under ${mood[0] ?? 'quiet skies'}, the signal holds its breath.` : `Far away the song keeps turning in the dark.`,
-  )
-  return fallback.join('\n')
+  return shapedPool.join('\n')
 }
 
 /** The words a human wrote, in 2023, before the song began to write itself. */
@@ -737,7 +756,8 @@ export async function writeLyrics(
     extras,
     lang = 'en',
     guidance,
-  }: { deep?: readonly string[]; fitting?: Fitting; extras?: readonly ExtraPartAsk[]; lang?: 'en' | 'fi'; guidance?: string } = {},
+    seeds,
+  }: { deep?: readonly string[]; fitting?: Fitting; extras?: readonly ExtraPartAsk[]; lang?: 'en' | 'fi'; guidance?: string; seeds?: ExtraSeeds } = {},
 ): Promise<Lyrics> {
   // each verse tells one memory of its own; the next iteration tells the next ones
   const focuses = focusesOf(memories)
@@ -774,7 +794,7 @@ export async function writeLyrics(
         ? Promise.all(
             extras.map(async (ask, idx) => [
               ask.name,
-              await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance),
+              await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
             ] as const),
           )
         : Promise.resolve([]),

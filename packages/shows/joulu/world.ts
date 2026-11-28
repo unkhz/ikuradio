@@ -204,6 +204,30 @@ export const jouluWorld: ShowWorld = {
   },
   lyricGuidance:
     'Tämä on ikuradio Joulu — pohjoismainen ja suomalainen jouluradio. Kirjoita lämpimässä, rauhallisessa joulun hengessä: kynttilänvalo, lumi kuusien oksilla, jouluyön hiljaisuus, tähdet, lämpö sisällä, glögin ja piparkakun tuoksu, muistot ja ikuinen joululaulu.',
+  extraSeeds: {
+    spoken: [
+      'Hiljainen lumi lepää kuusien oksilla, ja kynttilä valaisee pimeän ikkunan.',
+      'Kaukana tunturin yllä syttyy tähti, kun jouluyö hengittää rauhaa.',
+      'Lämmin tupa tuoksuu havuilta ja piparkakulta, ja aika pysähtyy hetkeksi.',
+    ],
+    refrain: [
+      'Jouluyö loistaa hiljaa lumessa,',
+      'lämmin valo viipyy sydämessä.',
+    ],
+    'pre-chorus': [
+      'Kynttilän liekki nousee korkealle,',
+      'kellot kutsuvat yöhön valkeaan.',
+    ],
+    outro: [
+      'Lumi peittää hiljaa koko maan,',
+      'joulurauha jää sydämeen,',
+      'tähdet valvovat yössä.',
+    ],
+    default: [
+      'Hiljainen lumi sataa maahan,',
+      'kynttilä loistaa ikkunassa.',
+    ],
+  },
   firstLyrics: {
     firstVerse: [
       'Hiljainen lumi sataa maahan,',

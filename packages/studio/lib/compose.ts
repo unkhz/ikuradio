@@ -384,6 +384,7 @@ export async function composer(
             ...(extras?.length ? { extras } : {}),
             lang: 'fi',
             ...(world.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
+            ...(world.extraSeeds ? { seeds: world.extraSeeds } : {}),
           })
         } else {
           lyrics = seedLyrics
@@ -476,6 +477,7 @@ export async function composer(
         ...(extras?.length ? { extras } : {}),
         lang,
         ...(world?.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
+        ...(world?.extraSeeds ? { seeds: world.extraSeeds } : {}),
       })
     }
     const where: SongPlace = { number: song, began: `${place.began}`, lasts: place.lasts, arrangement: place.arrangement }
