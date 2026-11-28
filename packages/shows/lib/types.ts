@@ -1,10 +1,21 @@
 import type { Session } from 'archive'
 import type { Mood, MoodWorld } from 'mood'
+import type { TideOverrides } from 'tides'
+
+/** Perspective policy for a themed Show. */
+export type ShowPerspectives = {
+  /** Pin exact Perspectives only (disables random drawing). */
+  only?: readonly string[]
+  /** Perspectives always included on every Song while still drawing other non-clashing ones. */
+  always?: readonly string[]
+  /** Perspectives excluded from random drawing (e.g. dissonant/atonal/gravel for easy listening). */
+  exclude?: readonly string[]
+}
 
 /**
  * The musical and lyrical universe of a themed Show.
- * Extends `MoodWorld` (bands, instruments, textures, scenes, prompt guidance)
- * with show-level defaults for Studio composition.
+ * Extends `MoodWorld` (bands, instruments, textures, scenes, modes, prompt guidance)
+ * with show-level defaults for Studio composition, Tides, and Perspectives.
  */
 export type ShowWorld = MoodWorld & {
   /** The Mood the Show begins in at iteration 1. */
@@ -15,8 +26,18 @@ export type ShowWorld = MoodWorld & {
   defaultLanguage?: 'en' | 'fi'
   /** Optional guidance for the mind when writing this Show's lyrics. */
   lyricGuidance?: string
-  /** Optional Perspectives active by default when composing for this Show. */
-  defaultPerspectives?: readonly string[]
+  /** Optional opening seed lyrics for Song 1 of this Show. */
+  firstLyrics?: {
+    chorus: string
+    firstVerse: string
+    secondVerse: string
+    thirdVerse: string
+    finalChorus: string
+  }
+  /** Optional Perspective policy (`always`, `exclude`, or `only`) for this Show. */
+  perspectives?: ShowPerspectives
+  /** Optional per-Tide overrides (e.g. `easyTides`) to shape melodic ceiling & wordiness. */
+  tides?: TideOverrides
 }
 
 /** Visual metadata for a Show's Receiver UI. */

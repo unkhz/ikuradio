@@ -1,46 +1,98 @@
 import type { Session, SessionLine, SessionRecording, SessionTake } from 'archive'
+import {
+  chordsHeard,
+  composeGuide,
+  degreeToMidi,
+  harmonizeChoir,
+  keyFor,
+  modes,
+  roaming,
+  traditional,
+  vocalRange,
+  writeOverGuide,
+  wrongness,
+  type Key,
+  type ModeName,
+  type Progression,
+  type Score,
+  type Singer,
+  type TimedSyllable,
+} from 'melody'
 import { jouluBands } from './world.js'
 
 type DemoLineSpec = {
   part: 'verse' | 'chorus' | 'outro'
   lyrics: string
-  /** Exact [midi, beats] note pairs; sounding notes MUST equal the syllable count of `lyrics`. */
-  lead: [number, number][]
-  /** Optional harmony shifts in semitones for backing voices (e.g. [-4, -7] or [-3, -7]). */
-  harmonies?: number[]
-  /** Spoken lines bypass singing and use Chimera's speaking throat instead. */
-  spoken?: boolean
+  /** Rhythmic duration (in beats) for each Finnish syllable; count MUST match Chimera FI syllables. */
+  rhythm: readonly number[]
+  /** Optional 0/1 Finnish stress overrides per syllable (defaults to word-initial stress). */
+  stresses?: readonly number[]
+  /** When true, the backing choir joins with voice-led chord harmonies via `harmonizeChoir`. */
+  choir?: boolean
 }
 
 type DemoSongSpec = {
   song: string
   name: string
-  lang: 'fi' | 'en'
+  lang: 'fi'
   mood: string[]
-  mode: string
+  mode: ModeName
   tempo: number
   sound: string
   thought: string
-  singers: { body: 'female' | 'male' | 'child'; harmony: number }[]
+  singers: { body: Singer; harmony: number }[]
   choir: string
   droneTonic: number
-  chords: { root: number; bass?: number; beats: number }[]
   pulseTone: number
   pulseDensity: number
-  lines: DemoLineSpec[]
+  progression?: Progression
+  lines: readonly DemoLineSpec[]
 }
 
-/** Builds a playable, 100%-browser-synthesized Session (Chimera WASM voices + WebAudio drone & pulse). */
+/** Voice compass in scale degrees, matching `packages/studio/lib/written.ts`. */
+function compassOf(key: Key, body: Singer): [number, number] {
+  const [lowest, highest] = vocalRange[body]
+  const inRange = Array.from({ length: 15 }, (_, k) => k - 5).filter((d) => {
+    const midi = degreeToMidi(d, key)
+    return midi >= lowest && midi <= highest
+  })
+  return [inRange[0] ?? -5, inRange.at(-1) ?? 9]
+}
+
+/** Builds TimedSyllables for one line starting at `offset` beats into its section. */
+function timedSyllablesFor(line: DemoLineSpec, offset: number): TimedSyllable[] {
+  const out: TimedSyllable[] = []
+  let at = offset
+  for (let i = 0; i < line.rhythm.length; i++) {
+    const beats = line.rhythm[i]!
+    const stress = line.stresses?.[i] ?? (i === 0 || at % 2 === 0 ? 1 : 0)
+    out.push({
+      at,
+      beats,
+      stress,
+      begins: stress === 1,
+      comma: false,
+      lineEnd: i === line.rhythm.length - 1,
+    })
+    at += beats
+  }
+  return out
+}
+
+/**
+ * Builds a playable, 100%-browser-synthesized Session composed through ikuradio's
+ * real modern melody pipeline (`composeGuide` → `writeOverGuide` → `harmonizeChoir`),
+ * with the accompaniment drone locked directly to each section's composed `guide.chords`.
+ */
 function buildDemoSession(spec: DemoSongSpec): Session {
   const beatSec = 60 / spec.tempo
-  let cursor = 1.0
-  const recordings: SessionRecording[] = []
-  const partBuckets: {
-    type: string
-    at: number
-    seconds: number
-    lines: SessionLine[]
-  }[] = []
+  const scale = modes[spec.mode]
+  const leadSinger = spec.singers[0]!
+  const backingSingers = spec.singers.slice(1)
+  const leadKey = keyFor(leadSinger.body, spec.mode)
+  const frame = keyFor('female', spec.mode)
+  const [low, high] = compassOf(leadKey, leadSinger.body)
+  const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey))
 
   const voiceTimbres: Partial<SessionTake>[] = [
     { pressure: 9.2, tension: 0.54, breathiness: 0.14, brightness: 0.62, epilarynx: 0.24, vibratoRate: 5.5, drift: 3.0, body: { female: 0.94, child: 0.04 } },
@@ -48,80 +100,152 @@ function buildDemoSession(spec: DemoSongSpec): Session {
     { pressure: 9.4, tension: 0.56, breathiness: 0.13, brightness: 0.45, epilarynx: 0.16, vibratoRate: 5.1, drift: 3.1, body: { female: 0.06, child: 0.02 } },
   ]
 
+  // Group consecutive lines of the same part into musical sections so each section gets its own TwoVoiceGuide.
+  const sections: { part: DemoLineSpec['part']; lines: { line: DemoLineSpec; index: number }[] }[] = []
+  for (const [index, line] of spec.lines.entries()) {
+    const prev = sections.at(-1)
+    if (prev && prev.part === line.part) prev.lines.push({ line, index })
+    else sections.push({ part: line.part, lines: [{ line, index }] })
+  }
+
+  let cursor = 1.0
   let recCounter = 0
+  const recordings: SessionRecording[] = []
+  const partBuckets: { type: string; at: number; seconds: number; lines: SessionLine[] }[] = []
+  const droneChords: { at: number; seconds: number; root: number; bass?: number }[] = []
 
-  for (const lineSpec of spec.lines) {
-    const lineAt = cursor
-    const totalBeats = lineSpec.lead.reduce((sum, [, b]) => sum + b, 0)
-    const t0 = 0.28
-    const duration = t0 + totalBeats * beatSec + 0.65
-    const voicesToSing = lineSpec.harmonies?.length ? [0, ...lineSpec.harmonies] : [0]
+  for (const [secIdx, section] of sections.entries()) {
+    const sectionStart = cursor
+    const lineOffsets: number[] = []
+    const timedPerLine: TimedSyllable[][] = []
+    let sectionBeats = 0
+    for (const { line } of section.lines) {
+      lineOffsets.push(sectionBeats)
+      timedPerLine.push(timedSyllablesFor(line, sectionBeats))
+      sectionBeats += line.rhythm.reduce((sum, b) => sum + b, 0)
+    }
 
-    for (let v = 0; v < voicesToSing.length; v++) {
-      const shift = voicesToSing[v]!
-      const notes: [number, number][] = lineSpec.lead.map(([m, b]) => [m > 0 ? m + shift : 0, b])
-      const timbre = voiceTimbres[v % voiceTimbres.length]!
-      const take: SessionTake = {
-        bpm: spec.tempo,
-        lyrics: lineSpec.lyrics,
-        notes,
-        t0,
-        vibrato: v === 0 ? 26 : 20,
-        ...(spec.lang !== 'en' ? { lang: spec.lang } : {}),
-        ...timbre,
+    const guide = composeGuide({
+      syllables: timedPerLine.flat(),
+      beats: sectionBeats,
+      bpm: spec.tempo,
+      mode: scale,
+      ending: section.part === 'verse' ? 'half' : 'full',
+      random: wrongness(`joulu-demo:guide:${spec.song}:${section.part}:${secIdx}`),
+      progression: spec.progression ?? { ...roaming, temperature: 0.45 },
+    })
+
+    // Lock the accompaniment drone to the exact composed chord progression for this section
+    for (const ch of guide.chords) {
+      droneChords.push({
+        at: Math.round((sectionStart + ch.at * beatSec) * 1000) / 1000,
+        seconds: Math.round(ch.beats * beatSec * 1000) / 1000,
+        root: ch.root,
+        bass: ch.bass,
+      })
+    }
+
+    // Write each line's lead melody over the two-voice guide using easy-listening ceilings (4 verse, 2 chorus)
+    const ceiling = section.part === 'verse' ? 4 : 2
+    let from: number | undefined
+    const bucketLines: SessionLine[] = []
+
+    for (const [i, { line, index }] of section.lines.entries()) {
+      const lineAt = cursor
+      const lineOffset = lineOffsets[i]!
+      const totalBeats = line.rhythm.reduce((sum, b) => sum + b, 0)
+      const t0 = 0.28
+      const duration = t0 + totalBeats * beatSec + 0.65
+
+      const degrees = writeOverGuide({
+        syllables: timedPerLine[i]!,
+        guide,
+        low,
+        high,
+        random: wrongness(`joulu-demo:melody:${spec.song}:${index}`),
+        semitones,
+        from,
+        closes: i === section.lines.length - 1,
+        sprinkle: 1,
+        pull: 1,
+        ceiling,
+        span: 0,
+        travel: 0,
+      })
+      from = degrees.at(-1)
+
+      const leadNotes: [number, number][] = line.rhythm.map((beats, k) => [degreeToMidi(degrees[k]!, leadKey), beats])
+      const leadScore: Score = { bpm: spec.tempo, lyrics: line.lyrics, notes: leadNotes }
+      const chords = chordsHeard(guide, scale, { offset: lineOffset, bpm: spec.tempo, lineBpm: spec.tempo })
+      const voiceScores: Score[] =
+        line.choir && backingSingers.length > 0
+          ? [
+              leadScore,
+              ...harmonizeChoir({
+                lead: leadScore,
+                leadKey,
+                frame,
+                keyOf: (body) => keyFor(body, spec.mode),
+                voices: backingSingers,
+                harmony: traditional,
+                random: wrongness(`joulu-demo:harmony:${spec.song}:${index}`),
+                chords,
+              }),
+            ]
+          : [leadScore]
+
+      for (let v = 0; v < voiceScores.length; v++) {
+        const notes: [number, number][] = voiceScores[v]!.notes.map(([m, b]) => [m, b])
+        const timbre = voiceTimbres[v % voiceTimbres.length]!
+        const take: SessionTake = {
+          bpm: spec.tempo,
+          lyrics: line.lyrics,
+          notes,
+          t0,
+          vibrato: v === 0 ? 26 : 20,
+          lang: spec.lang,
+          ...timbre,
+        }
+        recordings.push({
+          id: `joulu-demo-${spec.song}-v${v}-${++recCounter}`,
+          kind: 'voice',
+          voice: v,
+          at: lineAt,
+          seconds: duration,
+          gain: v === 0 ? 1 : v === 1 ? 0.55 : 0.45,
+          loudness: { lufs: v === 0 ? -15 : -19, peak: -3 },
+          mix: { reverb: 0.38 },
+          take,
+        })
       }
-      recordings.push({
-        id: `joulu-demo-${spec.song}-v${v}-${++recCounter}`,
-        kind: 'voice',
-        voice: v,
-        at: lineAt,
-        seconds: duration,
-        gain: v === 0 ? 1 : 0.55,
-        loudness: { lufs: v === 0 ? -15 : -19, peak: -3 },
-        mix: { reverb: 0.38 },
-        take,
-      })
+
+      const chars = [...line.lyrics]
+      const spanMs = Math.round(Math.max(0.5, totalBeats * beatSec - 0.2) * 1000)
+      const stepMs = chars.length > 0 ? spanMs / chars.length : 0
+      const typing = Array.from({ length: chars.length + 1 }, (_, idx) => Math.round(t0 * 1000 + idx * stepMs))
+      bucketLines.push({ text: line.lyrics, at: lineAt, typing })
+
+      cursor += duration
     }
 
-    // Character timings in ms from `at` (`chars.length + 1` entries, last being line end)
-    const chars = [...lineSpec.lyrics]
-    const spanMs = Math.round(Math.max(0.5, totalBeats * beatSec - 0.2) * 1000)
-    const stepMs = chars.length > 0 ? spanMs / chars.length : 0
-    const typing = Array.from({ length: chars.length + 1 }, (_, idx) => Math.round(t0 * 1000 + idx * stepMs))
-    const lineObj: SessionLine = {
-      text: lineSpec.lyrics,
-      at: lineAt,
-      typing,
-    }
-
-    const prev = partBuckets.at(-1)
-    if (prev && prev.type === lineSpec.part) {
-      prev.lines.push(lineObj)
-      prev.seconds = lineAt + duration - prev.at
-    } else {
-      partBuckets.push({
-        type: lineSpec.part,
-        at: lineAt,
-        seconds: duration,
-        lines: [lineObj],
-      })
-    }
-
-    cursor += duration
+    partBuckets.push({
+      type: section.part,
+      at: sectionStart,
+      seconds: Math.round((cursor - sectionStart) * 1000) / 1000,
+      lines: bucketLines,
+    })
   }
 
   const totalSeconds = Math.round((cursor + 2.5) * 100) / 100
 
-  // Loop the harmonic progression across the entire Song duration for warm Christmas drone accompaniment
-  const droneChords: { at: number; seconds: number; root: number; bass?: number }[] = []
-  let ct = 0
-  let ci = 0
-  while (ct < totalSeconds) {
-    const ch = spec.chords[ci % spec.chords.length]!
-    const dur = ch.beats * beatSec
-    droneChords.push({ at: Math.round(ct * 1000) / 1000, seconds: Math.round(dur * 1000) / 1000, root: ch.root, ...(ch.bass !== undefined ? { bass: ch.bass } : {}) })
-    ct += dur
-    ci++
+  // Pad intro/outro tonic chords so the warm drone breathes seamlessly from 0 to totalSeconds
+  if (droneChords.length === 0 || droneChords[0]!.at > 0) {
+    droneChords.unshift({ at: 0, seconds: droneChords[0]?.at ?? totalSeconds, root: 0 })
+  }
+  const lastChord = droneChords.at(-1)!
+  const lastEnd = lastChord.at + lastChord.seconds
+  if (lastEnd < totalSeconds) {
+    droneChords.push({ at: Math.round(lastEnd * 1000) / 1000, seconds: Math.round((totalSeconds - lastEnd) * 1000) / 1000, root: 0 })
   }
 
   recordings.unshift(
@@ -178,7 +302,7 @@ function buildDemoSession(spec: DemoSongSpec): Session {
     tracks: ['drone', 'pulse'],
     name: spec.name,
     mood: spec.mood,
-    ...(spec.lang !== 'en' ? { lang: spec.lang } : {}),
+    lang: spec.lang,
     mode: spec.mode,
     tempo: spec.tempo,
     sound: spec.sound,
@@ -202,7 +326,7 @@ function buildDemoSession(spec: DemoSongSpec): Session {
   }
 }
 
-/** Three complete playable Christmas demo Songs (2 Finnish, 1 English) for `bun run demo:joulu`. */
+/** Three complete playable Finnish Christmas demo Songs (Aeolian & Ionian) composed through ikuradio's two-voice guide engine. */
 export function jouluDemoSessions(): Session[] {
   return [
     buildDemoSession({
@@ -210,7 +334,7 @@ export function jouluDemoSessions(): Session[] {
       name: 'Jouluyön Kynttilä',
       lang: 'fi',
       mood: ['kynttilänvalo lumessa', 'nordic winter brass chorale'],
-      mode: 'dorian',
+      mode: 'aeolian',
       tempo: 76,
       sound: jouluBands[0],
       thought: 'Yö lepää kuusien yllä, ja yksi pieni kynttilä valaisee koko hangen.',
@@ -221,48 +345,19 @@ export function jouluDemoSessions(): Session[] {
         { body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
-      chords: [
-        { root: 0, beats: 4 },
-        { root: 3, beats: 4 },
-        { root: 5, beats: 4 },
-        { root: 4, beats: 4 },
-      ],
       pulseTone: 0.72,
       pulseDensity: 0.5,
       lines: [
         // Hil-jai-nen lu-mi sa-taa maa-han (9 syl)
-        {
-          part: 'verse',
-          lyrics: 'Hiljainen lumi sataa maahan',
-          lead: [[64, 1], [62, 0.5], [60, 0.5], [62, 1], [64, 1], [67, 1], [64, 1], [62, 1], [60, 2]],
-        },
-        // Kynt-ti-lä palaa ik-ku-nas-sa (9 syl -> kynt-ti-lä pa-laa ik-ku-nas-sa = 9)
-        {
-          part: 'verse',
-          lyrics: 'Kynttilä palaa ikkunassa',
-          lead: [[60, 1], [62, 0.5], [64, 0.5], [67, 1], [69, 1], [67, 1], [64, 1], [62, 1], [57, 2]],
-        },
+        { part: 'verse', lyrics: 'Hiljainen lumi sataa maahan', rhythm: [1, 0.5, 0.5, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 1, 0, 1, 0, 1, 0] },
+        // Kynt-ti-lä pa-laa ik-ku-nas-sa (9 syl)
+        { part: 'verse', lyrics: 'Kynttilä palaa ikkunassa', rhythm: [1, 0.5, 0.5, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 1, 0, 1, 0, 0, 0] },
         // Jou-lu-yö on rau-hal-li-nen (9 syl in Chimera FI)
-        {
-          part: 'chorus',
-          lyrics: 'Jouluyö on rauhallinen',
-          lead: [[69, 1], [67, 0.5], [64, 0.5], [62, 1], [64, 1], [67, 1], [64, 1], [62, 1], [60, 2]],
-          harmonies: [-3, -12],
-        },
-        // Täh-ti loistaa taivaalla nyt (8 syl -> täh-ti lois-taa tai-vaal-la nyt = 8)
-        {
-          part: 'chorus',
-          lyrics: 'Tähti loistaa taivaalla nyt',
-          lead: [[67, 1], [64, 1], [62, 1], [60, 1], [62, 1], [64, 1], [60, 1], [57, 2.5]],
-          harmonies: [-3, -12],
-        },
+        { part: 'chorus', lyrics: 'Jouluyö on rauhallinen', rhythm: [1, 0.5, 0.5, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 0, 1, 0, 0, 0, 0], choir: true },
+        // Täh-ti lois-taa tai-vaal-la nyt (8 syl)
+        { part: 'chorus', lyrics: 'Tähti loistaa taivaalla nyt', rhythm: [1, 1, 1, 1, 1, 1, 1, 2.5], stresses: [1, 0, 1, 0, 1, 0, 0, 1], choir: true },
         // Läm-pö täyt-tää pie-nen tu-van (8 syl)
-        {
-          part: 'outro',
-          lyrics: 'Lämpö täyttää pienen tuvan',
-          lead: [[64, 1], [62, 1], [60, 1], [59, 1], [60, 1], [62, 1], [59, 1], [57, 3]],
-          harmonies: [-3, -12],
-        },
+        { part: 'outro', lyrics: 'Lämpö täyttää pienen tuvan', rhythm: [1, 1, 1, 1, 1, 1, 1, 3], stresses: [1, 0, 1, 0, 1, 0, 1, 0], choir: true },
       ],
     }),
     buildDemoSession({
@@ -270,7 +365,7 @@ export function jouluDemoSessions(): Session[] {
       name: 'Revontulien Kellot',
       lang: 'fi',
       mood: ['revontulet tunturilla', 'finnish kantele winter lullaby'],
-      mode: 'lydian',
+      mode: 'ionian',
       tempo: 82,
       sound: jouluBands[1],
       thought: 'Vihreä valo tanssii tunturin yllä kuin kanteleen hiljainen sointu.',
@@ -281,52 +376,28 @@ export function jouluDemoSessions(): Session[] {
         { body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
-      chords: [
-        { root: 0, beats: 4 },
-        { root: 1, beats: 4 },
-        { root: 4, beats: 4 },
-        { root: 0, beats: 4 },
-      ],
       pulseTone: 0.85,
       pulseDensity: 0.42,
       lines: [
         // Re-von-tu-let tans-si-vat yös-sä (9 syl)
-        {
-          part: 'verse',
-          lyrics: 'Revontulet tanssivat yössä',
-          lead: [[64, 1], [66, 0.5], [68, 0.5], [69, 1], [68, 1], [66, 1], [64, 1], [61, 1], [59, 2]],
-        },
+        { part: 'verse', lyrics: 'Revontulet tanssivat yössä', rhythm: [1, 0.5, 0.5, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 0, 1, 0, 0, 1, 0] },
         // Pak-ka-nen soi kuu-si-kos-sa (8 syl)
-        {
-          part: 'verse',
-          lyrics: 'Pakkanen soi kuusikossa',
-          lead: [[61, 1], [64, 1], [66, 1], [68, 1], [69, 1], [68, 1], [66, 1], [64, 2]],
-        },
+        { part: 'verse', lyrics: 'Pakkanen soi kuusikossa', rhythm: [1, 1, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 1, 1, 0, 0, 0] },
         // Kel-lot kai-ku-vat kau-kaa (7 syl)
-        {
-          part: 'chorus',
-          lyrics: 'Kellot kaikuvat kaukaa',
-          lead: [[69, 1.5], [68, 0.5], [66, 1], [64, 1], [66, 1], [64, 1], [61, 2.5]],
-          harmonies: [-4, -12],
-        },
+        { part: 'chorus', lyrics: 'Kellot kaikuvat kaukaa', rhythm: [1.5, 0.5, 1, 1, 1, 1, 2.5], stresses: [1, 0, 1, 0, 0, 1, 0], choir: true },
         // Jou-lu saa-puu tun-tu-ril-le (8 syl)
-        {
-          part: 'chorus',
-          lyrics: 'Joulu saapuu tunturille',
-          lead: [[68, 1], [66, 1], [64, 1], [61, 1], [64, 1], [66, 1], [64, 1], [57, 3]],
-          harmonies: [-4, -12],
-        },
+        { part: 'chorus', lyrics: 'Joulu saapuu tunturille', rhythm: [1, 1, 1, 1, 1, 1, 1, 3], stresses: [1, 0, 1, 0, 1, 0, 0, 0], choir: true },
       ],
     }),
     buildDemoSession({
       song: '3',
-      name: 'Midnight Hearth & Glögi',
-      lang: 'en',
+      name: 'Glögi ja Kynttilät',
+      lang: 'fi',
       mood: ['glögi and crushed cardamom', 'cozy christmas jazz trio'],
       mode: 'ionian',
       tempo: 88,
       sound: jouluBands[3],
-      thought: 'Cardamom rises from warm mugs while frost paints ferns across the glass.',
+      thought: 'Kardemumma tuoksuu lämpimässä tuvassa kun pakkanen piirtää kukkia lasiin.',
       choir: 'female, with child and male',
       singers: [
         { body: 'female', harmony: 0 },
@@ -334,41 +405,17 @@ export function jouluDemoSessions(): Session[] {
         { body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
-      chords: [
-        { root: 0, beats: 4 },
-        { root: 5, beats: 4 },
-        { root: 3, beats: 4 },
-        { root: 4, beats: 4 },
-      ],
       pulseTone: 0.65,
       pulseDensity: 0.62,
       lines: [
-        // Snow falls soft on win-ter pines (7 syl)
-        {
-          part: 'verse',
-          lyrics: 'Snow falls soft on winter pines',
-          lead: [[64, 1], [66, 1], [68, 1], [69, 1], [68, 1], [66, 1], [64, 2]],
-        },
-        // Can-dle light in ev-ry room (7 syl -> Can-dle-light in ev-ery room; use crisp unambiguous English words!)
-        {
-          part: 'verse',
-          lyrics: 'Warm gold light in quiet rooms',
-          lead: [[61, 1], [64, 1], [66, 1], [64, 1], [61, 1], [59, 1], [57, 2]],
-        },
-        // Sing the win-ter song to-night (7 syl)
-        {
-          part: 'chorus',
-          lyrics: 'Sing the winter song tonight',
-          lead: [[69, 1], [68, 1], [66, 1], [64, 1], [66, 1], [64, 1], [61, 2.5]],
-          harmonies: [-4, -12],
-        },
-        // Bells ring clear through frost and snow (7 syl)
-        {
-          part: 'chorus',
-          lyrics: 'Bells ring clear through frost and snow',
-          lead: [[68, 1], [66, 1], [64, 1], [61, 1], [64, 1], [61, 1], [57, 3]],
-          harmonies: [-4, -12],
-        },
+        // Lu-mi peit-tää kuu-si-puut (7 syl)
+        { part: 'verse', lyrics: 'Lumi peittää kuusipuut', rhythm: [1, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 1, 0, 1, 0, 0] },
+        // Kar-de-mum-ma tuok-suu taas (7 syl)
+        { part: 'verse', lyrics: 'Kardemumma tuoksuu taas', rhythm: [1, 1, 1, 1, 1, 1, 2], stresses: [1, 0, 0, 0, 1, 0, 1] },
+        // Lau-la jou-lun lau-lu nyt (7 syl)
+        { part: 'chorus', lyrics: 'Laula joulun laulu nyt', rhythm: [1, 1, 1, 1, 1, 1, 2.5], stresses: [1, 0, 1, 0, 1, 0, 1], choir: true },
+        // Kel-lot soi-vat lu-mes-sa (7 syl)
+        { part: 'chorus', lyrics: 'Kellot soivat lumessa', rhythm: [1, 1, 1, 1, 1, 1, 3], stresses: [1, 0, 1, 0, 1, 0, 0], choir: true },
       ],
     }),
   ]

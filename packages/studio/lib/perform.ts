@@ -552,6 +552,7 @@ export async function perform(
     const speech: SpeechSpec = {
       text: line,
       body: lead!.body,
+      ...(lang !== 'en' ? { lang } : {}),
       rate: parameters?.rate ?? 0.92,
       ...(throat?.pressure !== undefined ? { pressure: throat.pressure } : {}),
       ...(throat?.tension !== undefined ? { tension: throat.tension } : {}),

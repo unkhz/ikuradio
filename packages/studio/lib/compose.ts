@@ -362,7 +362,7 @@ export async function composer(
     let lyrics: Lyrics
     let perspectives: Chosen[] = []
     // the defaults, moved by every Tide to where it stands at this iteration, its Song's place and how far through it
-    const tided = applyTides(defaults(choirSize), tides, positionOf(song, Number(iteration - place.began), place.lasts))
+    const tided = applyTides(defaults(choirSize), tides, positionOf(song, Number(iteration - place.began), place.lasts), world?.tides)
     let settings = tided.settings
     if (!last) {
       // the very first iteration there has ever been (or the opening of a themed Show)
@@ -372,18 +372,37 @@ export async function composer(
       tune = firstTune
       if (world?.defaultLanguage === 'fi') {
         settings = { ...settings, language: { code: 'fi' } }
-        lyrics = firstFinnishLyrics
+        const seedLyrics = world.firstLyrics ?? firstFinnishLyrics
+        const arrangement = arrangementOf ? await arrangementOf(place.arrangement) : undefined
+        const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
+        const overrides = arrangement ? fieldOverrides(arrangement, 0, mood.character.tempo) : undefined
+        const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, 'fi') : undefined
+        if (extras?.length || world.lyricGuidance) {
+          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, 'fi')
+          lyrics = await writeLyrics(iteration, mood.descriptions, seedLyrics, memories, {
+            fitting,
+            ...(extras?.length ? { extras } : {}),
+            lang: 'fi',
+            ...(world.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
+          })
+        } else {
+          lyrics = seedLyrics
+        }
       } else {
-        lyrics = firstLyrics
+        lyrics = world?.firstLyrics ?? firstLyrics
       }
     } else {
       // a new Song's Perspectives are drawn before anything else, since one may turn its weather
       if (beginsSong) {
-        const pinnedPerspectives = queued?.perspectives ?? heardFrom ?? world?.defaultPerspectives
+        const pinnedOnly = queued?.perspectives ?? heardFrom ?? world?.perspectives?.only
         ;({ perspectives, settings } = await perspectivesFor(song, {
           choirSize,
           base: tided.settings,
-          ...(pinnedPerspectives !== undefined ? { only: pinnedPerspectives } : {}),
+          ...(pinnedOnly !== undefined
+            ? { only: pinnedOnly }
+            : world?.perspectives
+              ? { always: world.perspectives.always, exclude: world.perspectives.exclude }
+              : {}),
         }))
       } else {
         perspectives = last.perspectives ?? []
@@ -391,7 +410,7 @@ export async function composer(
         settings = await perspectivesFor(song, { choirSize, base: tided.settings, only: perspectives.map(({ slug }) => slug) })
           .then((resolved) => resolved.settings)
           // a Perspective no longer there: the Song goes on as its first iteration was turned, the Tides moved along
-          .catch(() => applyTides({ ...tided.settings, ...last!.settings }, tides, positionOf(song, Number(iteration - place.began), place.lasts)).settings)
+          .catch(() => applyTides({ ...tided.settings, ...last!.settings }, tides, positionOf(song, Number(iteration - place.began), place.lasts), world?.tides).settings)
       }
       // the last words sung shape the weather of the next Song (or a queued Song may pin weather/character explicitly)
       const words = [last.lyrics.thirdVerse, last.lyrics.finalChorus].join('\n')
@@ -456,6 +475,7 @@ export async function composer(
         fitting,
         ...(extras?.length ? { extras } : {}),
         lang,
+        ...(world?.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
       })
     }
     const where: SongPlace = { number: song, began: `${place.began}`, lasts: place.lasts, arrangement: place.arrangement }

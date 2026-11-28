@@ -15,31 +15,44 @@ import { basename, dirname } from 'node:path'
 import { paths, slugOf, type ArchiveIndex, type DjDeclaration, type IntroRecord, type Session } from './session.js'
 import type { ArchiveStore } from './store.js'
 
-/** Where a bucket is, from its public, path-style address: https://<host>/<bucket>. */
-export function bucketAt(url: string): { endpoint: string; bucket: string; region: string } {
+/** Where a bucket (and optional show sub-prefix) is, from its public, path-style address: https://<host>/<bucket>[/<prefix>]. */
+export function bucketAt(url: string): { endpoint: string; bucket: string; region: string; prefix?: string } {
   const { protocol, host, pathname } = new URL(url)
-  const bucket = pathname.split('/').filter(Boolean)[0]
+  const parts = pathname.split('/').filter(Boolean)
+  const bucket = parts[0]
   if (!bucket) throw new Error(`no bucket in ${url}`)
+  const prefix = parts.length > 1 ? `${parts.slice(1).join('/')}/` : undefined
   // Hetzner names its regions as the first part of the host: hel1, fsn1, nbg1
   const region = host.split('.')[0]
-  return { endpoint: `${protocol}//${host}`, bucket, region }
+  return { endpoint: `${protocol}//${host}`, bucket, region, ...(prefix ? { prefix } : {}) }
 }
 
 
 export class BucketStore implements ArchiveStore {
   private readonly client: S3Client
+  private readonly prefix: string
 
   constructor({
     url,
     accessKeyId,
     secretAccessKey,
   }: {
-    /** The bucket's public, path-style address. */
+    /** The bucket's public, path-style address (optionally including a show sub-prefix such as `/shows/joulu/`). */
     url: string
     accessKeyId: string
     secretAccessKey: string
   }) {
-    this.client = new S3Client({ ...bucketAt(url), accessKeyId, secretAccessKey })
+    const { endpoint, bucket, region, prefix } = bucketAt(url)
+    this.prefix = prefix ?? ''
+    this.client = new S3Client({ endpoint, bucket, region, accessKeyId, secretAccessKey })
+  }
+
+  private keyOf(key: string): string {
+    return this.prefix ? `${this.prefix}${key}` : key
+  }
+
+  private file(key: string) {
+    return this.client.file(this.keyOf(key))
   }
 
   /** How long the Archive waits before it asks again: a thing to change in a test, never at the bucket. */
@@ -59,11 +72,13 @@ export class BucketStore implements ArchiveStore {
   }
 
   private async put(key: string, body: Blob | string, type: string) {
-    await this.patiently(`put ${key}`, () => this.client.write(key, body, { type, acl: 'public-read' }))
+    const full = this.keyOf(key)
+    await this.patiently(`put ${full}`, () => this.client.write(full, body, { type, acl: 'public-read' }))
   }
 
   private exists(key: string) {
-    return this.patiently(`look for ${key}`, () => this.client.exists(key))
+    const full = this.keyOf(key)
+    return this.patiently(`look for ${full}`, () => this.client.exists(full))
   }
 
   /**
@@ -92,7 +107,7 @@ export class BucketStore implements ArchiveStore {
 
   async index(): Promise<ArchiveIndex> {
     try {
-      return (await this.client.file(paths.index).json()) as ArchiveIndex
+      return (await this.file(paths.index).json()) as ArchiveIndex
     } catch {
       return { songs: [] }
     }
@@ -101,14 +116,14 @@ export class BucketStore implements ArchiveStore {
   async session(song: string): Promise<Session | undefined> {
     const key = paths.session(song)
     try {
-      return (await this.client.file(key).json()) as Session
+      return (await this.file(key).json()) as Session
     } catch {
       if (!(await this.exists(key))) return undefined
       // the Session is there, and the read of it failed: not a Song that is
       // not there, but a read that failed, and the Archive is asked again
       // before it may go on without an answer
       return (await this.patiently(`read the Session of Song ${song}`, () =>
-        this.client.file(key).json() as Promise<Session>)) as Session
+        this.file(key).json() as Promise<Session>)) as Session
     }
   }
 
@@ -160,14 +175,14 @@ export class BucketStore implements ArchiveStore {
 
   async newestSong() {
     if (!(await this.exists(paths.index))) return undefined
-    const { songs } = await this.patiently('read the index', () => this.client.file(paths.index).json() as Promise<ArchiveIndex>)
+    const { songs } = await this.patiently('read the index', () => this.file(paths.index).json() as Promise<ArchiveIndex>)
     return songs.at(-1)
   }
 
   async names(): Promise<Record<string, string>> {
     if (!(await this.exists(paths.names))) return {}
     return (await this.patiently('read the names', () =>
-      this.client.file(paths.names).json() as Promise<Record<string, string>>))!
+      this.file(paths.names).json() as Promise<Record<string, string>>))!
   }
 
   /**
@@ -185,12 +200,17 @@ export class BucketStore implements ArchiveStore {
   }
 
   async kept(prefix: string) {
+    const fullPrefix = this.keyOf(prefix)
     const keys: string[] = []
     let startAfter: string | undefined
     for (;;) {
-      const page = await this.patiently(`list ${prefix}`, () => this.client.list({ prefix, ...(startAfter ? { startAfter } : {}) }))
+      const page = await this.patiently(`list ${fullPrefix}`, () =>
+        this.client.list({ prefix: fullPrefix, ...(startAfter ? { startAfter } : {}) }),
+      )
       const found = (page.contents ?? []).map(({ key }) => key)
-      keys.push(...found)
+      for (const key of found) {
+        keys.push(this.prefix && key.startsWith(this.prefix) ? key.slice(this.prefix.length) : key)
+      }
       if (!page.isTruncated || !found.length) return keys
       startAfter = found.at(-1)
     }
@@ -201,7 +221,7 @@ export class BucketStore implements ArchiveStore {
     await mkdir(dirname(file), { recursive: true })
     // copied beside it first, so a copy cut off halfway is never mistaken for the thing itself
     const coming = `${file}.${process.pid}.coming`
-    await this.patiently(`copy out ${key}`, () => Bun.write(coming, this.client.file(key)))
+    await this.patiently(`copy out ${this.keyOf(key)}`, () => Bun.write(coming, this.file(key)))
     await rename(coming, file)
     return true
   }

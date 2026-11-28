@@ -1,3 +1,4 @@
+import { easyTides } from 'tides'
 import type { ShowWorld } from '../lib/types.js'
 
 /** Christmas & Nordic winter instrumental bands for MusicGen and local demos. */
@@ -166,12 +167,13 @@ export const jouluWorld: ShowWorld = {
   firstMood: {
     descriptions: ['kynttilänvalo lumessa', 'nordic winter brass chorale'],
     character: {
-      mode: 'dorian',
+      mode: 'aeolian',
       tempo: 76,
       sound: jouluBands[0],
       voice: { lead: 'female', breath: 'soft' },
     },
   },
+  modes: ['ionian', 'aeolian'],
   bands: jouluBands,
   styles: jouluStyles,
   scenes: jouluScenes,
@@ -182,7 +184,56 @@ export const jouluWorld: ShowWorld = {
   weatherGuidance:
     'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep every new mood description rooted in winter light, Nordic Christmas Eve stillness, hearth warmth, snow, candlelight, seasonal scents, or festive winter music.',
   defaultLanguage: 'fi',
-  defaultPerspectives: ['language-finnish'],
+  tides: easyTides,
+  perspectives: {
+    always: ['language-finnish'],
+    // Keep traditional Christmas listening warm, diatonic, consonant, and in-tune:
+    // exclude atonal, chromatic/modulating, parallel fixed-interval, off-tune, and harsh vocal perspectives.
+    exclude: [
+      'bridge-beds-atonal',
+      'progression-chromatic-bridges',
+      'progression-chromatic-verses',
+      'progression-modulated-chorus',
+      'progression-tonicized-verses',
+      'harmony-parallel',
+      'humanness-loose',
+      'voice-gravel',
+      'voice-chimera',
+      'bridge-scat',
+    ],
+  },
   lyricGuidance:
-    'Write in the hushed, luminous spirit of Nordic Christmas: snow on spruce trees, candlelight, winter stars, warmth indoors, quiet gratitude, and endless holiday song.',
+    'Tämä on ikuradio Joulu — pohjoismainen ja suomalainen jouluradio. Kirjoita lämpimässä, rauhallisessa joulun hengessä: kynttilänvalo, lumi kuusien oksilla, jouluyön hiljaisuus, tähdet, lämpö sisällä, glögin ja piparkakun tuoksu, muistot ja ikuinen joululaulu.',
+  firstLyrics: {
+    firstVerse: [
+      'Hiljainen lumi sataa maahan,',
+      'kynttilä loistaa ikkunassa,',
+      'kuuset seisoo valkeassa yössä,',
+      'joulurauha laskeutuu hiljaa...',
+    ].join('\n'),
+    secondVerse: [
+      'Tähdet syttyy taivaan ylle,',
+      'tupa lämmin tuoksuu havuilta,',
+      'kellot soi yli lumisten puiden,',
+      'laulu kantaa halki pakkasyön...',
+    ].join('\n'),
+    thirdVerse: [
+      'Muistot palaa menneiltä jouluilta,',
+      'lämmin valo sydämeen jää,',
+      'yhdessä kuunnellaan hiljaisuutta,',
+      'tämä sävel lämmittää meitä...',
+    ].join('\n'),
+    chorus: [
+      'Tämä on laulu, kierros yksi,',
+      'jouluyö soi lauluksi,',
+      'kynttilän valo kantaa meidät,',
+      'kuule joululaulu, se on ikuinen...',
+    ].join('\n'),
+    finalChorus: [
+      'Tämä on laulu, valkea tie,',
+      'kynttilän lämpö kotiin vie,',
+      'joulurauha jää sydämeen,',
+      'kuule joululaulu, se on ikuinen...',
+    ].join('\n'),
+  },
 }

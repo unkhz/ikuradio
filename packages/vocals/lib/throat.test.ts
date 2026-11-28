@@ -31,7 +31,7 @@ function samplesOf(file: string) {
 
 describe('the throat', () => {
   it('is named by its revision and its patch', () => {
-    expect(throatName()).toMatch(/^6281c32\+[0-9a-f]{12}$/)
+    expect(throatName()).toMatch(/^69107ba\+[0-9a-f]{12}$/)
   })
 
   it.skipIf(!built)('sings a take in a Receiver exactly as the Studio sings it', async () => {

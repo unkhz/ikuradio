@@ -129,6 +129,44 @@ describe('bucketAt', () => {
   it('refuses an address with no bucket in it', () => {
     expect(() => bucketAt('https://hel1.your-objectstorage.com/')).toThrow()
   })
+
+  it('extracts a show sub-prefix and isolates every BucketStore key under it', async () => {
+    expect(bucketAt('https://hel1.your-objectstorage.com/ikuradio/shows/joulu/')).toEqual({
+      endpoint: 'https://hel1.your-objectstorage.com',
+      bucket: 'ikuradio',
+      region: 'hel1',
+      prefix: 'shows/joulu/',
+    })
+    const things = new Map<string, string>()
+    const store = new BucketStore({
+      url: 'https://hel1.your-objectstorage.com/ikuradio/shows/joulu/',
+      accessKeyId: 'k',
+      secretAccessKey: 's',
+    })
+    ;(store as unknown as { client: unknown }).client = {
+      write: async (key: string, body: string) => void things.set(key, body),
+      exists: async (key: string) => things.has(key),
+      file: (key: string) => ({
+        json: async () => {
+          const thing = things.get(key)
+          if (thing === undefined) throw new Error(`nothing at ${key}`)
+          return JSON.parse(thing)
+        },
+      }),
+      list: async ({ prefix }: { prefix: string }) => ({
+        contents: [...things.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })),
+        isTruncated: false,
+      }),
+    }
+    await store.putSession(song('1', 'Jouluyön Kynttilä'))
+    expect([...things.keys()].every((k) => k.startsWith('shows/joulu/'))).toBe(true)
+    expect(things.has('shows/joulu/index.json')).toBe(true)
+    expect(things.has('shows/joulu/sessions/1.json')).toBe(true)
+    expect(things.has('index.json')).toBe(false)
+    expect((await store.session('1'))?.name).toBe('Jouluyön Kynttilä')
+    expect(await store.newestSong()).toBe('1')
+    expect(await store.kept('sessions/')).toEqual(['sessions/1.json'])
+  })
 })
 
 describe('a bucket that is stamped', () => {

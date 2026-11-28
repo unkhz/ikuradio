@@ -144,8 +144,8 @@ const peekedLang: 'en' | 'fi' = !lastBeforeWake
           choirSize: CHOIR_COUNT,
           ...(queued?.perspectives !== undefined
             ? { only: queued.perspectives }
-            : show.world?.defaultPerspectives !== undefined
-              ? { only: show.world.defaultPerspectives }
+            : show.world?.perspectives
+              ? show.world.perspectives
               : {}),
         })
       ).settings.language.code

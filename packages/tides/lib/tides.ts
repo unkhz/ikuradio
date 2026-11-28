@@ -116,13 +116,56 @@ export async function readTides(home = tidesHome): Promise<TideRecord[]> {
 export const positionOf = (song: string | bigint, iteration: number, iterations: number) =>
   Number(song) + Math.max(0, iteration) / Math.max(1, iterations)
 
+/**
+ * Per-Tide envelope override for a themed Show (e.g. keeping an "easy" holiday
+ * broadcast in a comfortable vocal ceiling and calm wordiness without altering
+ * main ikuradio's global Tide envelopes).
+ */
+export type TideOverride = {
+  min?: number
+  max?: number
+  noise?: number
+  /** Set `false` to hold this Tide off for the Show. */
+  enabled?: boolean
+}
+
+/** Map of Tide slug → override, attachable to any themed ShowWorld. */
+export type TideOverrides = Readonly<Record<string, TideOverride>>
+
+/**
+ * Reusable "easy listening" Tide bounds for calm, singable themed broadcasts:
+ * melodies stay comfortably below the very top of the vocal compass and lines
+ * stay unhurried and lyrical instead of peaking into dense rapid syllabification.
+ */
+export const easyTides: TideOverrides = {
+  'chorus-ceiling': { min: 4, max: 2, noise: 0.1 },
+  'verse-ceiling': { min: 6, max: 3, noise: 0.1 },
+  'chorus-wordiness': { min: 0.3, max: 0.55, noise: 0.1 },
+  'verse-wordiness': { min: 0.25, max: 0.5, noise: 0.1 },
+}
+
 /** The Settings with every active Tide's value at `position`, and where each Tide stood. */
-export function applyTides(settings: Settings, tides: readonly TideRecord[], position: number): { settings: Settings; readings: TideReading[] } {
+export function applyTides(
+  settings: Settings,
+  tides: readonly TideRecord[],
+  position: number,
+  overrides?: TideOverrides,
+): { settings: Settings; readings: TideReading[] } {
   const next = structuredClone(settings)
   const readings: TideReading[] = []
   for (const t of tides) {
     if (t.state !== 'active') continue
-    const { envelope: _, ...reading } = valueAt(t, position)
+    const ov = overrides?.[t.slug]
+    if (ov?.enabled === false) continue
+    const effective = ov
+      ? {
+          ...t,
+          min: ov.min ?? t.min,
+          max: ov.max ?? t.max,
+          noise: ov.noise ?? t.noise,
+        }
+      : t
+    const { envelope: _, ...reading } = valueAt(effective, position)
     const { facet, part, setting } = t.moves
     const value = Math.round(reading.value * 1000) / 1000
     ;((next[facet] as Record<string, Record<string, number>>)[part] ??= {})[setting] = value

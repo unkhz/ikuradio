@@ -4,6 +4,7 @@
 // poetic moods over and over. Rotating small random slices from this wide library
 // gives each Song fresh sonic territory without dictating what it must pick.
 
+import type { ModeName } from 'melody'
 import { resembles } from './resembles.js'
 import { moodScenes, musicalStyles } from './weather.js'
 
@@ -243,6 +244,8 @@ export type MoodWorld = {
   scenes?: readonly string[]
   instruments?: Readonly<Record<string, readonly string[]>>
   textures?: readonly string[]
+  /** Optional whitelist of musical modes this Show may choose (e.g. `['ionian', 'aeolian']`). */
+  modes?: readonly ModeName[]
   bandGuidance?: string
   weatherGuidance?: string
 }

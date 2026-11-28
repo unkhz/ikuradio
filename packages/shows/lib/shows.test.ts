@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { samplePalette, sampleSparks } from 'mood'
+import { defaults, perspectivesFor } from 'perspectives'
+import { applyTides, easyTides, readTides } from 'tides'
 import { countSyllables } from 'vocals'
 import { createDemoHandler } from '../demo.js'
 import {
@@ -84,6 +86,34 @@ describe('joulu musical world & Christmas bands', () => {
     expect(sparks.length).toBe(6)
     expect(sparks).not.toContain('kynttilänvalo lumessa')
     expect(jouluBands.length).toBeGreaterThanOrEqual(12)
+    expect(jouluWorld.modes).toEqual(['ionian', 'aeolian'])
+    expect(jouluWorld.firstMood.character.mode).toBe('aeolian')
+    expect(jouluWorld.tides).toBe(easyTides)
+    expect(jouluWorld.perspectives?.always).toEqual(['language-finnish'])
+    expect(jouluWorld.perspectives?.exclude).toContain('bridge-beds-atonal')
+    expect(jouluWorld.perspectives?.exclude).toContain('harmony-parallel')
+  })
+
+  it('applies easyTides overrides cleanly and keeps joulu perspectives Finnish and dissonance-free', async () => {
+    const tides = await readTides()
+    for (let pos = 1; pos <= 20; pos += 0.5) {
+      const { settings } = applyTides(defaults(3), tides, pos, jouluWorld.tides)
+      expect(settings.melody.chorus.ceiling).toBeGreaterThanOrEqual(1.5)
+      expect(settings.melody.verse.ceiling).toBeGreaterThanOrEqual(2.5)
+      expect(settings.lyrics.chorus.wordiness).toBeLessThanOrEqual(0.6)
+      expect(settings.lyrics.verse.wordiness).toBeLessThanOrEqual(0.55)
+    }
+    const excluded = new Set(jouluWorld.perspectives?.exclude ?? [])
+    for (let song = 1; song <= 25; song++) {
+      const { perspectives, settings } = await perspectivesFor(`${song}`, {
+        choirSize: 3,
+        always: jouluWorld.perspectives?.always,
+        exclude: jouluWorld.perspectives?.exclude,
+      })
+      expect(settings.language.code).toBe('fi')
+      expect(perspectives.some((p) => p.slug === 'language-finnish')).toBe(true)
+      for (const p of perspectives) expect(excluded.has(p.slug)).toBe(false)
+    }
   })
 })
 
@@ -93,6 +123,8 @@ describe('joulu local demo sessions', () => {
     expect(sessions).toHaveLength(3)
     for (const session of sessions) {
       expect(session.version).toBe(1)
+      expect(session.lang).toBe('fi')
+      expect(['ionian', 'aeolian']).toContain(session.mode)
       expect(session.recordings.some((r) => r.kind === 'drone' && r.synth)).toBe(true)
       expect(session.recordings.some((r) => r.kind === 'pulse' && r.synth)).toBe(true)
       const voices = session.recordings.filter((r) => r.kind === 'voice' && r.take)
@@ -104,6 +136,15 @@ describe('joulu local demo sessions', () => {
         const counted = await countSyllables(take.lyrics, lang)
         expect(counted).toBe(sounding)
         expect(take.fry ?? 0).toBe(0)
+      }
+      // Every harmonized chorus voice must use real voice-led harmony (not a static constant interval)
+      const harmonies = voices.filter((r) => (r.voice ?? 0) > 0)
+      expect(harmonies.length).toBeGreaterThanOrEqual(2)
+      const leadsByAt = new Map(voices.filter((r) => (r.voice ?? 0) === 0).map((r) => [r.at, r.take!.notes]))
+      for (const h of harmonies) {
+        const leadNotes = leadsByAt.get(h.at)!
+        const intervals = h.take!.notes.map(([m], i) => leadNotes[i]![0] - m)
+        expect(new Set(intervals).size).toBeGreaterThan(1)
       }
     }
   })

@@ -9,9 +9,11 @@
     "archive": "workspace:*",
     "melody": "workspace:*",
     "mood": "workspace:*",
+    "tides": "workspace:*",
     "tools": "workspace:*"
   },
   "devDependencies": {
+    "perspectives": "workspace:*",
     "vocals": "workspace:*"
   }
 }

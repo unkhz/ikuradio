@@ -151,21 +151,41 @@ export async function perspectivesFor(
     count = howMany(song),
     choirSize,
     only,
+    always,
+    exclude,
     home = perspectivesHome,
     base,
-  }: { count?: number; choirSize: number; only?: readonly string[]; home?: string; base?: Settings },
+  }: {
+    count?: number
+    choirSize: number
+    only?: readonly string[]
+    /** Perspectives always active on this Song before drawing additional non-clashing ones. */
+    always?: readonly string[]
+    /** Perspectives excluded from random drawing (e.g. dissonant/atonal for an easy themed Show). */
+    exclude?: readonly string[]
+    home?: string
+    base?: Settings
+  },
 ) {
   const records = readPerspectives(home)
-  if (!only) return resolve(draw(records, song, count), song, choirSize, base)
-  const named = only.map((slug) => {
-    const record = records.find((r) => r.slug === slug)
-    if (!record) throw new Error(`there is no Perspective ${slug}`)
-    return record
-  })
-  if (named.some((r, i) => named.slice(0, i).some((d) => clash(d, r)))) {
-    throw new Error('a Song is heard from only one Perspective on each Facet, or each part of one')
+  const findNamed = (slugs: readonly string[]) => {
+    const named = slugs.map((slug) => {
+      const record = records.find((r) => r.slug === slug)
+      if (!record) throw new Error(`there is no Perspective ${slug}`)
+      return record
+    })
+    if (named.some((r, i) => named.slice(0, i).some((d) => clash(d, r)))) {
+      throw new Error('a Song is heard from only one Perspective on each Facet, or each part of one')
+    }
+    return named
   }
-  return resolve(named, song, choirSize, base)
+  if (only) return resolve(findNamed(only), song, choirSize, base)
+  const required = always?.length ? findNamed(always) : []
+  const excluded = new Set(exclude ?? [])
+  const pool = records.filter(
+    (r) => !excluded.has(r.slug) && !required.some((req) => req.slug === r.slug || clash(req, r)),
+  )
+  return resolve([...required, ...draw(pool, song, count)], song, choirSize, base)
 }
 
 /** How a Song's Perspectives read, for anyone watching, after the word "heard". */

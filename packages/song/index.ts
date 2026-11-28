@@ -245,6 +245,7 @@ export async function writeVerse(
   focus?: Focus,
   deep: readonly string[] = [],
   fitting?: Fitting,
+  guidance?: string,
 ) {
   const rest = restingNote(resting)
   const restDeep = deepNote(deep)
@@ -256,6 +257,7 @@ export async function writeVerse(
     : ''
   const instruction =
     (memories.own.length || memories.heard.length ? rememberingInstruction(memories, focus) : verseInstruction) +
+    (guidance ? `\n${guidance}` : '') +
     `\n${countInstruction(fitting?.verse)}` +
     (fitting?.say?.verse ? ` ${fitting.say.verse}` : '')
   const asked = inMood(instruction, mood) + rest + restDeep + tray + curioNote
@@ -439,6 +441,7 @@ async function writeFinnishVerse(
   focus?: Focus,
   deep: readonly string[] = [],
   fitting?: Fitting,
+  guidance?: string,
 ) {
   const tray = drawFinnishVocabulary({ count: 6, avoid: [...resting, ...deep] })
   const remembered = focus && timeless(focus.memory)
@@ -451,6 +454,7 @@ async function writeFinnishVerse(
     'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
     'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
     about,
+    guidance ?? '',
     `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
     finnishCountInstruction(fitting?.verse),
     resting.length ? `Anna näiden sanojen levätä tällä kierroksella: ${resting.join(', ')}.` : '',
@@ -628,6 +632,7 @@ export async function writeExtraPart(
   focus?: Focus,
   deep: readonly string[] = [],
   lang: 'en' | 'fi' = 'en',
+  guidance?: string,
 ): Promise<string> {
   const { name, part, lines, instruction, spoken, counts, check, measure, say } = ask
   const seed = previous || (lang === 'fi' ? 'Hiljaisen taivaan alla laulu kääntyy.' : `Under ${mood.join(' and ')}, the song turns quietly.`)
@@ -646,6 +651,7 @@ export async function writeExtraPart(
     lang === 'fi'
       ? [
           `Kirjoita suomenkielinen ${part}-osa (${lines} säettä) tunnelmassa: ${mood.join(', ')}.`,
+          ...(guidance ? [guidance] : []),
           shape,
           ...(focus ? [`Hae inspiraatiota tästä muistosta nimeämättä sitä suoraan: ${focus.memory}`] : []),
           ...(resting.length ? [`Anna näiden sanojen levätä: ${resting.slice(0, 8).join(', ')}.`] : []),
@@ -730,7 +736,8 @@ export async function writeLyrics(
     fitting,
     extras,
     lang = 'en',
-  }: { deep?: readonly string[]; fitting?: Fitting; extras?: readonly ExtraPartAsk[]; lang?: 'en' | 'fi' } = {},
+    guidance,
+  }: { deep?: readonly string[]; fitting?: Fitting; extras?: readonly ExtraPartAsk[]; lang?: 'en' | 'fi'; guidance?: string } = {},
 ): Promise<Lyrics> {
   // each verse tells one memory of its own; the next iteration tells the next ones
   const focuses = focusesOf(memories)
@@ -759,15 +766,15 @@ export async function writeLyrics(
   const [chorus, firstVerse, secondVerse, thirdVerse, finalChorus, extraEntries] =
     await Promise.all([
       writePartChorus(previous.chorus, iteration, forField('chorus', 'chorus')),
-      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse')),
-      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse')),
-      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse')),
-      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse')),
+      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance),
+      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance),
+      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance),
+      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance),
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [
               ask.name,
-              await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang),
+              await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance),
             ] as const),
           )
         : Promise.resolve([]),

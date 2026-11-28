@@ -15,35 +15,45 @@ export const fastest = 132
 /** How far the tempo may move between two Songs, in beats per minute. */
 export const stride = 16
 
-const schema = {
-  type: 'object',
-  properties: {
-    mode: { type: 'string', enum: Object.keys(modes) },
-    tempo: { type: 'integer', minimum: slowest, maximum: fastest },
-    // room enough that the mind is never cut off mid-word; the band is trimmed after
-    sound: { type: 'string', minLength: 8, maxLength: 240 },
-    lead: { type: 'string', enum: ['female', 'male', 'child'] },
-    breath: { type: 'string', enum: ['soft', 'plain', 'pressed'] },
-  },
-  required: ['mode', 'tempo', 'sound', 'lead', 'breath'],
+const modeDescriptions: Record<ModeName, string> = {
+  ionian: 'ionian: major, plain daylight, joyful and bright',
+  dorian: 'dorian: minor with a raised sixth, hopeful sorrow, folk and jazz',
+  phrygian: 'phrygian: minor with a lowered second, dark, ancient, Spanish',
+  lydian: 'lydian: major with a raised fourth, floating, dreamlike',
+  mixolydian: 'mixolydian: major with a lowered seventh, rock, funk, open roads',
+  aeolian: 'aeolian: natural minor, thoughtful, nostalgic, sad and steady',
+  harmonic: 'harmonic: harmonic minor, longing, the old world, the desert',
 }
 
-const instruction = `You are the ear of a song that never ends. You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
+function schemaFor(allowedModes: readonly ModeName[]) {
+  return {
+    type: 'object',
+    properties: {
+      mode: { type: 'string', enum: [...allowedModes] },
+      tempo: { type: 'integer', minimum: slowest, maximum: fastest },
+      // room enough that the mind is never cut off mid-word; the band is trimmed after
+      sound: { type: 'string', minLength: 8, maxLength: 240 },
+      lead: { type: 'string', enum: ['female', 'male', 'child'] },
+      breath: { type: 'string', enum: ['soft', 'plain', 'pressed'] },
+    },
+    required: ['mode', 'tempo', 'sound', 'lead', 'breath'],
+  }
+}
+
+function instructionFor(allowedModes: readonly ModeName[], bandGuidance?: string) {
+  const modeList = allowedModes.map((m) => `- ${modeDescriptions[m]}`).join('\n')
+  const base = `You are the ear of a song that never ends. You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
 
 Choose a mode:
-- ionian: major, plain daylight
-- dorian: minor with a raised sixth, hopeful sorrow, folk and jazz
-- phrygian: minor with a lowered second, dark, ancient, Spanish
-- lydian: major with a raised fourth, floating, dreamlike
-- mixolydian: major with a lowered seventh, rock, funk, open roads
-- aeolian: natural minor, sad and steady
-- harmonic: harmonic minor, longing, the old world, the desert
+${modeList}
 
 Choose a tempo in beats per minute, between ${slowest} and ${fastest}.
 
 Describe the sound of the band that plays under the voice in that mood, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.
 
 Choose who leads the singing in that mood: a female, a male or a child voice. And choose how the choir sings: soft (breathy, close, intimate), plain, or pressed (strong, clear, carrying far).`
+  return bandGuidance ? `${base}\n\n${bandGuidance}` : base
+}
 
 /** Keeps a tempo within reach of the previous one, and within what a throat can sing. */
 export function settle(tempo: number, previous: number): number {
@@ -118,7 +128,11 @@ export async function hear(
   world?: MoodWorld,
 ): Promise<Character> {
   let heard: Character | undefined
-  const activeInstruction = world?.bandGuidance ? `${instruction}\n\n${world.bandGuidance}` : instruction
+  const allowedModes: readonly ModeName[] =
+    world?.modes?.length ? world.modes.filter((m): m is ModeName => m in modes) : (Object.keys(modes) as ModeName[])
+  const activeModes = allowedModes.length ? allowedModes : (Object.keys(modes) as ModeName[])
+  const activeInstruction = instructionFor(activeModes, world?.bandGuidance)
+  const activeSchema = schemaFor(activeModes)
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
       const palette = samplePalette(Math.random, { world })
@@ -136,10 +150,10 @@ export async function hear(
       }>({
         instruction: activeInstruction,
         input,
-        schema,
+        schema: activeSchema,
         temperature: 0.75 + attempt * 0.18,
       })
-      if (!answer?.mode || !(answer.mode in modes)) continue
+      if (!answer?.mode || !activeModes.includes(answer.mode as ModeName)) continue
       const tempo = Number.isFinite(answer.tempo)
         ? settle(answer.tempo as number, previous.tempo)
         : previous.tempo
