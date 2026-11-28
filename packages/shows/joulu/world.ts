@@ -1,0 +1,188 @@
+import type { ShowWorld } from '../lib/types.js'
+
+/** Christmas & Nordic winter instrumental bands for MusicGen and local demos. */
+export const jouluBands = [
+  'nordic brass chorale with celesta, sleigh bells, and warm cathedral reverb',
+  'felt upright piano, Finnish kantele, and hushed chamber strings in snow',
+  'wooden church pipe organ, french horn, and delicate tubular bells',
+  'cozy midnight jazz trio with brushed snare, upright bass, and vibraphone',
+  'fingerpicked acoustic guitar, glockenspiel, and soft cello by the hearth',
+  'pump harmonium, nyckelharpa, and distant church bells across frozen pines',
+  'crystalline concert harp, alto flute, and shimmering winter string quartet',
+  'warm vintage rhodes, sleigh bells, muted trumpet, and gentle upright bass',
+  'baroque harpsichord, baroque oboe, and crisp pizzicato chamber strings',
+  'music box, toy piano, soft clarinet, and tender bowed double bass',
+  'nordic wooden recorder, celtic harp, frame drum, and frost-bright chimes',
+  'lush orchestral strings, warm french horns, and sparkling glockenspiel',
+  'snow-muffled accordion, acoustic guitar, and gentle waltzing double bass',
+  'solemn brass quintet, soft timpani rolls, and ringing handbells',
+  'dreamy warm synth pad, celesta arpeggios, and quiet sleigh-bell pulse',
+  'intimate parlor grand piano, warm viola, and delicate triangle chimes',
+] as const
+
+/** Instrumental styles suited to Joulu (no vocal keywords so MusicGen never hallucinates voices). */
+export const jouluStyles = [
+  'nordic winter brass chorale',
+  'finnish kantele winter lullaby',
+  'celesta and glockenspiel waltz',
+  'warm cathedral pipe organ prelude',
+  'cozy christmas jazz trio',
+  'candlelit chamber string quartet',
+  'wooden parlor harmonium hymn',
+  'sleigh-bell acoustic folk waltz',
+  'baroque christmas concerto grosso',
+  'snowy music box miniature',
+  'fireside fingerpicked guitar nocturne',
+  'nordic harp winter air',
+  'vintage vinyl lounge holiday swing',
+  'quiet lapland ambient bells',
+  'victorian brass band carol',
+  'hushed felt piano winter prelude',
+  'midnight church bell passacaglia',
+  'scandinavian nyckelharpa winter dance',
+  'frosted rhodes winter downtempo',
+  'festive orchestral sleigh overture',
+  'alpine winter woodwind serenade',
+  'nordic acoustic hearth ballad',
+] as const
+
+/** Evocative Finnish & Nordic Christmas weather scenes, scents, light, and winter moments. */
+export const jouluScenes = [
+  'kynttilänvalo lumessa',
+  'revontulet tunturilla',
+  'jouluyön hiljaisuus',
+  'glögi and crushed cardamom',
+  'frost ferns on a cabin window',
+  'spruce needles and warm beeswax',
+  'midnight wooden church in deep snow',
+  'sleigh tracks through silent birch woods',
+  'joulusauna steam in freezing air',
+  'paper star lantern in the window',
+  'gingerbread and burnt clove',
+  'hearth embers at midnight',
+  'first Advent candle flickering',
+  'snowfall under amber streetlamps',
+  'frozen lake ringing under black ice',
+  'wool mittens drying by the woodstove',
+  'silver tinsel catching candlelight',
+  'cinnamon bark and pine resin',
+  'blue twilight of Christmas Eve',
+  'lantern walk along a snowy path',
+  'reindeer bells across dark fells',
+  'fresh snow on heavy spruce boughs',
+  'old straw himmeli turning in warm air',
+  'tangerine peel and frost on glass',
+  'distant church bells over frozen water',
+  'polar night starlight',
+  'quiet footsteps in crisp powder snow',
+  'warm porridge and almond morning',
+  'red cottage glowing in a white forest',
+  'icicles gleaming under a winter moon',
+] as const
+
+/** Instrument families curated for Christmas & Nordic winter bands. */
+export const jouluInstruments = {
+  bellsAndChimes: [
+    'celesta',
+    'glockenspiel',
+    'tubular bells',
+    'sleigh bells',
+    'bronze handbells',
+    'distant church bells',
+    'music box',
+    'chime tree',
+  ],
+  keysAndOrgans: [
+    'felt upright piano',
+    'warm grand piano',
+    'cathedral pipe organ',
+    'pump harmonium',
+    'harpsichord',
+    'toy piano',
+    'warm rhodes electric piano',
+    'accordion',
+  ],
+  bowed: [
+    'warm string quartet',
+    'solo cello',
+    'soft violin',
+    'viola',
+    'double bass',
+    'nyckelharpa',
+    'pizzicato strings',
+    'muted orchestral strings',
+  ],
+  plucked: [
+    'finnish kantele',
+    'concert harp',
+    'celtic harp',
+    'nylon classical guitar',
+    'fingerpicked acoustic guitar',
+    'lute',
+    'zither',
+    'upright pizzicato bass',
+  ],
+  windsAndBrass: [
+    'french horn',
+    'flugelhorn',
+    'muted trumpet',
+    'warm brass chorale',
+    'concert flute',
+    'alto flute',
+    'warm clarinet',
+    'oboe',
+    'bassoon',
+    'wooden recorder',
+  ],
+  percussion: [
+    'brushed jazz snare',
+    'soft timpani',
+    'frame drum',
+    'triangle and finger cymbals',
+    'orchestral bass drum',
+  ],
+} as const
+
+/** Acoustic space and winter production textures for Joulu bands. */
+export const jouluTextures = [
+  'candlelit chamber',
+  'warm wooden church',
+  'snow-muffled intimate',
+  'shimmering frosty',
+  'velvet fireside',
+  'cathedral reverberant',
+  'cozy tape-saturated',
+  'sparkling music-box',
+  'hearth-warm acoustic',
+  'hushed midnight',
+  'nordic crystalline',
+  'nostalgic vinyl-warm',
+  'solemn winter brass',
+  'gentle waltzing',
+] as const
+
+/** The musical & atmospheric world of `joulu.ikurad.io`. */
+export const jouluWorld: ShowWorld = {
+  firstMood: {
+    descriptions: ['kynttilänvalo lumessa', 'nordic winter brass chorale'],
+    character: {
+      mode: 'dorian',
+      tempo: 76,
+      sound: jouluBands[0],
+      voice: { lead: 'female', breath: 'soft' },
+    },
+  },
+  bands: jouluBands,
+  styles: jouluStyles,
+  scenes: jouluScenes,
+  instruments: jouluInstruments,
+  textures: jouluTextures,
+  bandGuidance:
+    'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep the band warm, wintry, and unmistakably seasonal — favouring bells, celesta, organ, brass chorale, kantele, harp, felt piano, chamber strings, sleigh bells, or cozy fireside jazz.',
+  weatherGuidance:
+    'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep every new mood description rooted in winter light, Nordic Christmas Eve stillness, hearth warmth, snow, candlelight, seasonal scents, or festive winter music.',
+  defaultLanguage: 'fi',
+  defaultPerspectives: ['language-finnish'],
+  lyricGuidance:
+    'Write in the hushed, luminous spirit of Nordic Christmas: snow on spruce trees, candlelight, winter stars, warmth indoors, quiet gratitude, and endless holiday song.',
+}

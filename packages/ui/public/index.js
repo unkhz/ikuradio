@@ -2082,15 +2082,16 @@ function tellReplay() {
   // the Radio titled the served page; the page titles itself only after client navigation
   if (titled) titled = false
   else {
+    const showSite = document.querySelector('meta[name="show-site"]')?.content || 'ikuradio'
     document.title = playlist
       ? playlist.items?.length
-        ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ikuradio`
-        : 'Playlist · ikuradio'
+        ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ${showSite}`
+        : `Playlist · ${showSite}`
       : replay
         ? replay.name
-          ? `${replay.name} · ikuradio`
-          : `Song ${replay.number} · ikuradio`
-        : 'ikuradio'
+          ? `${replay.name} · ${showSite}`
+          : `Song ${replay.number} · ${showSite}`
+        : showSite
   }
   drawAutoplay()
 }

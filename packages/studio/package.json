@@ -13,6 +13,7 @@
     "music": "workspace:*",
     "parts": "workspace:*",
     "perspectives": "workspace:*",
+    "shows": "workspace:*",
     "song": "workspace:*",
     "tides": "workspace:*",
     "tools": "workspace:*",

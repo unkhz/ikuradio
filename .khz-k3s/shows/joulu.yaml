@@ -1,0 +1,137 @@
+# Manual themed-Show deployment: ikuradio · joulu at joulu.ikurad.io.
+#
+# Uses the SAME `ghcr.io/unkhz/ikuradio/radio` image as ikurad.io — only `SHOW=joulu`
+# and the isolated Archive prefix (`shows/joulu/`) change. Not included in the main
+# kustomization.yaml by default so themed subdomains can be spun up manually on demand:
+#
+#   kubectl apply -n apps -f .khz-k3s/shows/joulu.yaml
+#
+# Populate the Joulu Archive from the Studio machine with:
+#
+#   SHOW=joulu bun run studio
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ikuradio-joulu
+  labels:
+    app: ikuradio-joulu
+    show: joulu
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ikuradio-joulu
+  template:
+    metadata:
+      labels:
+        app: ikuradio-joulu
+        show: joulu
+    spec:
+      imagePullSecrets:
+        - name: github-registry-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: radio
+          image: ghcr.io/unkhz/ikuradio/radio:latest
+          env:
+            - name: SHOW
+              value: "joulu"
+            - name: SERVER_PORT
+              value: "3000"
+            - name: ARCHIVE_URL
+              value: https://hel1.your-objectstorage.com/ikuradio/shows/joulu/
+            - name: PUBLIC_ARCHIVE_URL
+              value: https://hel1.your-objectstorage.com/ikuradio/shows/joulu/
+            - name: CACHE_PATH
+              value: /cache/songs.sqlite
+          ports:
+            - name: http
+              containerPort: 3000
+          volumeMounts:
+            - name: memory
+              mountPath: /song/packages/radio/memory
+            - name: cache
+              mountPath: /cache
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /tactus
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /tactus
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 60
+            timeoutSeconds: 10
+      volumes:
+        - name: memory
+          persistentVolumeClaim:
+            claimName: ikuradio-joulu-memory
+        - name: cache
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ikuradio-joulu-memory
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ikuradio-joulu
+spec:
+  type: ClusterIP
+  selector:
+    app: ikuradio-joulu
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ikuradio-joulu
+  annotations:
+    kubernetes.io/ingress.class: "traefik"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: "apps-cloudflare-only@kubernetescrd"
+spec:
+  tls:
+    - hosts:
+        - joulu.ikurad.io
+      secretName: ikuradio-joulu-tls
+  rules:
+    - host: joulu.ikurad.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ikuradio-joulu
+                port:
+                  name: http

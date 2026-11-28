@@ -25,8 +25,9 @@ import { normalize } from 'node:path'
 // file named by a hash of what it holds, every one imported as a file, so the
 // executable that is compiled carries them. Run `bun run receiver` first.
 // @ts-ignore: written by the Receiver's build, and not there until it has run
-import { files as pageFiles, named as pageNames, release } from '../ui/dist/receiver.js'
+import { files as pageFiles, named as pageNames, release, shows as pageShows } from '../ui/dist/receiver.js'
 import { getEnv } from 'tools'
+import { activeShow, archiveUrlForShow, resolveShow, type Show } from 'shows'
 import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
 import { endOf, Tactus, type Airing } from './lib/tactus.js'
@@ -56,9 +57,11 @@ async function remember(): Promise<Airing[]> {
 
 const tactus = new Tactus(await remember())
 
+const defaultShow = activeShow()
+
 /** Where the Radio reads the Archive from, and where it sends Receivers to fetch. */
-const reading = archiveAddress()
-const sending = publicArchive()
+const reading = archiveUrlForShow(archiveAddress(), defaultShow)
+const sending = archiveUrlForShow(publicArchive(), defaultShow)
 
 async function read<T>(path: string): Promise<T | undefined> {
   try {
@@ -301,16 +304,24 @@ const json = (body: unknown, status = 200) =>
 // inside the executable when the Radio is compiled into one. `pageFiles` is
 // the built page by the names it is served by; `pageNames` is what each file
 // is called by hand, and what it is served by now.
-const files = pageFiles as Record<string, { file: string; type: string; immutable: boolean }>
+type PageFile = { file: string; type: string; immutable: boolean }
+type PageBundle = { files: Record<string, PageFile>; named: Record<string, string> }
+
+const files = pageFiles as Record<string, PageFile>
 const names = pageNames as Record<string, string>
-const pageHtml = files[names['index.html']!]!.file
+const bundles = (pageShows as Record<string, PageBundle> | undefined) ?? { main: { files, named: names } }
 const releaseOf = release as string
 
-// How the page is told about, when a link to it is shared: by the Radio,
-// for every page, so a link to a Song says which Song it is.
-const pageText = await Bun.file(pageHtml).text()
-const site = 'ikuradio'
-const telling = 'A lost receiver, adrift online, still tuned to a song that never ends.'
+const bundleFor = (show: Show): PageBundle => bundles[show.ui ?? 'main'] ?? bundles.main ?? { files, named: names }
+
+// Pre-read each Show's index.html template once at startup
+const pageTexts = new Map<string, string>()
+for (const [id, bundle] of Object.entries(bundles)) {
+  const indexEntry = bundle.files[bundle.named['index.html']!]
+  if (indexEntry) pageTexts.set(id, await Bun.file(indexEntry.file).text())
+}
+const pageTextFor = (show: Show) => pageTexts.get(show.ui ?? 'main') ?? pageTexts.get('main')!
+
 const escaped = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
@@ -347,12 +358,14 @@ async function cardFor(song: string): Promise<Card | undefined> {
   return card
 }
 
-async function page(request: Request, url: URL, song?: bigint) {
+async function page(request: Request, url: URL, show: Show, song?: bigint) {
   // behind Cloudflare and Traefik the Radio is reached over https, whatever it sees
   const scheme = request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)
   const origin = `${scheme}://${request.headers.get('host') ?? url.host}`
+  const bundle = bundleFor(show)
+  const site = show.site
   let title = site
-  let description = telling
+  let description = show.tagline
   // only a Song that has aired is told about: nothing from the future
   let card: Card | undefined
   if (song !== undefined) {
@@ -371,15 +384,15 @@ async function page(request: Request, url: URL, song?: bigint) {
     // one address for a page, whatever ?promo= or ?intro= a capture put after it
     `<link rel="canonical" href="${escaped(origin + url.pathname)}" />`,
     `<meta property="og:url" content="${escaped(origin + url.pathname)}" />`,
-    `<meta property="og:image" content="${escaped(`${origin}/${names['card.png']}`)}" />`,
+    `<meta property="og:image" content="${escaped(`${origin}/${bundle.named['card.png'] ?? names['card.png']}`)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="A lost receiver from another world, a little broken" />`,
+    `<meta property="og:image:alt" content="${escaped(show.tagline)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escaped(title)}" />`,
     `<meta name="twitter:description" content="${escaped(description)}" />`,
   ].join('\n    ')
-  const told = speak(aboutOf(pageText.replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description), card, origin + url.pathname)
+  const told = speak(aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description), card, origin + url.pathname)
   return new Response(told, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' },
   })
@@ -422,9 +435,11 @@ async function resolvePlaylist(slug: string): Promise<{ entries: PlaylistEntry[]
   return { entries }
 }
 
-async function playlistPage(request: Request, url: URL, entries: readonly PlaylistEntry[]) {
+async function playlistPage(request: Request, url: URL, show: Show, entries: readonly PlaylistEntry[]) {
   const scheme = request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)
   const origin = `${scheme}://${request.headers.get('host') ?? url.host}`
+  const bundle = bundleFor(show)
+  const site = show.site
   const count = `${entries.length} Song${entries.length === 1 ? '' : 's'}`
   const title = `Playlist · ${count} · ${site}`
   const description = playlistExcerptOf(entries)
@@ -437,16 +452,16 @@ async function playlistPage(request: Request, url: URL, entries: readonly Playli
     `<meta property="og:description" content="${escaped(description)}" />`,
     `<link rel="canonical" href="${escaped(origin + url.pathname)}" />`,
     `<meta property="og:url" content="${escaped(origin + url.pathname)}" />`,
-    `<meta property="og:image" content="${escaped(`${origin}/${names['card.png']}`)}" />`,
+    `<meta property="og:image" content="${escaped(`${origin}/${bundle.named['card.png'] ?? names['card.png']}`)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="A lost receiver from another world, a little broken" />`,
+    `<meta property="og:image:alt" content="${escaped(show.tagline)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escaped(title)}" />`,
     `<meta name="twitter:description" content="${escaped(description)}" />`,
   ].join('\n    ')
   const told = speakPlaylist(
-    aboutOf(pageText.replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
+    aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
     entries,
     origin + url.pathname,
   )
@@ -464,11 +479,13 @@ Bun.serve({
 /** The Radio's answer to a request. */
 async function answer(request: Request): Promise<Response> {
   const url = new URL(request.url)
+  const show = resolveShow(request, url, defaultShow)
   const archive = sending
 
   if (url.pathname === '/tactus') {
     return json({
       now: Date.now(),
+      show: show.id,
       archive,
       // the versions a Receiver compares with what it holds
       release: releaseOf,
@@ -584,7 +601,7 @@ async function answer(request: Request): Promise<Response> {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'max-age=3600' },
     })
   }
-  if (url.pathname === '/' || url.pathname === '/index.html') return page(request, url)
+  if (url.pathname === '/' || url.pathname === '/index.html') return page(request, url, show)
   const askedPlaylistJson = playlistJsonAsked(url.pathname)
   if (askedPlaylistJson) {
     const got = await resolvePlaylist(askedPlaylistJson)
@@ -604,7 +621,7 @@ async function answer(request: Request): Promise<Response> {
     const got = await resolvePlaylist(askedPlaylist)
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
     if (got === 'missing') return new Response(null, { status: 404 })
-    return playlistPage(request, url, got.entries)
+    return playlistPage(request, url, show, got.entries)
   }
   // A Song's only address: its number, and the slug its name makes. A wrong
   // slug is not found, like any path that is not the link: the Radio says
@@ -615,17 +632,25 @@ async function answer(request: Request): Promise<Response> {
     // the Archive did not answer: the Song may well be there, so say "later", not "never"
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
     const session = got === 'missing' ? undefined : got.found
-    if (session?.name && linkOf(session)?.slug === asked.slug) return page(request, url, BigInt(asked.song))
+    if (session?.name && linkOf(session)?.slug === asked.slug) return page(request, url, show, BigInt(asked.song))
     return new Response(null, { status: 404 })
   }
 
   const name = normalize(url.pathname).slice(1)
-  const part = Object.hasOwn(files, name) ? files[name] : Object.hasOwn(names, name) ? files[names[name]!] : undefined
-  if (part) {
-    // a file asked for by the name its hash gives it never changes: kept as
-    // long as the browser likes. One asked for by the name it was once given
-    // by hand, or one that keeps its name, is asked after each time
-    const cache = part.immutable && Object.hasOwn(files, name) ? 'public, max-age=31536000, immutable' : 'no-cache'
+  const showBundle = bundleFor(show)
+  const findPart = (b: PageBundle): { part: PageFile; byHash: boolean } | undefined => {
+    if (Object.hasOwn(b.files, name)) return { part: b.files[name]!, byHash: true }
+    if (Object.hasOwn(b.named, name)) return { part: b.files[b.named[name]!]!, byHash: false }
+    return undefined
+  }
+  const found =
+    findPart(showBundle) ??
+    Object.values(bundles)
+      .map((b) => (Object.hasOwn(b.files, name) ? { part: b.files[name]!, byHash: true } : undefined))
+      .find(Boolean)
+  if (found) {
+    const { part, byHash } = found
+    const cache = part.immutable && byHash ? 'public, max-age=31536000, immutable' : 'no-cache'
     return new Response(Bun.file(part.file), {
       headers: { 'Content-Type': part.type, 'Cache-Control': cache },
     })
@@ -633,7 +658,7 @@ async function answer(request: Request): Promise<Response> {
   return new Response(null, { status: 404 })
 }
 
-console.log(`The Radio is on, on port ${SERVER_PORT}, reading the Archive at ${reading}`)
+console.log(`The Radio (${defaultShow.site}) is on, on port ${SERVER_PORT}, reading the Archive at ${reading}`)
 
 function rest(signal: string) {
   console.log(`The Radio rests (${signal}). The Tactus is remembered.`)

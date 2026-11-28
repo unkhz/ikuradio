@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { hash, hashed, moduleOf } from './build.js'
+import { distPathOf, hash, hashed, moduleOf } from './build.js'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 const files = (entries: Record<string, string>) => new Map(Object.entries(entries).map(([name, text]) => [name, bytes(text)]))
@@ -58,5 +58,26 @@ describe('the Receiver, hashed', () => {
     const module = moduleOf(parts, 'r')
     expect(module).toContain('export const release = "r"')
     expect(module.match(/with \{ type: 'file' \}/g)).toHaveLength(parts.length)
+  })
+
+  it('deduplicates shared hashed assets across show overlays while namespacing each show index.html', () => {
+    const mainParts = hash(files(page), 'r')
+    const jouluPage = {
+      ...page,
+      'theme.css': 'body { background: #071412; }',
+      'index.html': '<!doctype html><html><head><meta charset="utf-8" /><link rel="stylesheet" href="/theme.css" /><script src="/index.js"></script></head></html>',
+    }
+    const jouluParts = hash(files(jouluPage), 'r')
+    const jouluIndex = jouluParts.find((p) => p.name === 'index.html')!
+    const jouluTheme = jouluParts.find((p) => p.name === 'theme.css')!
+    expect(distPathOf(jouluIndex, 'joulu')).toBe('shows/joulu/index.html')
+    expect(distPathOf(jouluTheme, 'joulu')).toMatch(/^theme\.[0-9a-f]{10}\.css$/)
+    expect(new TextDecoder().decode(jouluIndex.body)).toContain(`href="/${jouluTheme.served}"`)
+
+    const mod = moduleOf(mainParts, 'r', { joulu: jouluParts })
+    expect(mod).toContain('export const shows:')
+    expect(mod).toContain('"joulu":')
+    // Only 2 extra unique files over main (shows/joulu/index.html + theme.<hash>.css); wasm/js/worker are imported once!
+    expect(mod.match(/with \{ type: 'file' \}/g)).toHaveLength(mainParts.length + 2)
   })
 })

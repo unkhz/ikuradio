@@ -1,0 +1,17 @@
+{
+  "name": "shows",
+  "version": "1.0.0",
+  "description": "Themed ikuradio shows: modular radio worlds on separate subdomains",
+  "type": "module",
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "archive": "workspace:*",
+    "melody": "workspace:*",
+    "mood": "workspace:*",
+    "tools": "workspace:*"
+  },
+  "devDependencies": {
+    "vocals": "workspace:*"
+  }
+}

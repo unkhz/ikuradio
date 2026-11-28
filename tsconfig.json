@@ -21,6 +21,7 @@
       "music": ["packages/music"],
       "archive": ["packages/archive"],
       "perspectives": ["packages/perspectives"],
+      "shows": ["packages/shows"],
       "song": ["packages/song"],
       "song/*": ["packages/song/*"]
     }

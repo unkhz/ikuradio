@@ -108,7 +108,21 @@
       "version": "1.0.0",
       "dependencies": {
         "archive": "workspace:*",
+        "shows": "workspace:*",
         "tools": "workspace:*",
+      },
+    },
+    "packages/shows": {
+      "name": "shows",
+      "version": "1.0.0",
+      "dependencies": {
+        "archive": "workspace:*",
+        "melody": "workspace:*",
+        "mood": "workspace:*",
+        "tools": "workspace:*",
+      },
+      "devDependencies": {
+        "vocals": "workspace:*",
       },
     },
     "packages/song": {
@@ -131,6 +145,7 @@
         "music": "workspace:*",
         "parts": "workspace:*",
         "perspectives": "workspace:*",
+        "shows": "workspace:*",
         "song": "workspace:*",
         "tides": "workspace:*",
         "tools": "workspace:*",
@@ -202,6 +217,8 @@
     "playwright-core": ["playwright-core@1.65.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw=="],
 
     "radio": ["radio@workspace:packages/radio"],
+
+    "shows": ["shows@workspace:packages/shows"],
 
     "song": ["song@workspace:packages/song"],
 

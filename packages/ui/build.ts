@@ -1,19 +1,18 @@
-// The Receiver's build (plan "The Receiver updates itself"). The page is the
-// files of public/, and a browser that holds them should not be asked for a
-// file that did not change. So each file is named by a hash of what it holds:
-// `index.js` becomes `index.<hash>.js`; the index, which learns the names, is
-// the one file that keeps its own. Every place that names a file by hand is
-// rewritten to name the hashed one, and the hash is taken after that, so a
-// file whose own references changed is a new file too. The release the Radio
-// is built from is stamped into the index, so a page knows what it is.
+// The Receiver's build (plan "The Receiver updates itself" & "Themed Shows").
+// The base page is the files of public/, and any themed Show may live beside it
+// as an override-only overlay in shows/<id>/ (e.g. shows/joulu/ overriding
+// index.html, theme.css, space.js, receiver.svg, wordmark.svg, fonts/* while
+// reusing the shared engine: chimera.wasm, index.js, synth.js, verses.js, dj.js).
 //
-// Writes to dist/: the hashed files, `manifest.json`, and `receiver.ts`, which
-// the Radio imports, each file `with { type: 'file' }`, so the executable that
-// is compiled carries them. Run it as `bun run receiver`, with `RELEASE` set
-// to the git hash the Radio is built from.
+// Each file is named by a hash of what it holds so browsers cache immutable
+// assets forever. Shared files untouched by a Show hash to the exact same bytes
+// and are emitted & imported ONCE in dist/receiver.ts, keeping the compiled
+// Radio binary lean regardless of how many Shows live alongside each other.
+//
+// Run it as `bun run receiver`, with `RELEASE` set to the git hash.
 
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,6 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 export const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -42,7 +42,7 @@ export type Part = {
   type: string
 }
 
-const text = new Set(['.html', '.js', '.svg', '.webmanifest'])
+const text = new Set(['.html', '.css', '.js', '.svg', '.webmanifest'])
 /** What keeps its name: the index, which tells the others', and licenses, which no one links to. */
 const keeps = (name: string) => name === 'index.html' || /LICENSE/i.test(name)
 
@@ -110,26 +110,82 @@ export function hash(files: ReadonlyMap<string, Uint8Array>, release: string): P
   return order
 }
 
-/** The Radio's module: every file imported as a file, and what it is named. */
-export function moduleOf(parts: readonly Part[], release: string): string {
-  const imports = parts.map((part, i) => `import f${i} from './${part.served}' with { type: 'file' }`)
-  const files = parts.map(
-    (part, i) => `  ${JSON.stringify(part.served)}: { file: f${i} as unknown as string, type: ${JSON.stringify(part.type)}, immutable: ${part.served !== part.name} },`,
-  )
-  const named = parts.map((part) => `  ${JSON.stringify(part.name)}: ${JSON.stringify(part.served)},`)
+/**
+ * Disk path for a Part in `dist/`. Shared hashed assets (`served !== name`) are
+ * deduplicated at the root of `dist/`; unhashed show files (like `index.html`)
+ * are namespaced under `shows/<show>/` so two Shows never overwrite each other.
+ */
+export function distPathOf(part: Part, showId: string): string {
+  if (showId === 'main' || part.served !== part.name || /LICENSE/i.test(part.name)) return part.served
+  return `shows/${showId}/${part.served}`
+}
+
+/**
+ * The Radio's module: every unique file imported once `with { type: 'file' }`,
+ * exporting the default `main` bundle (`files`, `named`, `release`) plus
+ * `shows[id]` for every built Show overlay.
+ */
+export function moduleOf(
+  parts: readonly Part[],
+  release: string,
+  extraShows: Readonly<Record<string, readonly Part[]>> = {},
+): string {
+  const allShows: Record<string, readonly Part[]> = { main: parts, ...extraShows }
+  const uniquePaths = new Map<string, string>()
+  const imports: string[] = []
+
+  const varFor = (diskPath: string): string => {
+    const existing = uniquePaths.get(diskPath)
+    if (existing) return existing
+    const sym = `f${uniquePaths.size}`
+    uniquePaths.set(diskPath, sym)
+    imports.push(`import ${sym} from './${diskPath}' with { type: 'file' }`)
+    return sym
+  }
+
+  const bundleBlock = (showId: string, showParts: readonly Part[], indent = '  ') => {
+    const fileLines = showParts.map((part) => {
+      const sym = varFor(distPathOf(part, showId))
+      return `${indent}  ${JSON.stringify(part.served)}: { file: ${sym} as unknown as string, type: ${JSON.stringify(part.type)}, immutable: ${part.served !== part.name} },`
+    })
+    const nameLines = showParts.map(
+      (part) => `${indent}  ${JSON.stringify(part.name)}: ${JSON.stringify(part.served)},`,
+    )
+    return { fileLines, nameLines }
+  }
+
+  const mainBundle = bundleBlock('main', parts, '')
+  const showEntries = Object.entries(allShows).map(([showId, showParts]) => {
+    const b = bundleBlock(showId, showParts, '    ')
+    return [
+      `  ${JSON.stringify(showId)}: {`,
+      '    files: {',
+      ...b.fileLines,
+      '    },',
+      '    named: {',
+      ...b.nameLines,
+      '    },',
+      '  },',
+    ].join('\n')
+  })
+
   return [
     '// @ts-nocheck',
     '// Written by packages/ui/build.ts. Do not edit: it is built again with every Radio.',
     ...imports,
     '',
     `export const release = ${JSON.stringify(release)}`,
-    '/** Every file of the page, by the name it is served by. */',
-    `export const files: Record<string, { file: string; type: string; immutable: boolean }> = {`,
-    ...files,
+    '/** Every file of the default page, by the name it is served by. */',
+    'export const files: Record<string, { file: string; type: string; immutable: boolean }> = {',
+    ...mainBundle.fileLines,
     '}',
     '/** The name each file is served by, by the name it is given by hand. */',
-    `export const named: Record<string, string> = {`,
-    ...named,
+    'export const named: Record<string, string> = {',
+    ...mainBundle.nameLines,
+    '}',
+    '/** Every built Show UI bundle (main + any overlay in packages/ui/shows/<id>/), sharing deduplicated assets. */',
+    'export const shows: Record<string, { files: Record<string, { file: string; type: string; immutable: boolean }>; named: Record<string, string> }> = {',
+    ...showEntries,
     '}',
     '',
   ].join('\n')
@@ -143,18 +199,58 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
+async function readTree(dir: string): Promise<Map<string, Uint8Array>> {
+  const out = new Map<string, Uint8Array>()
+  for await (const path of walk(dir)) out.set(relative(dir, path), new Uint8Array(await readFile(path)))
+  return out
+}
+
+async function discoverShowOverlays(showsDir: string): Promise<string[]> {
+  try {
+    if (!(await stat(showsDir)).isDirectory()) return []
+    const entries = await readdir(showsDir, { withFileTypes: true })
+    return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort()
+  } catch {
+    return []
+  }
+}
+
 if (import.meta.main) {
   const release = process.env.RELEASE?.trim() || 'dev'
   const publicDir = join(here, 'public')
+  const showsDir = join(here, 'shows')
   const dist = join(here, 'dist')
-  const files = new Map<string, Uint8Array>()
-  for await (const path of walk(publicDir)) files.set(relative(publicDir, path), new Uint8Array(await readFile(path)))
-  const parts = hash(files, release)
-  await rm(dist, { recursive: true, force: true })
-  for (const part of parts) {
-    await mkdir(dirname(join(dist, part.served)), { recursive: true })
-    await writeFile(join(dist, part.served), part.body)
+
+  const baseFiles = await readTree(publicDir)
+  const mainParts = hash(baseFiles, release)
+  const overlayIds = await discoverShowOverlays(showsDir)
+  const extraShows: Record<string, Part[]> = {}
+
+  for (const id of overlayIds) {
+    const overlayFiles = await readTree(join(showsDir, id))
+    const merged = new Map<string, Uint8Array>(baseFiles)
+    for (const [name, body] of overlayFiles) merged.set(name, body)
+    extraShows[id] = hash(merged, release)
   }
-  await writeFile(join(dist, 'receiver.ts'), moduleOf(parts, release))
-  console.log(`The Receiver is built for release ${release}: ${parts.length} files, ${parts.filter((p) => p.served !== p.name).length} named by their hashes`)
+
+  await rm(dist, { recursive: true, force: true })
+  const written = new Set<string>()
+  const emit = async (showId: string, parts: readonly Part[]) => {
+    for (const part of parts) {
+      const rel = distPathOf(part, showId)
+      if (written.has(rel)) continue
+      written.add(rel)
+      await mkdir(dirname(join(dist, rel)), { recursive: true })
+      await writeFile(join(dist, rel), part.body)
+    }
+  }
+
+  await emit('main', mainParts)
+  for (const [id, parts] of Object.entries(extraShows)) await emit(id, parts)
+  await writeFile(join(dist, 'receiver.ts'), moduleOf(mainParts, release, extraShows))
+
+  const showSummary = overlayIds.length ? ` (+ shows: ${overlayIds.join(', ')})` : ''
+  console.log(
+    `The Receiver is built for release ${release}: ${written.size} unique files${showSummary}`,
+  )
 }

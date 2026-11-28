@@ -11,7 +11,7 @@
 // draws from the weather it was given, as before. It never goes without.
 
 import { ask } from 'tools'
-import { sampleSparks } from './palette.js'
+import { sampleSparks, type MoodWorld } from './palette.js'
 import { resembles } from './resembles.js'
 
 export { resembles }
@@ -39,6 +39,8 @@ export type ForecastOptions = {
   remembered: readonly string[]
   /** The last words the song sang. */
   words: string
+  /** Optional themed Show world overriding sparks and weather prompt guidance. */
+  world?: MoodWorld
 }
 
 /** Whether something the mind said can be weather: a few plain words, nothing the song has just had. */
@@ -63,9 +65,11 @@ export async function forecast({
   leaving,
   remembered,
   words,
+  world,
 }: ForecastOptions): Promise<string | undefined> {
   const avoid = [...staying, ...leaving, ...remembered]
-  const sparks = sampleSparks(avoid)
+  const sparks = sampleSparks(avoid, Math.random, { world })
+  const activeInstruction = world?.weatherGuidance ? `${instruction}\n\n${world.weatherGuidance}` : instruction
   const input = [
     `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
     `Leaving: ${leaving.join(' + ')}`,
@@ -75,7 +79,7 @@ export async function forecast({
   ].join('\n')
   try {
     const answer = await ask<{ description?: string }>({
-      instruction,
+      instruction: activeInstruction,
       input,
       schema,
       temperature: 1.0,

@@ -21,6 +21,8 @@ const envSchema = z.object({
   MIND_SLOTS: z.coerce.number().int().min(1).default(5),
   /** Where the Radio answers Receivers, inside its home. */
   SERVER_PORT: z.coerce.number().default(3000),
+  /** Optional themed Show slug (`main`, `joulu`, ...). Unset runs the default ikuradio Show. */
+  SHOW: z.string().min(1).optional(),
   /** The live Radio: where the Heart and the terminal listen for the Tactus. */
   RADIO_URL: z.string().url().default('https://ikurad.io/'),
   /**

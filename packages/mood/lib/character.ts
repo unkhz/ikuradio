@@ -7,7 +7,7 @@
 
 import { modes, type Breath, type Character, type ModeName, type Singer } from 'melody'
 import { ask, Unshapely } from 'tools'
-import { samplePalette } from './palette.js'
+import { samplePalette, type MoodWorld } from './palette.js'
 
 /** The slowest and the fastest tempo a Mood may have, in beats per minute. */
 export const slowest = 56
@@ -115,11 +115,13 @@ const tries = 3
 export async function hear(
   descriptions: readonly string[],
   previous: Character,
+  world?: MoodWorld,
 ): Promise<Character> {
   let heard: Character | undefined
+  const activeInstruction = world?.bandGuidance ? `${instruction}\n\n${world.bandGuidance}` : instruction
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
-      const palette = samplePalette()
+      const palette = samplePalette(Math.random, { world })
       const input = [
         `Mood: ${descriptions.join(' + ')}`,
         `Instruments at hand (use any that fit, or pick others): ${palette.instruments.join(', ')}`,
@@ -132,7 +134,7 @@ export async function hear(
         lead?: string
         breath?: string
       }>({
-        instruction,
+        instruction: activeInstruction,
         input,
         schema,
         temperature: 0.75 + attempt * 0.18,

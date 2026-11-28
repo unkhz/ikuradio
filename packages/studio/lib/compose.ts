@@ -14,6 +14,7 @@
 // Settings are what the Studio's hooks follow for the whole Song.
 
 import { firstMood, hear, nextMood, type Mood } from 'mood'
+import type { ShowWorld } from 'shows'
 import { fieldsOf, iterationsOf, partsById, tempoOf, type Arrangement, type Part } from 'parts'
 import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories } from 'song'
 import { countSyllables, firstChoir, gather, type Choir } from 'vocals'
@@ -94,6 +95,8 @@ export type ComposerOptions = {
   memories?: Memories
   /** Optional manual production-queue overrides applied when a new Song begins. */
   queued?: QueuedSongSpec
+  /** Optional themed Show world (seasonal firstMood, bands, instruments, weather, default perspectives). */
+  world?: ShowWorld
 }
 
 /**
@@ -318,6 +321,7 @@ export async function composer(
     heardFrom,
     memories = forgotten,
     queued,
+    world,
   }: ComposerOptions,
 ) {
   let last: Page | undefined = await diary.lastPage()
@@ -361,15 +365,21 @@ export async function composer(
     const tided = applyTides(defaults(choirSize), tides, positionOf(song, Number(iteration - place.began), place.lasts))
     let settings = tided.settings
     if (!last) {
-      // the very first iteration there has ever been: everything as a human made it
-      mood = queued ? applyQueuedMood(firstMood, queued) : firstMood
+      // the very first iteration there has ever been (or the opening of a themed Show)
+      const openingMood = world?.firstMood ?? firstMood
+      mood = queued ? applyQueuedMood(openingMood, queued) : openingMood
       choir = firstChoir.slice(0, queued?.choir ?? choirSize)
       tune = firstTune
-      lyrics = firstLyrics
+      if (world?.defaultLanguage === 'fi') {
+        settings = { ...settings, language: { code: 'fi' } }
+        lyrics = firstFinnishLyrics
+      } else {
+        lyrics = firstLyrics
+      }
     } else {
       // a new Song's Perspectives are drawn before anything else, since one may turn its weather
       if (beginsSong) {
-        const pinnedPerspectives = queued?.perspectives ?? heardFrom
+        const pinnedPerspectives = queued?.perspectives ?? heardFrom ?? world?.defaultPerspectives
         ;({ perspectives, settings } = await perspectivesFor(song, {
           choirSize,
           base: tided.settings,
@@ -393,10 +403,10 @@ export async function composer(
             queued.sound !== undefined &&
             queued.lead !== undefined &&
             queued.breath !== undefined
-          const character = allCharacterPinned ? last.mood.character : await hear(queued.mood, last.mood.character)
+          const character = allCharacterPinned ? last.mood.character : await hear(queued.mood, last.mood.character, world)
           mood = applyQueuedMood({ descriptions: [...queued.mood], character, remembered: last.mood.remembered }, queued)
         } else {
-          const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo })
+          const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo, world })
           mood = queued ? applyQueuedMood(drifted, queued) : drifted
         }
       } else {

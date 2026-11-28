@@ -20,6 +20,7 @@ import { isBare } from './lib/bare.js'
 import { growBeds, musicDir, restBand, sections, Shelf, wakeBand, type BedAsked } from 'music'
 import { partsById, readTracks } from 'parts'
 import { openArchive } from 'archive'
+import { activeShow, archiveUrlForShow } from 'shows'
 import { describePerspectives, perspectivesFor } from 'perspectives'
 import { Diary } from './lib/diary.js'
 import { composer, placeOf, type Iteration } from './lib/compose.js'
@@ -64,8 +65,11 @@ const {
  */
 const roomForMemories = Math.max(0, MIND_CONTEXT - 1100)
 
+const show = activeShow()
+const showMemory = show.id === 'main' ? 'memory' : `memory/shows/${show.id}`
+
 /** Where the mind keeps its own thoughts, beside the diary: a file a month. */
-const thoughtsDir = 'memory/thoughts'
+const thoughtsDir = `${showMemory}/thoughts`
 
 /** While it has kept fewer thoughts than this, the mind always hears the robot: a mind with no past is not left alone with it. */
 const newborn = 12
@@ -76,15 +80,19 @@ const telepathy = 0.5
 /** How many of its newest thoughts a new one is held against, so it does not think one of them again. */
 const heldAgainst = 200
 
-const { store, where } = openArchive()
-console.log(`the Studio publishes to ${where}`)
+const env = getEnv()
+const { store, where } = openArchive({
+  ...env,
+  ...(env.ARCHIVE_PUBLIC_URL ? { ARCHIVE_PUBLIC_URL: archiveUrlForShow(env.ARCHIVE_PUBLIC_URL, show) } : {}),
+})
+console.log(`the Studio (${show.site}) publishes to ${where}`)
 const started = Date.now()
 const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)}s`
 
 // whatever an earlier Studio left behind, unfinished, is let go
 await sweep([vocalsDir, musicDir])
 
-const diary = new Diary('memory/diary.jsonl')
+const diary = new Diary(`${showMemory}/diary.jsonl`)
 // on a machine that has lost the song, its memory is first taken back from
 // the Archive; on one that remembers less than the Archive holds, the Studio
 // does not wake at all
@@ -116,7 +124,7 @@ const pick = await chooser(ARRANGEMENT)
 const middle = await diary.lastPage().then((page) => page?.song)
 const inMiddle = Boolean(middle && wakesAt - BigInt(middle.began) < BigInt(middle.lasts))
 if (inMiddle && middle?.arrangement !== undefined) await pick.byId(middle.arrangement)
-const queue = new SongQueue('memory/queue.jsonl')
+const queue = new SongQueue(`${showMemory}/queue.jsonl`)
 const queued = !inMiddle && ARRANGEMENT === undefined ? await queue.nextReady({ checkArrangement: (id) => pick.byId(id) }) : undefined
 const queuedTake = queued?.arrangement ? takeOf(await pick.byId(queued.arrangement)) : undefined
 if (queued) {
@@ -129,15 +137,19 @@ console.log(`a Song that begins is made as ${queuedTake ? `queued "${queuedTake.
 const lastBeforeWake = await diary.lastPage()
 const nextPlace = placeOf(wakesAt, lastBeforeWake, queuedTake ? () => queuedTake : pick.take)
 const peekedLang: 'en' | 'fi' = !lastBeforeWake
-  ? 'en'
+  ? (show.world?.defaultLanguage ?? 'en')
   : nextPlace.beginsSong
     ? (
         await perspectivesFor(`${nextPlace.number}`, {
           choirSize: CHOIR_COUNT,
-          ...(queued?.perspectives !== undefined ? { only: queued.perspectives } : {}),
+          ...(queued?.perspectives !== undefined
+            ? { only: queued.perspectives }
+            : show.world?.defaultPerspectives !== undefined
+              ? { only: show.world.defaultPerspectives }
+              : {}),
         })
       ).settings.language.code
-    : (lastBeforeWake.settings?.language?.code ?? 'en')
+    : (lastBeforeWake.settings?.language?.code ?? show.world?.defaultLanguage ?? 'en')
 
 // the words, all of them, while the mind is awake
 const mind = new Sleeper()
@@ -167,6 +179,7 @@ const { compose } = await composer(diary, {
   rate: SYLLABLES_PER_SECOND,
   memories,
   ...(queued ? { queued } : {}),
+  ...(show.world ? { world: show.world } : {}),
 })
 const composed: Iteration[] = []
 for (let iteration = wakesAt; ; iteration++) {

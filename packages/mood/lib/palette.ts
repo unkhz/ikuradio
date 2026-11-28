@@ -233,6 +233,20 @@ export type SampledPalette = {
   textures: string[]
 }
 
+/**
+ * Optional world-specific musical pools (e.g. a themed Show's Christmas bands,
+ * instruments, textures, and seasonal scenes). Omitted fields fall back to
+ * ikuradio's global palette.
+ */
+export type MoodWorld = {
+  styles?: readonly string[]
+  scenes?: readonly string[]
+  instruments?: Readonly<Record<string, readonly string[]>>
+  textures?: readonly string[]
+  bandGuidance?: string
+  weatherGuidance?: string
+}
+
 /** Musical styles suited to instrumental band descriptions (excludes vocal/choral idioms so MusicGen never hallucinates voices). */
 const vocalStylePattern = /\b(choir|quartet|chant|yodel|throat|polyphony|kulning|madrigal|qawwali|shanty|rhyme|ballad|troubadour)\b/i
 export const instrumentalStyles = musicalStyles.filter((s) => !vocalStylePattern.test(s))
@@ -243,9 +257,16 @@ export const instrumentalStyles = musicalStyles.filter((s) => !vocalStylePattern
  */
 export function samplePalette(
   random: () => number = Math.random,
-  { styleCount = 4, instrumentCount = 8, textureCount = 3 }: { styleCount?: number; instrumentCount?: number; textureCount?: number } = {},
+  {
+    styleCount = 4,
+    instrumentCount = 8,
+    textureCount = 3,
+    world,
+  }: { styleCount?: number; instrumentCount?: number; textureCount?: number; world?: MoodWorld } = {},
 ): SampledPalette {
-  const families = Object.values(instruments)
+  const familyMap = world?.instruments ?? instruments
+  const families = Object.values(familyMap)
+  const flatInstruments = families.flat()
   const chosenFamilies = pickDistinct(families, Math.min(instrumentCount, families.length), random)
   const pickedInstruments: string[] = []
   const seen = new Set<string>()
@@ -257,13 +278,17 @@ export function samplePalette(
     }
   }
   if (pickedInstruments.length < instrumentCount) {
-    const rest = allInstruments.filter((inst) => !seen.has(inst))
+    const rest = flatInstruments.filter((inst) => !seen.has(inst))
     pickedInstruments.push(...pickDistinct(rest, instrumentCount - pickedInstruments.length, random))
   }
+  const stylePool = world?.styles
+    ? world.styles.filter((s) => !vocalStylePattern.test(s))
+    : instrumentalStyles
+  const texturePool = world?.textures ?? textures
   return {
-    styles: pickDistinct(instrumentalStyles, styleCount, random),
+    styles: pickDistinct(stylePool.length ? stylePool : instrumentalStyles, styleCount, random),
     instruments: pickedInstruments,
-    textures: pickDistinct(textures, textureCount, random),
+    textures: pickDistinct(texturePool, textureCount, random),
   }
 }
 
@@ -274,15 +299,15 @@ export function samplePalette(
 export function sampleSparks(
   avoid: readonly string[] = [],
   random: () => number = Math.random,
-  { styles = 3, scenes = 3 }: { styles?: number; scenes?: number } = {},
+  { styles = 3, scenes = 3, world }: { styles?: number; scenes?: number; world?: MoodWorld } = {},
 ): string[] {
   const skip = avoid.map((s) => s.trim().toLowerCase())
   const fresh = (candidate: string) => {
     const lower = candidate.toLowerCase()
     return !skip.some((a) => a === lower || resembles(a, lower))
   }
-  const freshStyles = musicalStyles.filter(fresh)
-  const freshScenes = moodScenes.filter(fresh)
+  const freshStyles = (world?.styles ?? musicalStyles).filter(fresh)
+  const freshScenes = (world?.scenes ?? moodScenes).filter(fresh)
   return [
     ...pickDistinct(freshStyles, styles, random),
     ...pickDistinct(freshScenes, scenes, random),
