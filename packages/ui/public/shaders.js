@@ -122,20 +122,20 @@ vec2 frostLayer(vec2 p, float scale, float seedOff) {
 
 // Multi-scale continuous frost-flower crystal tapestry: returns (height/density, crisp ridge)
 vec2 frostTapestry(vec2 p, float seed) {
-  // Very subtle organic glass warp so fronds curve naturally like frozen moisture on glass
-  vec2 w = vec2(fbm(p * 2.4 + seed * 5.0), fbm(p * 2.4 + seed * 5.0 + 7.3)) - 0.5;
-  vec2 q = p + w * 0.11;
-  vec2 L1 = frostLayer(q, 3.2, seed * 13.0 + 1.1);
-  vec2 L2 = frostLayer(turn(0.58) * q + vec2(3.7, -2.1), 5.8, seed * 19.0 + 4.3);
-  vec2 L3 = frostLayer(turn(-0.82) * p + vec2(-1.9, 4.4), 10.5, seed * 29.0 + 8.7);
-  float fineRime = fbm(p * 24.0 + w * 4.0 + seed * 11.0);
+  // Zoomed-in macro crystal scale so fronds sweep gently as atmospheric texture rather than busy clusters
+  vec2 w = vec2(fbm(p * 1.35 + seed * 5.0), fbm(p * 1.35 + seed * 5.0 + 7.3)) - 0.5;
+  vec2 q = p + w * 0.16;
+  vec2 L1 = frostLayer(q, 1.35, seed * 13.0 + 1.1);
+  vec2 L2 = frostLayer(turn(0.58) * q + vec2(3.7, -2.1), 2.55, seed * 19.0 + 4.3);
+  vec2 L3 = frostLayer(turn(-0.82) * p + vec2(-1.9, 4.4), 5.1, seed * 29.0 + 8.7);
+  float fineRime = fbm(p * 13.0 + w * 3.0 + seed * 11.0);
 
-  // Combine overlapping scales so frost covers the glass continuously with airy refracted pockets
-  float density = clamp(L1.x * 0.58 + L2.x * 0.50 + L3.x * 0.34 + fineRime * 0.14, 0.0, 1.0);
-  float ridge = clamp(max(L1.y * 0.82, max(L2.y * 0.78, L3.y * 0.62)), 0.0, 1.0);
+  // Combine overlapping scales so frost sweeps softly across the glass with airy refracted pockets
+  float density = clamp(L1.x * 0.56 + L2.x * 0.44 + L3.x * 0.28 + fineRime * 0.14, 0.0, 1.0);
+  float ridge = clamp(max(L1.y * 0.78, max(L2.y * 0.68, L3.y * 0.52)), 0.0, 1.0);
   // Gently richer frost density toward the outer perimeter, keeping center calm for lyrics
   float radial = smoothstep(0.18, 1.45, length(p * vec2(0.72, 0.92)));
-  density = clamp(density * (0.76 + 0.34 * radial), 0.0, 1.0);
+  density = clamp(density * (0.72 + 0.34 * radial), 0.0, 1.0);
   return vec2(density, ridge);
 }
 
@@ -193,19 +193,19 @@ vec3 renderFrostedGlass(vec2 uv, vec2 p) {
 
   // Translucent ice-crystal scattering: milky silver-blue where fronds catch skylight,
   // deep slate-teal where dark blurred pines sit behind the pane (just like real frosted glass)
-  vec3 iceBacklit = mix(refracted * 1.18 + vec3(0.08, 0.13, 0.17), vec3(0.74, 0.85, 0.93), 0.38 + 0.36 * bgLum);
-  float frostCover = smoothstep(0.16, 0.84, c0.x);
-  vec3 glass = mix(refracted * 0.92, iceBacklit, frostCover * 0.72);
+  vec3 iceBacklit = mix(refracted * 1.14 + vec3(0.06, 0.11, 0.15), vec3(0.72, 0.83, 0.92), 0.32 + 0.32 * bgLum);
+  float frostCover = smoothstep(0.20, 0.88, c0.x);
+  vec3 glass = mix(refracted * 0.92, iceBacklit, frostCover * 0.58);
 
-  // Fine bright crystalline edges along the feathery fern spines + slow drifting sky sheen
+  // Subtle crystalline edges along the sweeping feathery fern spines + slow drifting sky sheen
   vec3 lightDir = normalize(vec3(0.38 * sin(u_time * 0.14) - 0.2, 0.55, 0.85));
   float spec = pow(max(dot(N, lightDir), 0.0), 14.0);
-  float ridgeGlint = smoothstep(0.32, 0.92, c0.y) * (0.28 + 0.72 * spec) * (0.45 + 0.55 * bgLum);
-  glass += vec3(0.80, 0.91, 0.98) * ridgeGlint * 0.42;
+  float ridgeGlint = smoothstep(0.36, 0.94, c0.y) * (0.24 + 0.76 * spec) * (0.42 + 0.58 * bgLum);
+  glass += vec3(0.78, 0.89, 0.96) * ridgeGlint * 0.28;
 
   // Keep calm editorial-ready brightness & subtle center breath so lyrics stay crisp and legible
-  float centerQuiet = 1.0 - 0.16 * exp(-dot(p, p) * 1.6);
-  glass = mix(u_nightBg, glass * 0.76 * centerQuiet, 0.92);
+  float centerQuiet = 1.0 - 0.18 * exp(-dot(p, p) * 1.5);
+  glass = mix(u_nightBg, glass * 0.72 * centerQuiet, 0.92);
   return glass;
 }
 
