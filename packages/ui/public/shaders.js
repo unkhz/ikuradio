@@ -139,37 +139,9 @@ vec2 frostTapestry(vec2 p, float seed) {
   return vec2(density, ridge);
 }
 
-vec3 renderDotMatrix(vec2 uv, vec2 p) {
-  float spacing = 6.0 * u_dpr;
-  vec2 cell = floor(gl_FragCoord.xy / spacing);
-  vec2 centre = (cell + 0.5) * spacing;
-  vec2 cellUv = centre / u_resolution;
-  vec4 light = texture2D(u_sceneTex, cellUv);
-
-  // Per-dot soft shimmer
-  float own = hash(cell * 1.7 + 41.0);
-  float pace = 0.25 + 0.82 * hash(cell * 2.3 + 7.0);
-  light.rgb *= 0.86 + 0.24 * (0.5 + 0.5 * sin(u_time * pace + own * 6.2832));
-
-  // Crisp far winter / cosmic stars (controlled by u_stars uniform)
-  vec2 shelf = vec2(floor(u_seed * 100.0) + 17.0);
-  float isStar = u_stars * step(0.9962, hash(cell + shelf)) * smoothstep(-0.35, 0.4, p.y);
-  float waver = 0.5 + 0.5 * sin(u_time * (0.4 + 0.85 * hash(cell * 5.7 + shelf)) + 6.2832 * hash(cell * 3.1 + shelf));
-  float stars = isStar * (0.45 + 0.55 * waver);
-
-  vec3 color = light.rgb + vec3(0.94, 0.94, 0.92) * stars * 0.82;
-  float energy = clamp(light.a + stars * 0.65, 0.0, 1.0);
-
-  vec2 inCell = fract(gl_FragCoord.xy / spacing) - 0.5;
-  float radius = mix(0.06, 0.38, clamp(energy * 1.15, 0.0, 1.0));
-  float aa = 1.2 / spacing;
-  float dotMask = 1.0 - smoothstep(radius - aa, radius + aa, length(inCell));
-  return mix(u_nightBg, color * u_dotGain, dotMask);
-}
-
-vec3 renderFrostedGlass(vec2 uv, vec2 p) {
+vec4 sampleFrostedGlass(vec2 uv, vec2 p) {
   // Sample dendritic crystal height field + finite-difference surface normal
-  float eps = 2.2 / min(u_resolution.x, u_resolution.y);
+  float eps = 3.0 / min(u_resolution.x, u_resolution.y);
   vec2 c0 = frostTapestry(p, u_seed);
   vec2 cx = frostTapestry(p + vec2(eps, 0.0), u_seed);
   vec2 cy = frostTapestry(p + vec2(0.0, eps), u_seed);
@@ -181,8 +153,8 @@ vec3 renderFrostedGlass(vec2 uv, vec2 p) {
   vec3 N = normalize(vec3(-grad * 0.055, 1.0));
 
   // Optical refraction through the ice facets with subtle icy chromatic dispersion
-  vec2 refractOff = N.xy * (0.042 + 0.032 * c0.x);
-  vec2 disp = N.xy * 0.0038;
+  vec2 refractOff = N.xy * (0.045 + 0.035 * c0.x);
+  vec2 disp = N.xy * 0.004;
   float r = texture2D(u_blurTex, clamp(uv + refractOff + disp, 0.004, 0.996)).r;
   float g = texture2D(u_blurTex, clamp(uv + refractOff, 0.004, 0.996)).g;
   float b = texture2D(u_blurTex, clamp(uv + refractOff - disp, 0.004, 0.996)).b;
@@ -192,35 +164,58 @@ vec3 renderFrostedGlass(vec2 uv, vec2 p) {
   float bgLum = dot(refracted, vec3(0.299, 0.587, 0.114));
 
   // Translucent ice-crystal scattering: cool twilight frost tinted by the blurred scene behind the pane
-  vec3 iceBacklit = mix(refracted * 1.12 + vec3(0.03, 0.06, 0.09), vec3(0.44, 0.58, 0.68), 0.26 + 0.28 * bgLum);
-  float frostCover = smoothstep(0.20, 0.88, c0.x);
-  vec3 glass = mix(refracted * 0.86, iceBacklit, frostCover * 0.56);
+  vec3 iceBacklit = mix(refracted * 1.25 + vec3(0.05, 0.09, 0.13), vec3(0.62, 0.78, 0.88), 0.32 + 0.34 * bgLum);
+  float frostCover = smoothstep(0.18, 0.86, c0.x);
+  vec3 glass = mix(refracted * 0.95, iceBacklit, frostCover * 0.62);
 
   // Subtle crystalline edges along the sweeping feathery fern spines + slow drifting winter sheen
   vec3 lightDir = normalize(vec3(0.38 * sin(u_time * 0.14) - 0.2, 0.55, 0.85));
-  float spec = pow(max(dot(N, lightDir), 0.0), 14.0);
-  float ridgeGlint = smoothstep(0.36, 0.94, c0.y) * (0.22 + 0.78 * spec) * (0.38 + 0.62 * bgLum);
-  glass += vec3(0.56, 0.72, 0.84) * ridgeGlint * 0.24;
+  float spec = pow(max(dot(N, lightDir), 0.0), 12.0);
+  float ridgeGlint = smoothstep(0.32, 0.92, c0.y) * (0.26 + 0.74 * spec) * (0.42 + 0.58 * bgLum);
+  glass += vec3(0.76, 0.90, 0.98) * ridgeGlint * 0.42;
 
-  // Keep deep night-mode luminance so white & cream lyrics stay high-contrast from top to bottom
-  float centerQuiet = 1.0 - 0.22 * exp(-dot(p, p) * 1.4);
-  glass = mix(u_nightBg, glass * 0.36 * centerQuiet, 0.88);
-  return glass;
+  float centerQuiet = 1.0 - 0.18 * exp(-dot(p, p) * 1.4);
+  glass *= 0.85 * centerQuiet;
+  float energy = clamp(0.14 + bgLum * 0.55 + frostCover * 0.34 + ridgeGlint * 0.38, 0.0, 0.95);
+  return vec4(glass, energy);
 }
 
 void main() {
-  vec2 p = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
+  // Every scene — including optical frosted glass — passes through ikuradio's six-pixel dot matrix
+  float spacing = 6.0 * u_dpr;
+  vec2 cell = floor(gl_FragCoord.xy / spacing);
+  vec2 centre = (cell + 0.5) * spacing;
+  vec2 cellUv = centre / u_resolution;
+  vec2 cellP = (centre - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
+
+  vec4 light;
   if (u_frost <= 0.001) {
-    gl_FragColor = vec4(renderDotMatrix(v_uv, p), 1.0);
-    return;
+    light = texture2D(u_sceneTex, cellUv);
+  } else if (u_frost >= 0.999) {
+    light = sampleFrostedGlass(cellUv, cellP);
+  } else {
+    light = mix(texture2D(u_sceneTex, cellUv), sampleFrostedGlass(cellUv, cellP), u_frost);
   }
-  vec3 frosted = renderFrostedGlass(v_uv, p);
-  if (u_frost >= 0.999) {
-    gl_FragColor = vec4(frosted, 1.0);
-    return;
-  }
-  vec3 dots = renderDotMatrix(v_uv, p);
-  gl_FragColor = vec4(mix(dots, frosted, u_frost), 1.0);
+
+  // Per-dot soft shimmer
+  float own = hash(cell * 1.7 + 41.0);
+  float pace = 0.25 + 0.82 * hash(cell * 2.3 + 7.0);
+  light.rgb *= 0.86 + 0.24 * (0.5 + 0.5 * sin(u_time * pace + own * 6.2832));
+
+  // Crisp far winter / cosmic stars (controlled by u_stars uniform)
+  vec2 shelf = vec2(floor(u_seed * 100.0) + 17.0);
+  float isStar = u_stars * step(0.9962, hash(cell + shelf)) * smoothstep(-0.35, 0.4, cellP.y);
+  float waver = 0.5 + 0.5 * sin(u_time * (0.4 + 0.85 * hash(cell * 5.7 + shelf)) + 6.2832 * hash(cell * 3.1 + shelf));
+  float stars = isStar * (0.45 + 0.55 * waver);
+
+  vec3 color = light.rgb + vec3(0.94, 0.94, 0.92) * stars * 0.82;
+  float energy = clamp(light.a + stars * 0.65, 0.0, 1.0);
+
+  vec2 inCell = fract(gl_FragCoord.xy / spacing) - 0.5;
+  float radius = mix(0.06, 0.38, clamp(energy * 1.15, 0.0, 1.0));
+  float aa = 1.2 / spacing;
+  float dotMask = 1.0 - smoothstep(radius - aa, radius + aa, length(inCell));
+  gl_FragColor = vec4(mix(u_nightBg, color * u_dotGain, dotMask), 1.0);
 }`
 
 function compileShader(gl, type, source) {
