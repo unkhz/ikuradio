@@ -87,7 +87,7 @@ export async function nextMood(
   const remembered = [...(previous.remembered ?? []), ...leaving].slice(-memory)
   const descriptions = [...staying]
   const fallbackWeather = world
-    ? [...(world.scenes ?? []), ...(world.styles ?? [])]
+    ? [...(world.scenes ?? []), ...(world.weatherStyles ?? world.styles ?? [])]
     : weather
   const weatherPool = fallbackWeather.length > 0 ? fallbackWeather : weather
 

@@ -3,6 +3,7 @@ import { samplePalette, sampleSparks } from 'mood'
 import { defaults, perspectivesFor } from 'perspectives'
 import {
   applyLexicon,
+  hasEnglishDrift,
   matchesAvoided,
   modifyingInstruction,
   namingInstruction,
@@ -96,6 +97,10 @@ describe('joulu musical world & Christmas bands', () => {
     const sparks = sampleSparks(['kynttilänvalo lumessa'], () => 0.42, { world: jouluWorld })
     expect(sparks.length).toBe(6)
     expect(sparks).not.toContain('kynttilänvalo lumessa')
+    expect(jouluWorld.weatherLang).toBe('fi')
+    for (const d of [...jouluWorld.firstMood.descriptions, ...(jouluWorld.scenes ?? []), ...(jouluWorld.weatherStyles ?? []), ...sparks]) {
+      expect(hasEnglishDrift(d)).toBe(false)
+    }
     expect(jouluBands.length).toBeGreaterThanOrEqual(12)
     expect(jouluWorld.modes).toEqual(['ionian', 'aeolian'])
     expect(jouluWorld.firstMood.character.mode).toBe('aeolian')

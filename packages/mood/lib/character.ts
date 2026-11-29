@@ -52,7 +52,7 @@ ${modeList}
 
 Choose a tempo in beats per minute, between ${slowest} and ${fastest}.
 
-Describe the sound of the band that plays under the voice in that mood, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.
+Describe the sound of the band that plays under the voice in that mood, in English, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.
 
 Choose who leads the singing in that mood: a female, a male or a child voice. And choose how the choir sings: soft (breathy, close, intimate), plain, or pressed (strong, clear, carrying far).`
   return bandGuidance ? `${base}\n\n${bandGuidance}` : base

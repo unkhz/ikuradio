@@ -24,11 +24,20 @@ const schema = {
   required: ['description'],
 }
 
-const instructionFor = (themed: boolean) => `${themed ? 'You are the atmosphere curator of a themed radio show.' : 'You are the weather of a song that never ends.'} Its mood is a blend of a few short descriptions: a sound or style of music, a place, a thing, a feeling, a moment in time.
+const instructionFor = (themed: boolean, lang: 'en' | 'fi' = 'en') =>
+  lang === 'fi'
+    ? `Olet suomenkielisen teemaradion tunnelmanluoja. Laulun tunnelma on kahden lyhyen suomenkielisen kuvauksen yhdistelmä: musiikkityyli, paikka, valo, esine, luonnonilmiö tai talvinen hetki.
+
+Yksi kuvaus väistyy. Tarjoa tasan yksi uusi suomenkielinen kuvaus sen tilalle. Ole konkreettinen ja kuvallinen — vältä kuluneita kliseitä.
+
+Vastaa kahdesta kuuteen sanaan PELKKÄÄ SUOMEA, pienillä kirjaimilla, ilman lopetusvälimerkkiä. Älä käytä englanninkielisiä sanoja äläkä toista pysyviä, väistyviä tai viimeaikaisia kuvauksia.`
+    : `${themed ? 'You are the atmosphere curator of a themed radio show.' : 'You are the weather of a song that never ends.'} Its mood is a blend of a few short descriptions: a sound or style of music, a place, a thing, a feeling, a moment in time.
 
 One description is leaving the mood. Offer exactly one new description to take its place. It can be a musical style, a vivid physical place, an object, a natural phenomenon, or a sharp feeling. Be concrete and varied — avoid generic poetic fillers.
 
 Answer with two to six words, lowercase, with no punctuation at the end. Do not repeat any description you are shown as staying, leaving, or recent.`
+
+const englishWeatherWords = /\b(?:the|and|in|on|of|with|under|over|frosty|snowy|winter|christmas|candle|gleaming|whisper|glimmer|mist|forest|moon|starlight|fireplace|bells|warm|cold|ice|icicles|snowflake|mistletoe|nordic|brass|chorale)\b/i
 
 export type ForecastOptions = {
   /** The descriptions that stay in the Mood. */
@@ -69,15 +78,25 @@ export async function forecast({
 }: ForecastOptions): Promise<string | undefined> {
   const avoid = [...staying, ...leaving, ...remembered]
   const sparks = sampleSparks(avoid, Math.random, { world })
-  const base = instructionFor(Boolean(world))
+  const lang = world?.weatherLang ?? 'en'
+  const base = instructionFor(Boolean(world), lang)
   const activeInstruction = world?.weatherGuidance ? `${base}\n\n${world.weatherGuidance}` : base
-  const input = [
-    `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
-    `Leaving: ${leaving.join(' + ')}`,
-    `Recent weather, not to return yet: ${remembered.join(', ') || '(none)'}`,
-    `Possible directions to spark a turn (pick one, adapt one, or invent something wholly fresh): ${sparks.join(', ')}`,
-    `The last words the song sang:\n${words}`,
-  ].join('\n')
+  const input =
+    lang === 'fi'
+      ? [
+          `Pysyvä tunnelma: ${staying.join(' + ') || '(ei mitään)'}`,
+          `Väistyvä: ${leaving.join(' + ')}`,
+          `Viimeaikaiset tunnelmat, joita ei toisteta: ${remembered.join(', ') || '(ei mitään)'}`,
+          `Mahdollisia suomenkielisiä kipinöitä (valitse, muunna tai keksi täysin uusi suomeksi): ${sparks.join(', ')}`,
+          `Edellisen laulun viimeiset säkeet:\n${words}`,
+        ].join('\n')
+      : [
+          `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
+          `Leaving: ${leaving.join(' + ')}`,
+          `Recent weather, not to return yet: ${remembered.join(', ') || '(none)'}`,
+          `Possible directions to spark a turn (pick one, adapt one, or invent something wholly fresh): ${sparks.join(', ')}`,
+          `The last words the song sang:\n${words}`,
+        ].join('\n')
   try {
     const answer = await ask<{ description?: string }>({
       instruction: activeInstruction,
@@ -87,6 +106,7 @@ export async function forecast({
     })
     const description = answer?.description?.trim().toLowerCase()
     if (!description) return undefined
+    if (lang === 'fi' && englishWeatherWords.test(description)) return undefined
     return isWeather(description, avoid) ? description : undefined
   } catch (error) {
     console.warn(`the mind offered no weather: ${error}`)

@@ -240,7 +240,12 @@ export type SampledPalette = {
  * ikuradio's global palette.
  */
 export type MoodWorld = {
+  /** Instrumental styles for MusicGen `samplePalette` (English). */
   styles?: readonly string[]
+  /** Localized musical style sparks for Mood weather descriptions (defaults to `styles`). */
+  weatherStyles?: readonly string[]
+  /** Language for weather `forecast()` prompts and validation (`'en'` or `'fi'`, default `'en'`). */
+  weatherLang?: 'en' | 'fi'
   scenes?: readonly string[]
   instruments?: Readonly<Record<string, readonly string[]>>
   textures?: readonly string[]
@@ -309,7 +314,7 @@ export function sampleSparks(
     const lower = candidate.toLowerCase()
     return !skip.some((a) => a === lower || resembles(a, lower))
   }
-  const freshStyles = (world?.styles ?? musicalStyles).filter(fresh)
+  const freshStyles = (world?.weatherStyles ?? world?.styles ?? musicalStyles).filter(fresh)
   const freshScenes = (world?.scenes ?? moodScenes).filter(fresh)
   return [
     ...pickDistinct(freshStyles, styles, random),
