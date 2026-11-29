@@ -371,7 +371,7 @@ export async function composer(
       // the very first iteration there has ever been (or the opening of a themed Show)
       const openingMood = world?.firstMood ?? firstMood
       mood = queued ? applyQueuedMood(openingMood, queued) : openingMood
-      choir = firstChoir.slice(0, queued?.choir ?? choirSize)
+      choir = [...(world?.firstChoir ?? firstChoir)].slice(0, queued?.choir ?? choirSize)
       tune = firstTune
       if (world) {
         const lang: 'en' | 'fi' = world.defaultLanguage ?? 'en'

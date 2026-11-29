@@ -196,6 +196,11 @@ export const jouluWorld: ShowWorld = {
       voice: { lead: 'female', breath: 'soft' },
     },
   },
+  firstChoir: [
+    { body: 'female', harmony: 0, gain: 1, breath: 'soft' },
+    { body: 'female', harmony: -2, gain: 0.55, breath: 'soft' },
+    { body: 'female', harmony: -4, gain: 0.45, breath: 'soft' },
+  ],
   modes: ['ionian', 'aeolian'],
   bands: jouluBands,
   styles: jouluStyles,

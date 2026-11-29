@@ -21,6 +21,13 @@ export type ShowPerspectives = {
 export type ShowWorld = MoodWorld & {
   /** The Mood the Show begins in at iteration 1. */
   firstMood: Mood
+  /** Optional opening choir for Song 1 of this Show (defaults to `firstChoir`). */
+  firstChoir?: readonly {
+    body: 'female' | 'male' | 'child'
+    harmony: number
+    gain: number
+    breath?: 'soft' | 'plain' | 'pressed'
+  }[]
   /** Curated showcase band descriptions for this Show (also used in demos and fallbacks). */
   bands: readonly string[]
   /** Default lyric language for the Show (`'en'` or `'fi'`). */
