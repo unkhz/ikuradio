@@ -197,10 +197,10 @@ void main() {
     light = mix(texture2D(u_sceneTex, cellUv), sampleFrostedGlass(cellUv, cellP), u_frost);
   }
 
-  // Per-dot soft shimmer
+  // Per-dot soft shimmer (slow, unhurried winter twinkle)
   float own = hash(cell * 1.7 + 41.0);
-  float pace = 0.25 + 0.82 * hash(cell * 2.3 + 7.0);
-  light.rgb *= 0.86 + 0.24 * (0.5 + 0.5 * sin(u_time * pace + own * 6.2832));
+  float pace = 0.14 + 0.42 * hash(cell * 2.3 + 7.0);
+  light.rgb *= 0.88 + 0.20 * (0.5 + 0.5 * sin(u_time * pace + own * 6.2832));
 
   // Crisp far winter / cosmic stars (controlled by u_stars uniform)
   vec2 shelf = vec2(floor(u_seed * 100.0) + 17.0);

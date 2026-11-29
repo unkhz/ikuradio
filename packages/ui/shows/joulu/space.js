@@ -37,14 +37,14 @@ float fbm(vec2 p) {
 }
 mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
-// Layered gentle drifting snowfall field shared by outdoor winter scenes
+// Layered ethereal slow-motion snowfall field shared by outdoor winter scenes
 float snowField(vec2 p, float t, float density) {
   float total = 0.0;
   for (int layer = 0; layer < 3; layer++) {
     float fl = float(layer);
     float scale = 5.8 + fl * 4.5;
-    float speed = 0.11 + fl * 0.06;
-    float sway = sin(t * (0.35 + fl * 0.14) + p.y * 1.9 + fl * 3.1) * (0.11 - fl * 0.02);
+    float speed = 0.028 + fl * 0.014;
+    float sway = sin(t * (0.10 + fl * 0.04) + p.y * 1.9 + fl * 3.1) * (0.11 - fl * 0.02);
     vec2 q = vec2(p.x + sway + fl * 1.7 + u_seed * 4.0, p.y + t * speed) * scale;
     vec2 cell = floor(q);
     vec2 f = fract(q) - 0.5;
@@ -135,27 +135,27 @@ vec4 windowLandscape(vec2 p, float t) {
   return vec4(color, 0.55);
 }
 
-// 3. Macro flame edge (stove): extreme close-up of slow, undulating warm firelight & embers — no logs or firebox
+// 3. Macro flame edge (stove): extreme close-up of ethereal slow-motion firelight & embers — no logs or firebox
 vec4 stove(vec2 p, float t) {
-  float drift = t * 0.34;
+  float drift = t * 0.075;
   vec2 q = vec2(p.x * 1.15, p.y * 0.85 - drift);
   float w1 = fbm(q * 1.55 + vec2(u_seed * 5.0, 0.0));
-  float w2 = fbm(q * 2.75 + vec2(w1 * 1.6, -t * 0.22));
-  float w3 = fbm(vec2(p.x * 2.1 + w2 * 1.25, p.y * 1.6 - drift * 1.35 + u_seed * 9.0));
+  float w2 = fbm(q * 2.75 + vec2(w1 * 1.6, -t * 0.05));
+  float w3 = fbm(vec2(p.x * 2.1 + w2 * 1.25, p.y * 1.6 - drift * 1.3 + u_seed * 9.0));
 
-  float waveA = sin(p.x * 1.85 + p.y * 0.9 - t * 0.42 + w1 * 3.6) * 0.36;
-  float waveB = sin(p.x * 1.25 - p.y * 0.7 - t * 0.31 + w2 * 3.2 + 2.1) * 0.42;
+  float waveA = sin(p.x * 1.85 + p.y * 0.9 - t * 0.09 + w1 * 3.6) * 0.36;
+  float waveB = sin(p.x * 1.25 - p.y * 0.7 - t * 0.065 + w2 * 3.2 + 2.1) * 0.42;
   float ribbonA = exp(-abs(p.y + 0.18 - waveA) * 2.4) * (0.55 + 0.45 * w2);
   float ribbonB = exp(-abs(p.y - 0.16 - waveB) * 2.8) * (0.45 + 0.55 * w3);
 
   float baseHeat = smoothstep(0.95, -0.95, p.y + (w1 - 0.5) * 0.45);
   float flameEdge = clamp(ribbonA * 0.78 + ribbonB * 0.58 + baseHeat * w3 * 0.55, 0.0, 1.0);
-  float brightCrest = smoothstep(0.56, 0.96, flameEdge) * (0.65 + 0.35 * sin(t * 0.9 + w2 * 5.0));
+  float brightCrest = smoothstep(0.56, 0.96, flameEdge) * (0.65 + 0.35 * sin(t * 0.22 + w2 * 5.0));
 
-  vec2 eq = vec2(p.x * 5.2 + sin(t * 0.45 + p.y * 2.2) * 0.4, p.y * 5.2 - t * 0.42 + u_seed * 11.0);
+  vec2 eq = vec2(p.x * 5.2 + sin(t * 0.11 + p.y * 2.2) * 0.4, p.y * 5.2 - t * 0.09 + u_seed * 11.0);
   vec2 ei = floor(eq);
   vec2 ef = fract(eq) - 0.5;
-  float ember = step(0.94, hash(ei + 3.1)) * smoothstep(0.22, 0.03, length(ef)) * (0.5 + 0.5 * sin(t * 1.8 + hash(ei) * 6.28));
+  float ember = step(0.94, hash(ei + 3.1)) * smoothstep(0.22, 0.03, length(ef)) * (0.5 + 0.5 * sin(t * 0.42 + hash(ei) * 6.28));
 
   vec3 deepBg = vec3(0.06, 0.025, 0.02);
   vec3 crimson = vec3(0.58, 0.14, 0.04);
@@ -167,21 +167,21 @@ vec4 stove(vec2 p, float t) {
   color = mix(color, gold, brightCrest * 0.72);
   color += vec3(1.0, 0.72, 0.30) * ember * 0.75;
 
-  float breath = 0.90 + 0.10 * sin(t * 1.15 + w1 * 2.0);
+  float breath = 0.92 + 0.08 * sin(t * 0.28 + w1 * 2.0);
   color *= breath;
   float energy = clamp(0.14 + baseHeat * 0.25 + flameEdge * 0.68 + brightCrest * 0.28 + ember * 0.5, 0.0, 0.95);
   return vec4(color, energy);
 }
 
-// 4. Lapland Aurora (Revontulet): emerald, arctic teal, and violet curtains over a clean distant snowy fell
+// 4. Lapland Aurora (Revontulet): slow ethereal emerald, arctic teal, and violet curtains over a clean distant fell
 vec4 aurora(vec2 p, float t) {
-  float waveA = sin(p.x * 2.1 + t * 0.26 + u_seed * 6.0) * 0.22 + 0.18 * sin(p.x * 4.3 - t * 0.18);
-  float waveB = sin(p.x * 1.6 - t * 0.21 + u_seed * 11.0) * 0.28 + 0.15;
+  float waveA = sin(p.x * 2.1 + t * 0.11 + u_seed * 6.0) * 0.22 + 0.18 * sin(p.x * 4.3 - t * 0.075);
+  float waveB = sin(p.x * 1.6 - t * 0.085 + u_seed * 11.0) * 0.28 + 0.15;
   float bandA = exp(-abs(p.y - waveA - 0.18) * 3.8);
   float bandB = exp(-abs(p.y - waveB - 0.34) * 4.6);
-  float rays = 0.55 + 0.45 * fbm(vec2(p.x * 7.5 + t * 0.12, p.y * 1.4 - t * 0.08 + u_seed * 4.0));
+  float rays = 0.55 + 0.45 * fbm(vec2(p.x * 7.5 + t * 0.05, p.y * 1.4 - t * 0.035 + u_seed * 4.0));
   float curtainA = bandA * rays * smoothstep(-0.35, 0.55, p.y);
-  float curtainB = bandB * (0.5 + 0.5 * fbm(vec2(p.x * 5.2 - t * 0.1, p.y * 2.0))) * smoothstep(-0.2, 0.7, p.y);
+  float curtainB = bandB * (0.5 + 0.5 * fbm(vec2(p.x * 5.2 - t * 0.045, p.y * 2.0))) * smoothstep(-0.2, 0.7, p.y);
 
   vec3 emerald = vec3(0.14, 0.95, 0.58);
   vec3 teal = vec3(0.12, 0.68, 0.85);
@@ -192,7 +192,7 @@ vec4 aurora(vec2 p, float t) {
   float fell = -0.62 + 0.14 * sin(p.x * 1.35 + u_seed * 5.0) + 0.04 * cos(p.x * 2.9);
   float inFell = smoothstep(fell + 0.04, fell - 0.03, p.y);
   float snowRim = smoothstep(0.06, 0.0, abs(p.y - fell)) * 0.48;
-  float flakes = snowField(p, t * 0.7, 0.42);
+  float flakes = snowField(p, t * 0.75, 0.42);
 
   vec3 color = mix(light + vec3(0.03, 0.07, 0.11), vec3(0.04, 0.10, 0.12), inFell * 0.85);
   color += vec3(0.55, 0.92, 0.85) * snowRim * (0.4 + curtainA) + vec3(0.88, 0.96, 1.0) * flakes * 0.52;
@@ -205,7 +205,7 @@ vec4 starlight(vec2 p, float t) {
   vec2 s = vec2((hash(vec2(u_seed, 3.0)) - 0.5) * 0.38, 0.30 + 0.12 * hash(vec2(u_seed, 7.0)));
   vec2 d = p - s;
   float r = length(d);
-  float pulse = 0.90 + 0.10 * sin(t * 0.95);
+  float pulse = 0.92 + 0.08 * sin(t * 0.32);
 
   float beam1 = exp(-abs(d.x) * 20.0) * exp(-abs(d.y) * 1.55) + exp(-abs(d.y) * 20.0) * exp(-abs(d.x) * 1.9);
   vec2 dr = turn(0.785398) * d;
