@@ -215,8 +215,8 @@ async function discoverShowOverlays(showsDir: string): Promise<string[]> {
   }
 }
 
-if (import.meta.main) {
-  const release = process.env.RELEASE?.trim() || 'dev'
+/** Builds all Receiver bundles (base `public/` + every `shows/<id>/` overlay) into `packages/ui/dist/`. */
+export async function buildReceiver(release = process.env.RELEASE?.trim() || 'dev') {
   const publicDir = join(here, 'public')
   const showsDir = join(here, 'shows')
   const dist = join(here, 'dist')
@@ -249,8 +249,13 @@ if (import.meta.main) {
   for (const [id, parts] of Object.entries(extraShows)) await emit(id, parts)
   await writeFile(join(dist, 'receiver.ts'), moduleOf(mainParts, release, extraShows))
 
-  const showSummary = overlayIds.length ? ` (+ shows: ${overlayIds.join(', ')})` : ''
+  return { release, files: written.size, shows: overlayIds }
+}
+
+if (import.meta.main) {
+  const built = await buildReceiver()
+  const showSummary = built.shows.length ? ` (+ shows: ${built.shows.join(', ')})` : ''
   console.log(
-    `The Receiver is built for release ${release}: ${written.size} unique files${showSummary}`,
+    `The Receiver is built for release ${built.release}: ${built.files} unique files${showSummary}`,
   )
 }
