@@ -1,7 +1,7 @@
 import { ask, Unshapely, wait } from 'tools'
 import * as original from './verses.js'
 import { numberToWords } from './lib/numbers.js'
-import { clean, editVerse } from './lib/edit.js'
+import { clean, editVerse, isSingableLine } from './lib/edit.js'
 import { lastWord, rhymes } from './lib/rhyme.js'
 import { drawSpecialWords, isSpecialWord, specialByWord, specialWords, type SpecialWord } from './lib/special.js'
 import {
@@ -662,8 +662,8 @@ async function pickFinnishChorus(
         continue
       }
       const tail = [clean(answer.line2), clean(answer.line3), clean(answer.line4)]
-      if (tail.some((l) => l.length < 10 || l.length >= 81)) {
-        note = 'Pidä jokainen säe lyhyenä ja laulettavana (3–5 sanaa, 8–10 tavua).'
+      if (tail.some((l) => l.length < 10 || l.length >= 81 || !isSingableLine(l))) {
+        note = 'Kirjoita vain puhtaita laulusäkeitä (3–5 sanaa, ei numeroita, sulkeita tai selityksiä).'
         continue
       }
       const end2 = finnishLastWord(tail[0]!)

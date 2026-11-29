@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { clean, echoes } from './edit.js'
+import { clean, echoes, isSingableLine } from './edit.js'
 
 describe('clean', () => {
   it('lets go of what a small mind leaves in a verse that does not belong in a song', () => {
@@ -39,5 +39,16 @@ describe('echoes', () => {
 describe('clean, at the start of a line', () => {
   it('lets no line begin with punctuation', () => {
     expect(clean(":In the mirror ball's kaleidoscope")).toBe("In the mirror ball's kaleidoscope")
+  })
+})
+
+describe('isSingableLine', () => {
+  it('rejects bracket markup, digits, arrows, and syllable-counting meta-commentary', () => {
+    expect(isSingableLine('Hiljaa tuuli heiluttaa oksaa')).toBe(true)
+    expect(isSingableLine("Yes, it goes on and on, it's just begun...")).toBe(true)
+    expect(isSingableLine(']} 8 tavua (max 19) {tässä säkeessä')).toBe(false)
+    expect(isSingableLine('tuottaa ylimääräisen tavun, sen voi poistaa:')).toBe(false)
+    expect(isSingableLine('poistetaan} ->')).toBe(false)
+    expect(isSingableLine('Line has 10 syllables')).toBe(false)
   })
 })

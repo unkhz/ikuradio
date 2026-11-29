@@ -1,8 +1,18 @@
 import { Unshapely, wait } from 'tools'
 import { askVerse } from './mind.js'
 
+/** Non-lyric markup, digits, arrows, or syllable-counting self-commentary that a small model may leak into a verse. */
+const nonLyricLeak =
+  /[{}\[\]<>()=*\\/@#~$^|\d]|->|=>|\b(?:tavua|tavun|tavuja|säkeessä|säkeet|syllables?|poistetaan|max)\b/i
+
+/** Whether a cleaned line is plain singable text with no markup, digits, or prompt meta-commentary. */
+export function isSingableLine(line: string): boolean {
+  return !nonLyricLeak.test(line)
+}
+
 /** A line the throat can carry in two bars without losing its breath. */
-const fitsLine = (line: string, minLength: number) => line.length >= minLength && line.length < 81
+const fitsLine = (line: string, minLength: number) =>
+  line.length >= minLength && line.length < 81 && isSingableLine(line)
 
 /** What a small mind sometimes leaves in a verse that does not belong in a song. */
 export function clean(line: string) {
