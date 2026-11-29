@@ -6,6 +6,7 @@ namespace: apps
 resources:
   - radio.yaml
   - throat.yaml
+  - shows/joulu.yaml
 images:
   - name: ghcr.io/unkhz/ikuradio/radio
     newTag: "f60af9f8464cb7cb5c0769cad773ae36c953dc85"

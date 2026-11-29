@@ -1,10 +1,9 @@
-# Manual themed-Show deployment: ikuradio · joulu at joulu.ikurad.io.
+# Themed-Show deployment: ikuradio · joulu at joulu.ikurad.io.
 #
 # Uses the SAME `ghcr.io/unkhz/ikuradio/radio` image as ikurad.io — only `SHOW=joulu`
-# and the isolated Archive prefix (`shows/joulu/`) change. Not included in the main
-# kustomization.yaml by default so themed subdomains can be spun up manually on demand:
-#
-#   kubectl apply -n apps -f .khz-k3s/shows/joulu.yaml
+# and the isolated Archive prefix (`shows/joulu/`) change.
+# Kept at `replicas: 0` while pre-warming Cloudflare DNS (external-dns) and
+# Let's Encrypt TLS (cert-manager); flip `replicas: 1` when ready to go live.
 #
 # Populate the Joulu Archive from the Studio machine with:
 #
@@ -17,7 +16,7 @@ metadata:
     app: ikuradio-joulu
     show: joulu
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
