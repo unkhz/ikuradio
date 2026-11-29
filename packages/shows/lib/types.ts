@@ -1,6 +1,6 @@
 import type { Session } from 'archive'
 import type { Mood, MoodWorld } from 'mood'
-import type { ChorusConfig } from 'song'
+import type { ChorusConfig, LexiconRule } from 'song'
 import type { TideOverrides } from 'tides'
 
 /** Perspective policy for a themed Show. */
@@ -27,6 +27,12 @@ export type ShowWorld = MoodWorld & {
   defaultLanguage?: 'en' | 'fi'
   /** Optional guidance for the mind when writing this Show's lyrics. */
   lyricGuidance?: string
+  /** Optional guidance for the mind's voice when writing its post-song thought (replaces the default songwriter/machine opener). */
+  thoughtGuidance?: string
+  /** Optional vocabulary translation rules applied to recalled memories and thoughts (modeled after `timeless.ts`). */
+  lexicon?: readonly LexiconRule[]
+  /** Optional immersion-breaking words or patterns refused in generated verses and mind thoughts. */
+  avoidWords?: readonly (string | RegExp)[]
   /** Optional parameterized chorus theme, opening line builder, and Advent/door counting mode. */
   chorus?: ChorusConfig
   /** Optional cap on iterations per Song (e.g. `1` for Advent calendar: 1 iteration = 1 Song = 1 door). */

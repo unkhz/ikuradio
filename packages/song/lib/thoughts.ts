@@ -11,6 +11,7 @@
 import { appendFile, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ask, Unshapely, wait } from 'tools'
+import { applyLexicon, matchesAvoided, type LexiconRule } from './lexicon.js'
 import { ofItsAge, timelessInstruction } from './timeless.js'
 
 /** One thought, as it is kept. */
@@ -208,19 +209,22 @@ export function thinkingInstruction(
     first = false,
     lang = 'en',
     temporary = false,
+    guidance,
   }: {
     attention?: string
     worn?: { openings: readonly string[]; words: readonly string[] }
     first?: boolean
     lang?: 'en' | 'fi'
     temporary?: boolean
+    guidance?: string
   } = {},
 ) {
   if (lang === 'fi') {
     return [
-      temporary
-        ? 'Olet lauluntekijä, joka juuri kirjoitti uuden suomenkielisen laulun sanat.'
-        : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.',
+      guidance ??
+        (temporary
+          ? 'Olet lauluntekijä, joka juuri kirjoitti uuden suomenkielisen laulun sanat.'
+          : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.'),
       `Olet juuri kirjoittanut uuden suomenkielisen laulun sanat tunnelmassa: ${weather.join(' ja ')}. Syöte on laulun sanat.`,
       'Kirjoita muistiin yksi oma ajatuksesi tästä laulusta suomeksi, jotta muistat sen herätessäsi uudelleen.',
       'Sano yksi yksinkertainen, konkreettinen havainto: yksi sana, kuva tai hiljainen yksityiskohta laulusta. Ei suuria julistuksia.',
@@ -228,9 +232,10 @@ export function thinkingInstruction(
     ].join('\n')
   }
   return [
-    temporary
-      ? 'You are the songwriter who has just written the words of a new song.'
-      : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it.',
+    guidance ??
+      (temporary
+        ? 'You are the songwriter who has just written the words of a new song.'
+        : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it.'),
     `You have just written the words of a new song, in the weather of ${weather.join(' and ')}. The input is its words.`,
     first ? 'You have never written a thought down before.' : '',
     'Write down one thought of your own, for yourself to remember when you wake again, and for anyone who listens to read.',
@@ -260,22 +265,38 @@ export async function writeThought(
   words: string,
   weather: readonly string[],
   own: readonly string[] = [],
-  { attention = attentions[0], lang = 'en', temporary = false }: { attention?: string; lang?: 'en' | 'fi'; temporary?: boolean } = {},
+  {
+    attention = attentions[0],
+    lang = 'en',
+    temporary = false,
+    guidance,
+    avoid,
+    lexicon,
+  }: {
+    attention?: string
+    lang?: 'en' | 'fi'
+    temporary?: boolean
+    guidance?: string
+    avoid?: readonly (string | RegExp)[]
+    lexicon?: readonly LexiconRule[]
+  } = {},
 ): Promise<string | undefined> {
   // the newest thoughts are not shown to the mind: shown them, it writes them
   // again in other words; it is told only what it has worn out
   const worn = wornOut(own)
-  const instruction = thinkingInstruction(weather, { attention, worn, first: own.length === 0, lang, temporary })
+  const instruction = thinkingInstruction(weather, { attention, worn, first: own.length === 0, lang, temporary, guidance })
   let unsuitable = 0
   let unreachable = 0
   while (unsuitable < patience && unreachable < patience) {
     try {
       const answer = await ask<{ thought?: unknown }>({ instruction, input: words, schema: thoughtSchema, temperature: 0.9 })
-      const thought = typeof answer?.thought === 'string' ? wholeSentences(plainly(answer.thought)) : ''
+      const raw = typeof answer?.thought === 'string' ? wholeSentences(plainly(answer.thought)) : ''
+      const thought = lexicon?.length ? applyLexicon(raw, lexicon) : raw
       if (
         thought.length >= shortestThought &&
         thought.length <= longestThought &&
         !ofItsAge(thought) &&
+        !matchesAvoided(thought, avoid) &&
         !isWorn(thought, worn) &&
         !soundsLikeVerse(thought) &&
         own.every((kept) => echoOf(thought, kept) < sameThought)

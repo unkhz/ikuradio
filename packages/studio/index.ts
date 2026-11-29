@@ -211,6 +211,9 @@ const thought = await writeThought(
     attention: attentions[Math.floor(wrongness(`attention:${composed[0].song.number}`)() * attentions.length)],
     lang: songLang,
     temporary,
+    ...(show.world?.thoughtGuidance ? { guidance: show.world.thoughtGuidance } : {}),
+    ...(show.world?.avoidWords ? { avoid: show.world.avoidWords } : {}),
+    ...(show.world?.lexicon ? { lexicon: show.world.lexicon } : {}),
   },
 ).catch((error: Error) => {
   console.warn(`the mind kept no thought: ${error.message}`)

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test'
 import { samplePalette, sampleSparks } from 'mood'
 import { defaults, perspectivesFor } from 'perspectives'
 import {
+  applyLexicon,
+  matchesAvoided,
   modifyingInstruction,
   namingInstruction,
   ofItsAge,
@@ -161,24 +163,45 @@ describe('joulu musical world & Christmas bands', () => {
     expect(namingInstruction(['sade'], { lang: 'fi' })).toContain('ikuisesti jatkuvan laulun')
   })
 
-  it('loads the Finnish Joulu robot-family memories book cleanly for personal songwriting', async () => {
+  it('loads the Finnish Joulu robot-world memories book cleanly and filters human greeting-card clichés', async () => {
     expect(jouluWorld.memoriesPath).toBeDefined()
+    expect(jouluWorld.thoughtGuidance).toBeDefined()
+    expect(jouluWorld.lexicon?.length).toBeGreaterThanOrEqual(8)
+    expect(jouluWorld.avoidWords?.length).toBeGreaterThanOrEqual(6)
+
     const memories = await readMemories(jouluWorld.memoriesPath!)
     expect(memories.length).toBeGreaterThanOrEqual(35)
     for (const m of memories) {
       expect(m).not.toContain('Something still wrong')
       expect(ofItsAge(m)).toBe(false)
+      expect(matchesAvoided(m, jouluWorld.avoidWords)).toBeNull()
     }
     const all = memories.join('\n').toLowerCase()
-    for (const member of ['äiti', 'isä', 'pikkusisko', 'mummi', 'ukki', 'serkut']) {
-      expect(all).toContain(member)
+    for (const motif of ['messinkiyksik', 'pienet', 'kaakeliuuni', 'kynttilä', 'manteli', 'kuusen']) {
+      expect(all).toContain(motif)
     }
+
+    // Lexicon translates stray human holiday clichés into robot-world vocabulary (like timeless.ts)
+    const sampleHuman = 'Se tuo mieleen lapsuuden joulut, perheen ja halun viettää aikaa läheisten kanssa ja nauttia yhdessäolosta.'
+    expect(matchesAvoided(sampleHuman, jouluWorld.avoidWords)).not.toBeNull()
+    const translated = applyLexicon(sampleHuman, jouluWorld.lexicon)
+    expect(matchesAvoided(translated, jouluWorld.avoidWords)).toBeNull()
+    expect(translated).toContain('varhaisten talvien')
+    expect(translated).toContain('neljän kotipiirin')
+
     const recalled = await recall({ own: [], heard: memories, hears: true, room: 900, random: () => 0.37 })
     expect(recalled.heard.length).toBeGreaterThanOrEqual(8)
-    const prompt = rememberingInstruction(recalled, { memory: recalled.heard[0]!, heard: true }, true)
+    const prompt = rememberingInstruction(recalled, { memory: recalled.heard[0]!, heard: true }, true, jouluWorld.lexicon)
     expect(prompt).toContain("show's memory book")
     expect(prompt).not.toContain('telepathy')
     expect(prompt).not.toContain('song that never ends')
+
+    const thoughtPrompt = thinkingInstruction(['kynttilänvalo'], {
+      lang: 'fi',
+      temporary: true,
+      guidance: jouluWorld.thoughtGuidance,
+    })
+    expect(thoughtPrompt).toContain('pieni kone hiljaisessa talvisessa tuvassa')
   })
 })
 

@@ -9,6 +9,7 @@ export function clean(line: string) {
   return line
     .replaceAll(/<br\s*\/?>/g, '')
     .replace(/^#+\s*/, '')
+    .replace(/^\{\d+\}\s*/, '') // stray template indices small models sometimes echo
     .replaceAll(/(\*\*|__|\*|_)(\S(?:.*?\S)?)\1/g, '$2') // emphasis, as if it were a document
     .replaceAll('`', '')
     .trim()

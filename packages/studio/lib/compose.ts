@@ -392,6 +392,8 @@ export async function composer(
             ...(world.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
             ...(world.extraSeeds ? { seeds: world.extraSeeds } : {}),
             ...(world.chorus ? { chorus: world.chorus, chorusCount } : {}),
+            ...(world.lexicon ? { lexicon: world.lexicon } : {}),
+            ...(world.avoidWords ? { avoid: world.avoidWords } : {}),
           })
         } else {
           lyrics = seedLyrics
@@ -488,6 +490,8 @@ export async function composer(
         ...(world?.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
         ...(world?.extraSeeds ? { seeds: world.extraSeeds } : {}),
         ...(world?.chorus ? { chorus: world.chorus, chorusCount } : {}),
+        ...(world?.lexicon ? { lexicon: world.lexicon } : {}),
+        ...(world?.avoidWords ? { avoid: world.avoidWords } : {}),
       })
     }
     const where: SongPlace = { number: song, began: `${place.began}`, lasts: place.lasts, arrangement: place.arrangement }

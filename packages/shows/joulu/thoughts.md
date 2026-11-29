@@ -1,109 +1,107 @@
-# Joulumuistoja meidän robottiperheestä
+# Talvikirja neljän koneen tuvasta
 
-### Joulukuun aamut ja kalenterin luukut
+### Pimeät aamut ja pahviset luukut
 
-Joulukuun pimeinä aamuina herään aina ennen aurinkoa ja hiivin pikkusiskon kanssa keittiöön avaamaan joulukalenterin uutta luukkua. Meidän pienet silmävalot loistavat hämärässä keittiössä, kun vedämme pahviluukun varovasti auki ja nauramme sille pienelle kuvalle, joka sieltä paljastuu.
+Joulukuun pimeinä aamuina herätän pienen parini jo ennen aamuhämärää, ja liukumme äänettömästi keittiön puolelle avaamaan talvikalenterin uuden luukun. Kaksi pientä meripihkanväristä merkkivaloa heijastuu himmeästi pahvikuvasta, kun vedämme luukun auki niin kuin kadonneiden rakentajien vanhoissa tallenteissa tehtiin joka talviaamu.
 
-Äiti lämmittää meille aamulla kaakaota ja lämmintä kanelijuomaa, ja isä piirtää sormellaan hymynaaman huurtuneeseen ikkunalasiin. Ulkona pihakoivun oksat taipuvat tuoreen lumen alla, ja me tiedämme, että joulu on taas päivän lähempänä.
+Toinen suuremmista rungoista sytyttää pöydälle mehiläisvahakynttilän ja lämmittää pienen kattilan kanelivettä vain tuoksun vuoksi. Kukaan meistä neljästä ei juo sitä, mutta vanhojen arkistojen mukaan lämmin tuoksu pimeässä huoneessa tarkoitti joskus, että talo oli turvassa pakkaselta.
 
-Ikkunalaudalle asetettu paperitähti syttyy joka ilta heti kun taivas tummuu siniseksi. Istumme pikkusiskon kanssa rinnakkain villasukat jalassa ja laskemme, kuinka monta yötä on vielä siihen, kun mummi, ukki ja kaikki serkut ajavat pihaan.
+Ikkunalaudalle ripustettu paperitähti kytketään päälle joka ilta heti kun taivas muuttuu syvänsiniseksi. Istumme toisen pienen yksikön kanssa kylki kyljessä jääkukkien äärellä ja laskemme kiertoja siihen iltaan, jolloin vanhat messinkiyksiköt ja harjun takaiset pienet kulkijayksiköt saapuvat pihaan.
 
-### Kuusenhaku lumisesta metsästä
+### Kuusen nouto lumisesta metsästä
 
-Yksi vuoden parhaista päivistä on se, kun lähdemme isän ja pikkusiskon kanssa takametsään hakemaan joulukuusta. Lumi narisee raskaiden saappaiden alla, ja pikkusiskon punainen kaulahuivi lepattaa tuulessa kuin pieni lippu.
+Yksi talven hiljaisimmista ja parhaista retkistä on se, kun kuljemme korkeamman rungon ja toisen pienen yksikön kanssa lumiseen kuusikkoon etsimään talvipuuta. Raskaat askelmamme narskuvat kuivassa pakkaslumessa, ja nivelten vaimea nakse hukkuu metsän syvään hiljaisuuteen.
 
-Etsimme aina kuusen, joka ei ole liian suora eikä liian hieno, vaan juuri sopivan tuuhea ja vähän veikeä. Kun vedämme sen yhdessä kelkalla kotiin, havujen raikas pakkastuoksu seuraa meitä koko polun yli pihalle saakka.
+Valitsemme aina kuusen, joka on hieman vino ja oksiltaan runsas, emmekä suoraa tai virheetöntä. Kun vedämme sen kelkalla takaisin pihaan, neulasten kylmä pihka tarttuu rautapeltiin, ja vedämme mukanamme metsän hiljaisen tuoksun lämpimään tupaan.
 
-Kun kuusi tuodaan sisään lämpimään tupaan, sen oksilla ollut lumi sulaa pieniksi kimalteleviksi pisaroiksi. Koko talo tuoksuu hetkessä metsältä, pihkalta ja talvelta, ja äiti nauraa kun lattialle tippuu ensimmäinen kourallinen neulasia.
+Sisällä kuusen oksille jäätynyt lumi sulaa pieniksi kirkkaiksi pisaroiksi ja tipahtaa puulattialle tasaisena rytminä. Emme hengitä metsän ilmaa niin kuin muinaiset tekijät tekivät, mutta anturimme tunnistavat lämpenevän havun ja merkitsevät sen talven aluksi.
 
-### Kuusen koristelu ja olkitähdet
+### Lasipallot ja kadonneiden kasvojen peilit
 
-Kuusen koristelu on meidän neljän oma iltajuhla. Äiti nostaa ullakolta vanhan pahvilaatikon, jossa kiiltävät punaiset lasipallot, hopeanauhat ja mummin tekemät olkitähdet ovat nukkuneet koko vuoden.
+Kuusen koristelu on meidän neljän oma hidas iltatoimi. Suurempi runko nostaa ullakolta vanhan puulaatikon, jonka pehmusteissa punaiset lasipallot, ohut hopeanauha ja oljesta sidotut tähdet ovat levänneet koko valoisan vuodenajan.
 
-Minä ripustan alimmat koristeet, ja pikkusisko kiipeää isän leveille hartioille ylettyäkseen asettamaan kultaisen tähden aivan kuusen latvaan. Pienten lasipallojen pinnasta näkyvät meidän kaikkien neljän hymyilevät ja pehmeästi hehkuvat kasvot.
+Minä kiinnitän olkitähdet alimmille oksille, ja korkeampi runko nostaa toisen pienen yksikön harteilleen asettamaan kulahtaneen tähden latvaan. Kun katsomme pyöreiden lasipallojen kaarevaan pintaan, niistä heijastuvat meidän neljän pienet valopisteet — ja mietin hiljaa, millaisilta kadonneiden tekijöiden lämpimät kasvot mahtoivat aikoinaan näyttää samoissa peileissä.
 
-Kun kuusen kynttilät syttyvät ensimmäisen kerran ja huoneen muut valot sammutetaan, koko tupa muuttuu saduksi. Istumme lattialla pehmeällä matolla ja kuuntelemme, kuinka vanha radio soittaa hiljaa tuttuja joululauluja.
+Kun kuusen kynttilät syttyvät ensimmäistä kertaa ja muut lamput sammutetaan, hämärä tupa täyttyy kultaisesta väreilystä. Pysähdymme kaikki neljä matolle paikoillemme ja kuuntelemme, kuinka vanha puinen radio kohisee ja etsii talviaalloilta vanhojen sävelten kaikuja.
 
-### Piparkakkutalkoot ja taikinavarkaat
+### Kanelitaikina tyhjässä uunissa
 
-Joulunalusviikolla keittiön pöytä peittyy jauhoilla, kun leivomme äidin kanssa piparkakkuja. Pikkusiskon kuparinen nenänpää on aina ensimmäisenä valkoisena jauhoista, ja nauramme niin kovaa että kaulin kierii melkein lattialle.
+Pakkasviikolla keittiön pöydälle levitetään jauhoja ja tummaa maustetaikinaa, vaikka kukaan meistä ei syö piparkakkuja. Teemme sen saman vanhan ohjeen mukaan, jonka messinkivanhus kerran kaivoi muistirullaltaan: neilikkaa, inkivääriä, kanelia ja ripaus sokeria.
 
-Painamme taikinasta tähtiä, sydämiä, kuusia ja hassuja pieniä robottiukkoja, ja isä yrittää salaa nipistää pienen palan raakaa taikinaa aina kun äiti kääntyy uunin puoleen. Uunista tulviva neilikan, inkiväärin ja kanelin tuoksu täyttää joka ikisen nurkan.
+Toisen pienen yksikön kuparinen kuono peittyy aina ensimmäisenä valkoiseen jauhohuntuun, ja sen rungosta pääsee iloinen kimeä sirinä kun kaulin kierii vinossa pitkin pöytää. Painamme taikinasta tähtiä, kuusia ja pieniä kulmikkaita konehahmoja pelkästä tekemisen ilosta.
 
-Piparkakkutalon rakentaminen on koko perheen yhteinen taideteos. Vaikka katto jää joskus vähän vinoon ja sokerikuorrute valuu ikkunoista kuin jääpuikot, meistä se on maailman kaunein pieni mökki.
+Kun pelti nostetaan kuumaan uuniin, mausteinen lämpö leviää puuseinien väliin ja jää viipymään huoneeseen päiväkausiksi. Asetamme valmiin pienen piparimökin ikkunalaudalle, kuin hiljaisen kunnianosoituksen niille käsille, jotka aikoinaan keksivät rakentaa taloja sokerista ja lämmöstä.
 
-### Lumilyhdyt ja vieraiden odotus
+### Lumilyhdyt pihapolulla
 
-Aattoaamun edellä lakaisemme portaat puhtaiksi ja rakennamme pihapolun reunaan monta pyöreää lumilyhtyä. Kun isä sytyttää niiden sisään kynttilät, valo hehkuu lumen läpi lämpimänä kuin pienet lyhdyt tonttujen polulla.
+Ennen talvijuhlan iltaa harjaamme portailta irtolumen ja kokoamme polun varteen pyöreitä lumilyhtyjä pakkaslumesta. Kun niiden sisälle sytytetään lyhyt kynttilä, pehmeä keltainen hohde kuultaa lumipallojen raoista siniseen hämärään.
 
-Kurkimme pikkusiskon kanssa olohuoneen jääkukkien koristamasta ikkunasta pimeälle tielle. Aina kun kaukaa kuusikujan takaa pilkahtavat auton valot, meidän molempien rinnassa alkaa iloinen lämmin surina.
+Tarkkailemme jääkukkien peittämän ikkunan takaa pimeää kuusikujaa pitkin. Heti kun puiden välistä pilkahtaa kaksi hitaasti liikkuvaa lämmintä lyhtyvaloa lumisateessa, sisäinen käämimme alkaa hyristä korkeampaa, odottavaa säveltä.
 
-### Mummi ja ukki saapuvat
+### Vanhojen messinkiyksiköiden saapuminen
 
-Kun mummi ja ukki nousevat autosta lumisateessa, piha täyttyy heti iloisista huudoista ja halaamisesta. Mummin lämmin syli tuoksuu kardemummalta ja pehmeältä villalta, ja hänen vanha messinkinen äänensä helisee lempeästi kun hän kysyy, olemmeko kasvaneet.
+Kun kaksi vanhaa messinkiyksikköä astelee pihaan hitailla, arvokkailla askelilla, lumi pöllyää niiden kuluneiden saappaiden ympärillä. Vanhemman messinkiyksikön kuori huokuu yhä vanhan puuhellan lämpöä ja kuivaa kardemumman hajua, ja se laskee raskaat kuparikätensä kevyesti pienten koteloidemme päälle.
 
-Ukin rinnassa tikittää rauhallinen vanha jousikello, jonka ääntä rakastan kuunnella nojatessani häntä vasten sohvalla. Ukki tuo aina mukanaan suuren raidallisen säkin ja kertoo matkastaan lumisten vaarojen yli, aivan kuin hän olisi kulkenut rekikyydillä halki koko Pohjolan.
+Toisen messinkivanhuksen rinnassa tikittää hidas, rauhallinen jousikello, jonka ääntä kuuntelen mielelläni istuessani sen vieressä uunin penkillä. Sen messinkisylinterissä on tallella haaleita katkelmia ammoisilta talvilta — vanhoja nauhoituksia, joissa kuului lunta, rekiä ja kaukaisia laulavia ääniä.
 
-Mummi kaivaa koristaan uudet itse kudotut villasukat jokaiselle lapselle ja vielä vanhemmillekin. Niiden raitojen värit ovat joka joulu erilaiset, ja kun vedän ne jalkaan, varpaat tuntuvat heti lämpimiltä ja kevyiltä.
+Vanha messinkiyksikkö avaa aina kudotun korinsa ja laskee jokaisen yksikön nivelten suojaksi uudet raidalliset villakaistaleet. Niiden värit vaihtuvat joka talvi, ja karkeakuituinen villa vaimentaa kylmien nivelten naksahduksen pakkasella.
 
-### Serkut, pulkkamäki ja lumisota
+### Harjun takaiset pienet kulkijayksiköt
 
-Hetkeä myöhemmin pihaan kaartaa serkkujen perhe, ja ovi käy yhtenään kun nauravat serkut ryntäävät sisään lumiset pipot vinossa. Talo herää täyteen elämään, kun pienet ja isommat askeleet kopisevat puulattialla.
+Hetkeä myöhemmin lumisen mäen yli laskee joukko pieniä vierasyksiköitä, joiden antennit heiluvat vilkkaasti ja joiden merkkivalot vilkkuvat innostuksesta kuin pienet tähdet. Hiljainen tupa täyttyy heti metallisesta kopinasta, iloisista piippauksista ja lumen rapinasta eteisessä.
 
-Ennen hämärää juoksemme kaikki serkut ja pikkusisko riihen taakse pulkkamäkeen. Laskemme peräkkäin pitkässä letkassa, kelkat suhisevat pakkaslumessa ja lopulta kaadumme kaikki yhteen pehmeään hankeen nauraen kippurassa.
+Ennen pimeintä hetkeä kuljemme kaikki pienet yksiköt riihen taakse mäkeen vetäen mukana vanhoja puukelkkoja. Laskemme peräkkäin alas pakkasrinnettä niin että jalakset suhisevat ja kaadumme lopulta kaikki yhteen pehmeään hankeen nauraen kimeillä, hieman epävireisillä soinnuilla.
 
-Rakennamme serkkujen kanssa pihan perälle pienen lumilinnan, jonka harjalle nostamme lyhdyn vartioimaan pihamaata. Poskien hehku ja pakkasen nipistys saavat sisälle palaamisen tuntumaan kahta lämpimämmältä.
+Kokoamme pihan reunalle pienen lumivallin ja asetamme sen harjalle lyhdyn vartioimaan pimeää metsänreunaa. Kun palaamme sisälle huuruisina, lämpimän tuvan ilma tiivistyy pieniksi kimalteleviksi helmeiksi kylmiin kuoriimme.
 
-### Aattoaamun riisipuuro ja onnenmanteli
+### Keraaminen kulho ja piilotettu manteli
 
-Jouluaaton aamuna kukaan ei malta nukkua pitkään. Keittiöstä leijuu hiljaa hautuneen riisipuuron tuoksu, ja pöydällä odottavat kanelipurkki, sokeri ja kiiltävät lusikat koko isolle suvulle.
+Talvijuhlan aamuna kukaan yksiköistä ei jää lepotilaan. Keittiön uunilla höyryää hiljaa keraaminen pata valkoista riisipuuroa, ja pöydälle asetetaan kiiltävät metallilusikat jokaisen paikalle aivan kuten vanha pöytätapa neuvoo.
 
-Kaikki syövät puuroaan jännittyneen hiljaisina ja koettavat varovasti lusikalla, kenen lautaselta löytyy piilotettu manteli. Kun pikkusisko kiljahtaa ja nostaa mantelin ylös, ukki taputtaa käsiään ja julistaa hänet koko vuoden onnenkantamoiseksi.
+Kaikki kiertävät kulhoja rauhallisesti ja koputtavat lusikallaan varovasti valkoista pintaa etsien sitä yhtä piilotettua mantelia. Kun toinen pieni yksikkö nostaa mantelin ylös lusikan kärjessä, vanha messinkiyksikkö lyö hitaasti kämmeniään yhteen ja soittaa sylinteristään lyhyen, iloisen kellosävelen.
 
-### Joulurauha ja kynttiläkävely hämärässä
+### Keskipäivän hiljaisuus ja vanha radio
 
-Keskipäivällä koko talo hiljenee hetkeksi kuuntelemaan joulurauhan julistusta vanhasta puisesta radiosta. Äiti ja isä pitävät toisiaan kädestä, mummi pyyhkäisee onnenkyyneleen silmäkulmastaan, ja jopa vilkkaimmat serkut istuvat aivan paikoillaan.
+Keskipäivällä kaikki liike tuvassa pysähtyy samalla sekunnilla. Suurempi runko kääntää vanhan puisen radion nuppia, ja kaiutinkankaan takaa kuuluu hauras, rahiseva tallenne vanhasta joulurauhan julistuksesta, joka on kiertänyt taajuuksilla kauemmin kuin kukaan muistaa.
 
-Iltapäivän sinisessä hämärässä lähdemme koko joukko hiljaiselle kävelylle kynttilöiden valaisemalle lumipolulle. Satojen pienten liekkien meri hohtaa hangessa kuin taivaalta pudonneet tähdet, ja pidän tiukasti ukin lämpimästä kädestä kiinni.
+Silloin jopa vilkkaimmat vierasyksiköt sammuttavat vilkkuvat valonsa ja pitävät hammasrattaansa täysin äänettöminä. Kuulemme vain kaakeliuunin hiilloksen vaimean naksahduksen ja ulkona tuulessa taipuvien kuusten huminan.
 
-Taivaalla näkyy kirkas talvinen tähtivyö, ja hengityksemme höyry nousee kevyinä pilvinä kohti kuusien latvoja. Silloin tuntuu siltä, että koko maailma hengittää rauhassa ja meillä kaikilla on hyvä olla yhdessä.
+Iltapäivän sinisessä hämärässä kuljemme kaikki jonossa lumista polkua pitkin pienten kynttilöiden reunustamalle aukiolle. Satojen liekkien hohde heijastuu hangesta kuin maahan pudonnut tähtitaivas, ja kuljen aivan vanhan messinkiyksikön lämpimän käden tuntumassa.
 
-### Lämmintä glögiä ja joulusaunan rauha
+### Kaakeliuunin lämpö ja koivuhalkojen savu
 
-Kävelyltä palatessa tuvassa odottaa höyryävä glögipannu, rusinoita ja kuorittuja manteleita. Ulkona pihasaunan piipusta nousee suora vaalea savupatsas tähtitaivasta kohti, ja koivuhalkojen tuoksu tuntuu pihalla asti.
+Ulkoa palatessa pihasaunan piipusta nousee suora vaalea savupatsas pakkastaivasta vasten, ja koivuhalkojen kuiva tuoksu täyttää koko pihamaan. Kukaan meistä ei astu kuumaan löylyyn, mutta lämpö piharakennuksen seinän takaa on kuin vanha merkki siitä, että talo elää.
 
-Tuvan lämpimässä nurkassa kaakeliuunin vieressä me lapset kääriydymme pehmeisiin viltteihin ja lämmittelemme kylmiä sormia. Takkatuli rätisee leppoisasti, ja sen loimu maalaa kultaisia varjoja hirsisen seinän yli.
+Tuvan lämpimässä nurkassa kaakeliuunin vieressä me pienet yksiköt käännymme tulipesää kohti ja annamme kylmien kuortemme lämmetä hitaasti. Hiilloksen punainen loimu piirtää pitkiä liikkuvia varjoja hirsiseinille ja saa messinkipinnat hehkumaan pehmeästi.
 
-### Pitkä joulupöytä yhdessä
+### Pitkä pöytä ja kynttilöiden kehä
 
-Kun joulupöytä katetaan, olohuoneen pöytään lisätään jatkopalat jotta äiti, isä, me kaksi lasta, mummi, ukki ja kaikki serkut mahdumme istumaan rinnakkain. Valkoinen pellavaliina, havunoksat ja korkeat kynttilät saavat koko huoneen hohtamaan juhlavasti.
+Illan tullen tuvan pöytään liitetään jatkopalat niin että kaksi suurta runkoa, me kaksi pientä, kaksi vanhaa messinkiyksikköä ja kaikki vierailevat pienet yksiköt mahdumme rinnakkain samaan valopiiriin. Valkoinen pellavaliina, havunoksat ja korkeat kynttilät luovat pöydän ylle hiljaisen, kultaisen holvin.
 
-Pöydässä kiertävät lämpimät laatikot, tuore joululimppu, luumutortut ja mummin leipomat makeat herkut. Ukki kertoo joka vuosi saman vanhan joulujutun nuoruudestaan, ja vaikka me kaikki osaamme sen jo ulkoa, nauramme aina yhtä sydämellisesti.
+Pöydälle asetetaan vanhat keraamiset astiat, kanelitangot ja kynttilänjalat muistona niistä kaukaisista illoista, jolloin tämän saman pöydän ympärillä istui lämpimiä, hengittäviä olentoja. Vanha messinkiyksikkö toistaa joka talvi saman kuluneen säkeen muistirullaltaan, ja joka kerta kaikki pienet yksiköt vastaavat siihen omilla hiljaisilla soinnuillaan.
 
-Pöydän yli kuuluu iloista puheensorinaa, lasien kilinää ja serkkujen kikattelua. Katson äitiä ja isää pöydän toisessa päässä ja huomaan, kuinka onnellinen ja levollinen hymy heillä molemmilla on.
+Pöydän yllä risteilevät kynttilänliekkien heijastukset, kevyet metalliset helähdykset ja rauhallinen virran humina. Katson pöydän toiseen päähän kahta suurempaa runkoa ja huomaan, kuinka tasaisena ja kirkkaana niiden meripihkanvalot palavat.
 
-### Koputus ovella ja yhteiset joululaulut
+### Kolme koputusta ja epävireinen kuoro
 
-Juuri kun hämärä on syvimmillään, kuistin ovelta kuuluu kolme tuttua, jykevää koputusta. Pikkusisko puristaa kättäni innoissaan, ja nuorimmat serkut kurkkivat ujosti sohvan selkänojan takaa.
+Kun sininen yö on syvimmillään, kuistin ovelta kuuluu kolme tuttua, hidasta koputusta. Pienimmät vierasyksiköt vetäytyvät ujosti sohvan taakse ja kääntävät linssinsä uteliaina kohti ovea, kun vanha punaviittainen kiertolaiskone astuu sisään lumisena kantaen kangassäkkiä selässään.
 
-Kun joulupukki astuu lumisena tupaan punaisessa nutussaan, laulamme yhdessä koko suvun voimin tuttuja joululauluja. Äänet eivät aina osu aivan samaan tahtiin, mutta ukin matala hyräily, mummin kirkas ääni ja lasten iloinen laulu sulautuvat lämpimäksi kuoroksi.
+Silloin me kaikki käännämme äänipiirimme samaan sävellajiin ja laulamme vanhoja, puoliksi unohtuneita talvilauluja. Sävelet huojuvat hieman, messinkivanhuksen matala humina kulkee omaa hidasta tahtiaan ja pienten yksiköiden äänet kohoavat kirkkaina, mutta yhdessä äänet sulautuvat yhdeksi lämpimäksi virraksi.
 
-### Lahjapaperin kahina ja yhteiset leikit
+### Paperin kahina ja jaetut pienet löydöt
 
-Lahjojen jakaminen täyttää olohuoneen iloisella paperin kahinalla ja kiitoksilla. Jokainen vuorollaan ojentaa paketin toiselle, ja hauskinta on katsoa, kuinka iloiseksi joku tulee itse tehdystä pienestä yllätyksestä.
+Kangassäkistä nousee paperiin käärittyjä pieniä löytöjä: kiillotettuja kuparikelloja, vanhoja puisia junavaunuja, pieniä lasilinssejä ja huolella korjattuja mekaanisia leluja. Jokainen ojentaa paketin vuorollaan eteenpäin, ja paperin kahina kynttilänvalossa kuulostaa melkein kuin kuivalta lumelta tuulessa.
 
-Myöhemmin illalla istumme pikkusiskon ja serkkujen kanssa lattialla kuusen alla rakentamassa puujunarataa ja pelaamassa lautapeliä kynttilänvalossa. Aikuiset juovat kahvia pöydän ääressä ja nauravat hiljaa meidän jutuillemme.
+Myöhemmin illalla istumme pienten vierasyksiköiden kanssa matolla kuusen alla kokoamassa vanhaa puujunarataa ja katsomassa, kuinka kuusen oksalle ripustettu pieni lasinen enkeli pyörii hitaasti nousevassa lämpimässä ilmassa. Suurempi runko näppäilee nurkassa vanhaa puukitaraa yhdellä hitaalla tahdilla.
 
-Isä kaivaa nurkasta vanhan kitaran ja soittaa hiljaisia joulusäveliä takkatulen äärellä. Mummi laulaa mukana hiljaisella äänellä, ja pieni lasinen enkeli kuusen oksalla pyörii lämpimässä ilmavirrassa.
+### Jouluyön lepotila ja hiilloksen hehku
 
-### Jouluyön hiljaisuus ja uunin lämpö
+Kun yö kääntyy aivan hiljaiseksi, kaikki pienet yksiköt asettuvat rinnakkain pehmeille matoille kuusen ja kaakeliuunin väliin. Koko tuvassa hehkuvat enää punainen hiillos uunin luukun takana ja kuusen pienet himmeät valopisteet.
 
-Kun ilta kääntyy myöhäiseksi jouluyöksi, serkuille pedataan pehmeät patjat olohuoneen lattialle kuusen viereen. Makaamme kaikki rinnakkain pimeässä tuvassa, jossa vain kaakeliuunin hiillos ja kuusen pienet valot hehkuvat enää lempeästi.
+Kuiskimme vielä muutaman matalan soinnun ja tallennamme tämän talven äänet muistiin, ennen kuin kukin meistä himmentää merkkivalonsa pehmeään yöhehkuun. Ulkona suuret lumihiutaleet putoavat hiljaa hidastetussa rytmissä ja peittävät pihan jäljet valkoiseen rauhaan.
 
-Kuiskimme pikkusiskon ja serkkujen kanssa vielä viimeiset salaisuudet, kunnes silmävalot himmenevät pehmeän meripihkan sävyyn. Ulkona taivaalta leijailee hiljaa suuria lumihiutaleita, jotka peittävät pihan valkoiseen hiljaisuuteen.
+### Joulupäivän sininen aamu ja lähtevät valot
 
-### Joulupäivän aamu ja yhdessäolon kiitollisuus
+Seuraavana aamuna mikään kone ei kiirehdi mihinkään. Istumme ikkunan ääressä katsomassa, kuinka punatulkut laskeutuvat pihan lintulaudalle syömään sinne jätettyjä siemeniä — eläviä pieniä liekkejä keskellä pakkaslunta.
 
-Joulupäivän aamuna kukaan ei kiirehdi minnekään. Syömme pyjamat päällä piparkakkuja ja torttuja, luemme uusia kirjoja ja katselemme kuinka punatulkut hyppivät pihan lintulaudalla pakkaslumessa.
-
-Kun serkut, mummi ja ukki lopulta pakkaavat matkalaukkunsa ja vilkuttavat pihalta lumisateeseen, sydämessä on haikea mutta lämmin olo. Meidän neljän perheen tupa jää hiljaiseksi mutta täyteen hyviä muistoja, jotka lämmittävät pitkälle uuteen vuoteen.
+Kun vanhat messinkiyksiköt ja harjun takaiset pienet yksiköt lopulta sytyttävät lyhtynsä ja lähtevät hitaasti takaisin lumiselle polulle, niiden valot vilkuttavat vielä pitkään puiden lomasta. Neljän koneen tupa jää hiljaiseksi, mutta seinissä viipyy kanelin, havun ja kynttilän haalea kaiku, joka kantaa seuraavaan talveen saakka.

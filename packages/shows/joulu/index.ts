@@ -25,8 +25,8 @@ export const jouluShow: Show = {
   visuals: {
     scenes: ['forest', 'window', 'stove', 'aurora', 'starlight', 'bokeh', 'kaamos', 'halo', 'embers', 'steam', 'drift', 'blackice'],
     fonts: {
-      display: 'Baskerville / Palatino Holiday Serif',
-      lyrics: 'Iowan Old Style / Palatino Editorial Serif',
+      display: 'Doto Dot-Matrix',
+      lyrics: 'Doto Dot-Matrix',
       readout: 'Doto Dot-Matrix',
     },
     palette: {

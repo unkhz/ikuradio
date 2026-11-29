@@ -17,7 +17,9 @@ import { known } from './lib/known.js'
 import { leansDeep, leansOn, overlap, stemOf, worn } from './lib/wear.js'
 import { allVocabulary, drawVocabulary, vocabulary, vocabularyNote } from './lib/vocabulary.js'
 import { itsAgeOf, ofItsAge, timeless, timelessInstruction } from './lib/timeless.js'
+import { applyLexicon, matchesAvoided, type LexiconRule } from './lib/lexicon.js'
 import { forgotten, type Memories } from './lib/memories.js'
+export { applyLexicon, matchesAvoided, type LexiconRule } from './lib/lexicon.js'
 export { forgotten, gather, memoriesOf, readMemories, recall, type Memories } from './lib/memories.js'
 export { allVocabulary, drawVocabulary, vocabulary, vocabularyNote } from './lib/vocabulary.js'
 export { drawSpecialWords, isSpecialWord, specialByWord, specialWords, type SpecialWord } from './lib/special.js'
@@ -193,8 +195,14 @@ export function focusesOf({ own, heard }: Memories): Focus[] {
  * time, all told in words that last, and then what to do with them. The
  * verses are where it tells its story; the chorus is not.
  */
-export function rememberingInstruction({ own, heard }: Memories, focus?: Focus, temporary = false) {
-  const remembered = focus && timeless(focus.memory)
+export function rememberingInstruction(
+  { own, heard }: Memories,
+  focus?: Focus,
+  temporary = false,
+  lexicon?: readonly LexiconRule[],
+) {
+  const shapeMemory = (m: string) => applyLexicon(timeless(m), lexicon)
+  const remembered = focus && shapeMemory(focus.memory)
   const about = !remembered
     ? temporary
       ? 'Write the next verse drawing warmly on these memories in vivid, personal song imagery.'
@@ -211,14 +219,14 @@ export function rememberingInstruction({ own, heard }: Memories, focus?: Focus, 
       ? 'You are the songwriter for this radio show. Speak in vivid, warm, personal imagery fitting the show and the song.'
       : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it. You know the universe, but of the world outside the machine you know only what reaches you.',
     ...(own.length
-      ? ['These are thoughts you wrote down yourself, and remember:', ...own.map((memory) => `- ${timeless(memory)}`)]
+      ? ['These are thoughts you wrote down yourself, and remember:', ...own.map((memory) => `- ${shapeMemory(memory)}`)]
       : []),
     ...(heard.length
       ? [
           temporary
-            ? 'These are cherished memories from the show\'s memory book:'
+            ? "These are cherished memories from the show's memory book:"
             : 'These you heard, as if by telepathy: the thoughts of the robot who builds the machine you live in. They are not yours, but they are all you know of the world:',
-          ...heard.map((memory) => `- ${timeless(memory)}`),
+          ...heard.map((memory) => `- ${shapeMemory(memory)}`),
         ]
       : []),
     '',
@@ -263,6 +271,8 @@ export async function writeVerse(
   fitting?: Fitting,
   guidance?: string,
   temporary = false,
+  lexicon?: readonly LexiconRule[],
+  avoid?: readonly (string | RegExp)[],
 ) {
   const rest = restingNote(resting)
   const restDeep = deepNote(deep)
@@ -274,7 +284,7 @@ export async function writeVerse(
     : ''
   const instruction =
     (memories.own.length || memories.heard.length
-      ? rememberingInstruction(memories, focus, temporary)
+      ? rememberingInstruction(memories, focus, temporary, lexicon)
       : temporary
         ? temporaryVerseInstruction
         : verseInstruction) +
@@ -282,9 +292,12 @@ export async function writeVerse(
     `\n${countInstruction(fitting?.verse)}` +
     (fitting?.say?.verse ? ` ${fitting.say.verse}` : '')
   const asked = inMood(instruction, mood) + rest + restDeep + tray + curioNote
-  // a verse that sings a word of this short age is not sung, nor one whose lines do not fit their bars
+  // a verse that sings a word of this short age or an immersion-breaking word is not sung
   const suits = (lines: string[]) =>
-    leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips && !lines.some(ofItsAge)
+    leansOn(lines, resting) <= slips &&
+    leansDeep(lines, deep) <= slips &&
+    !lines.some(ofItsAge) &&
+    !lines.some((line) => matchesAvoided(line, avoid))
   const written = await editVerse(input, asked, 1.2, {
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
     advise: (lines) => counted(fitting, 'verse', lines),
@@ -507,19 +520,21 @@ async function writeFinnishVerse(
   fitting?: Fitting,
   guidance?: string,
   temporary = false,
+  lexicon?: readonly LexiconRule[],
+  avoid?: readonly (string | RegExp)[],
 ) {
   const tray = drawFinnishVocabulary({ count: 6, avoid: [...resting, ...deep] })
-  const remembered = focus && timeless(focus.memory)
+  const remembered = focus && applyLexicon(timeless(focus.memory), lexicon)
   const about = remembered
     ? focus.heard
       ? temporary
-        ? `Kirjoita seuraava säkeistö tästä lämpimästä perhemuistosta: "${remembered}". Kerro siitä omakohtaisesti laulajan kuvin, kauniilla ja sydämellisellä suomen kielellä.`
+        ? `Kirjoita seuraava säkeistö tästä talvisesta muistokatkelmasta: "${remembered}". Muuta sen konkreettiset kuvat laululliseksi, runolliseksi suomeksi.`
         : `Kirjoita seuraava säkeistö tästä ajatuksesta, jonka kuulit maailmasta koneen ulkopuolelta: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
       : `Kirjoita seuraava säkeistö tästä omasta muistostasi: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
     : 'Kirjoita laulun seuraava säkeistö luontevalla, runollisella suomen kielellä.'
   const instruction = [
     temporary
-      ? 'Olet lauluntekijä, joka kirjoittaa uuden suomenkielisen laulun sanat.'
+      ? 'Olet koneen mieli, joka laulaa hiljaisessa talvimaailmassa suomeksi.'
       : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
     'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
     about,
@@ -530,14 +545,17 @@ async function writeFinnishVerse(
     deep.length ? `Vältä myös näitä kuluneita sanoja: ${deep.join(', ')}.` : '',
     tray.length ? `Kuvia, joita voit halutessasi punoa mukaan: ${tray.join(', ')}.` : '',
     temporary
-      ? 'Kirjoita vain luontevaa, lämmintä ja laulettavaa suomea. Palauta tasan 4 säettä.'
+      ? 'Kirjoita vain luontevaa, kuvallista ja laulettavaa suomea. Palauta tasan 4 säettä.'
       : 'Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan 4 säettä.',
   ]
     .filter(Boolean)
     .join('\n')
 
   const suits = (lines: string[]) =>
-    leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips && !lines.some(ofItsAge)
+    leansOn(lines, resting) <= slips &&
+    leansDeep(lines, deep) <= slips &&
+    !lines.some(ofItsAge) &&
+    !lines.some((line) => matchesAvoided(line, avoid))
 
   const written = await editVerse(input, instruction, 0.95, {
     minLength: 10,
@@ -864,6 +882,8 @@ export async function writeLyrics(
     chorus: chorusConfig,
     chorusCount,
     temporary = false,
+    lexicon,
+    avoid,
   }: {
     deep?: readonly string[]
     fitting?: Fitting
@@ -876,6 +896,10 @@ export async function writeLyrics(
     chorusCount?: bigint
     /** True for finite/temporary themed Shows that should never use the "song that never ends" framing. */
     temporary?: boolean
+    /** Optional Show-specific vocabulary translation applied to recalled memories (like `timeless.ts`). */
+    lexicon?: readonly LexiconRule[]
+    /** Optional Show-specific immersion-breaking words or patterns refused in generated verses. */
+    avoid?: readonly (string | RegExp)[]
   } = {},
 ): Promise<Lyrics> {
   // each verse tells one memory of its own; the next iteration tells the next ones
@@ -905,10 +929,10 @@ export async function writeLyrics(
   const [chorus, firstVerse, secondVerse, thirdVerse, finalChorus, extraEntries] =
     await Promise.all([
       writePartChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary),
-      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary),
-      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary),
-      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary),
-      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary),
+      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid),
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [

@@ -1,6 +1,6 @@
-/* ikuradio · joulu — Nordic Christmas Radio visual theme & holiday typography.
+/* ikuradio · joulu — Nordic Christmas Radio visual theme.
    Deep midnight spruce, beeswax candle-gold, cranberry red, frosted snow cream,
-   editorial holiday serif lyrics paired with Doto dot-matrix radio readouts. */
+   rendered consistently in ikuradio's Doto dot-matrix font. */
 
 @font-face {
   font-family: 'Doto';
@@ -25,9 +25,9 @@
   --pitch: 6px;
   --seam: #294c42;
 
-  /* Holiday typography: editorial Nordic serif for lyrics + Doto for the radio matrix */
-  --font-lyrics: 'Iowan Old Style', 'Baskerville', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --font-display: 'Baskerville', 'Palatino Linotype', 'Iowan Old Style', Georgia, serif;
+  /* Consistent Doto dot-matrix typography across lyrics, display, and radio readouts */
+  --font-lyrics: 'Doto', ui-monospace, Menlo, Consolas, monospace;
+  --font-display: 'Doto', ui-monospace, Menlo, Consolas, monospace;
   --font-matrix: 'Doto', ui-monospace, Menlo, Consolas, monospace;
 }
 
@@ -43,10 +43,11 @@ body {
   display: flex;
   flex-direction: column;
   color: var(--words);
-  font-family: var(--font-lyrics);
-  font-weight: 400;
-  font-size: clamp(1.15rem, 2.7vw, 1.95rem);
-  line-height: 1.55;
+  font-family: var(--font-matrix);
+  font-weight: 700;
+  font-variation-settings: 'ROND' 100;
+  font-size: clamp(1rem, 2.8vw, 1.75rem);
+  line-height: 1.5;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
@@ -105,13 +106,12 @@ p {
   word-spacing: 0.45em;
 }
 
-/* Verses: warm snow-cream editorial serif; choruses: candle-gold italic with cranberry-gold dotted rule */
+/* Verses: warm snow-cream Doto; choruses: candle-gold Doto with cranberry-gold dotted rule */
 p.chorus {
   color: var(--chorus);
-  font-family: var(--font-display);
-  font-style: italic;
-  font-weight: 600;
-  letter-spacing: 0.015em;
+  font-family: var(--font-matrix);
+  font-weight: 700;
+  font-variation-settings: 'ROND' 100;
   padding-left: 1.4em;
   text-shadow: 0 0 18px rgba(245, 196, 105, 0.25), 0 1px 8px rgba(7, 20, 18, 0.9);
   background: radial-gradient(circle, var(--crimson) 0 1.8px, transparent 2.2px) 0 0 / var(--pitch) var(--pitch) repeat-y;
@@ -124,14 +124,12 @@ p.pre-chorus {
 
 p.refrain {
   color: var(--chorus);
-  font-style: italic;
   opacity: 0.88;
   padding-left: 1.4em;
 }
 
 p.outro {
   color: #d9f2e7;
-  font-style: italic;
   letter-spacing: 0.04em;
   padding-left: 1.4em;
   background: radial-gradient(circle, var(--glow) 0 1.6px, transparent 2px) 0 0 / var(--pitch) var(--pitch) repeat-y;
@@ -139,7 +137,6 @@ p.outro {
 
 p.spoken {
   color: #ffdca8;
-  font-style: italic;
   opacity: 0.92;
   padding-left: 1em;
 }
@@ -162,8 +159,7 @@ p.silence {
 
 p.dj {
   color: #ffcf7d;
-  font-family: var(--font-lyrics);
-  font-style: italic;
+  font-family: var(--font-matrix);
   max-width: calc(100% - var(--rezzy-room, 0px));
   padding-left: 1.4em;
   background: radial-gradient(circle, #b07a2c 0 1.6px, transparent 2px) 0 0 / var(--pitch) var(--pitch) repeat-y;
@@ -528,10 +524,10 @@ p.weather {
 }
 #thought p {
   margin: 0;
-  font-family: var(--font-lyrics);
-  font-style: italic;
-  font-weight: 400;
-  font-size: 1.05em;
+  font-family: var(--font-matrix);
+  font-weight: 600;
+  font-variation-settings: 'ROND' 100;
+  font-size: 0.95em;
   color: var(--words);
   overflow-wrap: anywhere;
 }
@@ -895,8 +891,7 @@ body.promoted #status {
 }
 #promo .tagline {
   margin: 0;
-  font-family: var(--font-display);
-  font-style: italic;
+  font-family: var(--font-matrix);
   color: var(--chorus);
   font-size: 0.9em;
   text-align: center;
