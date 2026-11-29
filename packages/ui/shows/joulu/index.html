@@ -86,6 +86,13 @@
           <button type="button" data-scene="stove" aria-pressed="false">stove</button>
           <button type="button" data-scene="aurora" aria-pressed="false">aurora</button>
           <button type="button" data-scene="starlight" aria-pressed="false">starlight</button>
+          <button type="button" data-scene="bokeh" aria-pressed="false">bokeh</button>
+          <button type="button" data-scene="kaamos" aria-pressed="false">kaamos</button>
+          <button type="button" data-scene="halo" aria-pressed="false">halo</button>
+          <button type="button" data-scene="embers" aria-pressed="false">embers</button>
+          <button type="button" data-scene="steam" aria-pressed="false">steam</button>
+          <button type="button" data-scene="drift" aria-pressed="false">drift</button>
+          <button type="button" data-scene="blackice" aria-pressed="false">blackice</button>
         </div>
       </div>
       <nav>
@@ -135,6 +142,10 @@
           }
         }
         addEventListener('joulu:scene', (e) => sync(e.detail?.scene))
+        if (window.space?.current) sync(window.space.current())
+        addEventListener('DOMContentLoaded', () => {
+          if (window.space?.current) sync(window.space.current())
+        })
         document.getElementById('joulu-scenes')?.addEventListener('click', (e) => {
           const btn = e.target?.closest?.('button[data-scene]')
           if (btn?.dataset.scene) window.space?.setScene?.(btn.dataset.scene)
