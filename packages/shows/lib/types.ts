@@ -92,6 +92,23 @@ export type ShowDemo = {
 }
 
 /**
+ * Time-based calendar reveal schedule (e.g. an Advent calendar where one new
+ * Song opens each day at local midnight, with no continuous live broadcast).
+ */
+export type ShowCalendar = {
+  /** Season start year (e.g. `2026`). */
+  year: number
+  /** Season start month (`1`–`12`, e.g. `12` for December). */
+  month: number
+  /** First day of the month when Door 1 opens (`1` for Dec 1). */
+  startDay: number
+  /** Total number of doors / daily Songs (`24`). */
+  doors: number
+  /** IANA timezone whose local midnight reveals each new Song (e.g. `'Europe/Helsinki'`). */
+  timeZone: string
+}
+
+/**
  * A themed ikuradio Show: a code module defining a complete radio world
  * (identity, subdomain, archive namespace, musical world, and UI overlay).
  */
@@ -120,6 +137,8 @@ export type Show = {
   world?: ShowWorld
   /** Visual identity and scene metadata for this Show's Receiver. */
   visuals: ShowVisuals
+  /** Optional daily calendar reveal schedule (disables live broadcast and reveals one Song per day at local midnight). */
+  calendar?: ShowCalendar
   /** Optional offline demo sessions for local standalone previewing. */
   demo?: ShowDemo
 }

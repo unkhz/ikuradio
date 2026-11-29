@@ -119,6 +119,34 @@ export async function createDemoHandler(requestedId = 'joulu') {
 
     if (url.pathname === '/tactus') {
       const nowMs = Date.now()
+      if (show.calendar) {
+        const describeDoor = (s: Session | undefined) =>
+          s
+            ? {
+                song: s.song,
+                session: new URL(paths.session(s.song), archive).href,
+                archive,
+                seconds: s.seconds,
+                ...(s.name ? { name: s.name, slug: slugOf(s.name) } : {}),
+              }
+            : null
+        return json({
+          now: nowMs,
+          show: show.id,
+          mode: 'calendar',
+          demo: true,
+          archive,
+          release: release as string,
+          archiveVersion: 'demo-1',
+          revealed: sessions.length,
+          totalDoors: show.calendar.doors,
+          nextRevealAt: null,
+          today: describeDoor(sessions.at(-1)),
+          first: describeDoor(sessions[0]),
+          playing: null,
+          next: null,
+        })
+      }
       const { playing, next } = scheduleAt(nowMs)
       const tell = (a: { song: string; begins: number; seconds: number; mode: 'live' } | null) =>
         a && {
@@ -142,6 +170,9 @@ export async function createDemoHandler(requestedId = 'joulu') {
     }
 
     if (url.pathname === '/pulse') {
+      if (show.calendar) {
+        return json({ alive: true, mode: 'calendar', revealed: sessions.length, totalDoors: show.calendar.doors, demo: true })
+      }
       const { playing } = scheduleAt(Date.now())
       return json({ alive: true, song: playing.song, lasts: Math.round(playing.seconds), demo: true })
     }
@@ -166,7 +197,7 @@ export async function createDemoHandler(requestedId = 'joulu') {
         song: s.song,
         begins: s.song === playing.song ? playing.begins : startedAt - (i + 1) * 60_000,
         seconds: s.seconds,
-        on: s.song === playing.song,
+        on: show.calendar ? false : s.song === playing.song,
         mood: s.mood,
         ...(s.name ? { name: s.name, slug: slugOf(s.name) } : {}),
       }))
@@ -180,6 +211,11 @@ export async function createDemoHandler(requestedId = 'joulu') {
     if (url.pathname === '/songs/after') {
       const asked = url.searchParams.get('song') ?? ''
       const idx = sessions.findIndex((s) => s.song === asked)
+      if (show.calendar) {
+        if (idx < 0 || idx + 1 >= sessions.length) return json({ done: true })
+        const next = sessions[idx + 1]!
+        return json({ song: next.song, name: next.name, slug: next.name ? slugOf(next.name) : next.song })
+      }
       if (idx < 0) return json({ live: true })
       const next = sessions[(idx + 1) % sessions.length]!
       return json({ song: next.song, name: next.name, slug: next.name ? slugOf(next.name) : next.song })

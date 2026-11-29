@@ -47,6 +47,9 @@ export type CachedSong = {
 /** What the search asks for: free-text metadata query `q`, a mode, and how it was heard (`plainly` or a Perspective's slug). */
 export type Search = { q?: string; mode?: string; heard?: string }
 
+/** Optional calendar visibility scope: when `maxSong` is set, only Songs `1..maxSong` are visible (and none is live). */
+export type CacheScope = { maxSong?: bigint }
+
 /**
  * Column relevance weights for SQLite FTS5 `bm25(songs_fts, ...)` across Song metadata
  * (ordered to match `songs_fts` columns: song, name, mood, sound, arrangement, mode,
@@ -350,12 +353,26 @@ export class SongCache {
     return named
   }
 
-  /** The search, as a FROM+WHERE clause on `songs s` and its values: received by `now`, matching `q` (if any), in the mode, heard that way. */
-  private filter({ q, mode, heard }: Search, now: number): { from: string; where: string; values: (string | number)[]; fts?: { match: string; exactSong?: string } } {
+  /** Visibility predicate for `alias`: either calendar-capped (`maxSong`) or aired by `now`. */
+  private visible(alias: string, now: number, scope?: CacheScope): { sql: string; values: (string | number)[] } {
+    if (scope?.maxSong !== undefined) {
+      if (scope.maxSong <= 0n) return { sql: '1 = 0', values: [] }
+      return { sql: `${alias}.sortable <= ?`, values: [sortable(String(scope.maxSong))] }
+    }
+    return { sql: `${alias}.begins <= ?`, values: [now] }
+  }
+
+  /** The search, as a FROM+WHERE clause on `songs s` and its values: received by `now` (or within `scope`), matching `q` (if any), in the mode, heard that way. */
+  private filter(
+    { q, mode, heard }: Search,
+    now: number,
+    scope?: CacheScope,
+  ): { from: string; where: string; values: (string | number)[]; fts?: { match: string; exactSong?: string } } {
     const fts = ftsQueryOf(q)
     const from = fts ? 'songs s join songs_fts on songs_fts.rowid = s.rowid' : 'songs s'
-    const parts = ['s.begins <= ?']
-    const values: (string | number)[] = [now]
+    const vis = this.visible('s', now, scope)
+    const parts = [vis.sql]
+    const values: (string | number)[] = [...vis.values]
     if (fts) parts.push('songs_fts match ?'), values.push(fts.match)
     if (mode) parts.push('s.mode = ?'), values.push(mode)
     if (heard === 'plainly') parts.push('not exists (select 1 from song_perspectives p where p.song = s.song)')
@@ -363,8 +380,8 @@ export class SongCache {
     return { from, where: parts.join(' and '), values, ...(fts ? { fts } : {}) }
   }
 
-  private count(search: Search, now: number) {
-    const { from, where, values } = this.filter(search, now)
+  private count(search: Search, now: number, scope?: CacheScope) {
+    const { from, where, values } = this.filter(search, now, scope)
     return (this.db.query(`select count(*) as n from ${from} where ${where}`).get(...values) as { n: number }).n
   }
 
@@ -380,8 +397,9 @@ export class SongCache {
     offset: number,
     count: number,
     now = Date.now(),
+    scope?: CacheScope,
   ): Promise<{ total: number; offset: number; songs: { song: string; begins: number; seconds: number; on: boolean; mood: string[]; name?: string; slug?: string }[] }> {
-    const { from, where, values, fts } = this.filter(search, now)
+    const { from, where, values, fts } = this.filter(search, now, scope)
     const weightArgs = ftsWeights.join(', ')
     const order = fts
       ? fts.exactSong
@@ -392,14 +410,15 @@ export class SongCache {
     const rows = this.db
       .query(`select s.song, s.begins, s.seconds, s.mood, s.name, s.slug from ${from} where ${where} order by ${order} limit ? offset ?`)
       .all(...values, ...orderValues, count, offset) as { song: string; begins: number; seconds: number; mood: string; name: string | null; slug: string | null }[]
+    const isCalendar = scope?.maxSong !== undefined
     return {
-      total: this.count(search, now),
+      total: this.count(search, now, scope),
       offset,
       songs: rows.map((row) => {
         const airing = { song: row.song, begins: row.begins, seconds: row.seconds }
         return {
           ...airing,
-          on: endOf(airing) > now,
+          on: isCalendar ? false : endOf(airing) > now,
           mood: JSON.parse(row.mood) as string[],
           ...(row.slug ? { name: row.name ?? undefined, slug: row.slug } : {}),
         }
@@ -412,15 +431,21 @@ export class SongCache {
    * the Songs received were sung in, and the ways they were heard, plainly first and then each
    * Perspective by its newest title. An option that finds nothing is still listed with its 0.
    */
-  async options({ q, mode, heard }: Search, now = Date.now()): Promise<{ modes: Option[]; heard: Option[]; any: { mode: number; heard: number } }> {
-    const byHeard = this.filter({ q, heard }, now)
-    const byMode = this.filter({ q, mode }, now)
+  async options(
+    { q, mode, heard }: Search,
+    now = Date.now(),
+    scope?: CacheScope,
+  ): Promise<{ modes: Option[]; heard: Option[]; any: { mode: number; heard: number } }> {
+    const byHeard = this.filter({ q, heard }, now, scope)
+    const byMode = this.filter({ q, mode }, now, scope)
+    const visS = this.visible('s', now, scope)
+    const visT = this.visible('t', now, scope)
     const modeCounts = new Map(
       (this.db.query(`select s.mode as mode, count(*) as n from ${byHeard.from} where ${byHeard.where} group by s.mode`).all(...byHeard.values) as { mode: string; n: number }[]).map(
         ({ mode: m, n }) => [m, n],
       ),
     )
-    const modes = (this.db.query('select distinct mode from songs where begins <= ?').all(now) as { mode: string }[])
+    const modes = (this.db.query(`select distinct s.mode from songs s where ${visS.sql}`).all(...visS.values) as { mode: string }[])
       .map(({ mode: m }) => ({ value: m, label: modeName(m), count: modeCounts.get(m) ?? 0 }))
       .sort((a, b) => a.label.localeCompare(b.label))
     const heardCounts = new Map(
@@ -434,16 +459,16 @@ export class SongCache {
     const titles = this.db
       .query(
         `select p.slug as slug, p.title as title from song_perspectives p join songs s on s.song = p.song
-         where s.begins <= ? and s.begins = (select max(t.begins) from songs t join song_perspectives q on q.song = t.song where q.slug = p.slug and t.begins <= ?)`,
+         where ${visS.sql} and s.begins = (select max(t.begins) from songs t join song_perspectives q on q.song = t.song where q.slug = p.slug and ${visT.sql})`,
       )
-      .all(now, now) as { slug: string; title: string }[]
+      .all(...visS.values, ...visT.values) as { slug: string; title: string }[]
     const ways = [...new Map(titles.map(({ slug, title }) => [slug, title]))]
       .map(([slug, title]) => ({ value: slug, label: title, count: heardCounts.get(slug) ?? 0 }))
       .sort((a, b) => a.label.localeCompare(b.label))
     return {
       modes,
-      heard: [{ value: 'plainly', label: 'plainly', count: this.count({ q, mode, heard: 'plainly' }, now) }, ...ways],
-      any: { mode: this.count({ q, heard }, now), heard: this.count({ q, mode }, now) },
+      heard: [{ value: 'plainly', label: 'plainly', count: this.count({ q, mode, heard: 'plainly' }, now, scope) }, ...ways],
+      any: { mode: this.count({ q, heard }, now, scope), heard: this.count({ q, mode }, now, scope) },
     }
   }
 

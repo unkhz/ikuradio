@@ -266,9 +266,29 @@ describe('joulu local demo sessions', () => {
     expect(mainHtml).not.toContain('meta name="show-id" content="joulu"')
 
     // Tactus, sessions, song page, and shared Chimera WASM all respond cleanly
-    const tactus = (await (await get('/tactus')).json()) as { show: string; playing: { song: string } }
+    expect(jouluShow.visuals.scenes).toHaveLength(24)
+    expect(new Set(jouluShow.visuals.scenes).size).toBe(24)
+    expect(jouluShow.calendar?.timeZone).toBe('Europe/Helsinki')
+    expect(jouluShow.calendar?.doors).toBe(24)
+
+    const tactus = (await (await get('/tactus')).json()) as {
+      show: string
+      mode: string
+      revealed: number
+      today: { song: string } | null
+      first: { song: string } | null
+      playing: null
+    }
     expect(tactus.show).toBe('joulu')
-    expect(['1', '2', '3']).toContain(tactus.playing.song)
+    expect(tactus.mode).toBe('calendar')
+    expect(tactus.playing).toBeNull()
+    expect(tactus.today?.song).toBe('3')
+    expect(tactus.first?.song).toBe('1')
+    expect(html).not.toContain('id="joulu-scenes"')
+    expect(html).toContain('meta name="show-mode" content="calendar"')
+
+    const afterLast = (await (await get('/songs/after?song=3')).json()) as { done?: boolean }
+    expect(afterLast.done).toBe(true)
 
     const s1 = (await (await get('/archive/sessions/1.json')).json()) as { name: string; lang: string }
     expect(s1.name).toBe('Jouluyön Kynttilä')

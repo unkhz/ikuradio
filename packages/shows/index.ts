@@ -3,6 +3,7 @@ import { jouluShow } from './joulu/index.js'
 import type { Show } from './lib/types.js'
 
 export * from './lib/types.js'
+export * from './lib/calendar.js'
 export { mainShow } from './main/index.js'
 export {
   jouluBands,

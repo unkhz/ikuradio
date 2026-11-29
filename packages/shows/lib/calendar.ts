@@ -1,0 +1,94 @@
+// Time-based calendar reveal helpers (e.g. Advent calendar opening a new door
+// at midnight Finland time — `Europe/Helsinki`).
+
+import type { ShowCalendar } from './types.js'
+
+const dayMs = 86_400_000
+
+/** Extracts the calendar date & wall-clock components of `epochMs` in `timeZone`. */
+function zonedParts(epochMs: number, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const parts = formatter.formatToParts(new Date(epochMs))
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? '0')
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour'),
+    minute: get('minute'),
+    second: get('second'),
+  }
+}
+
+/**
+ * Computes the exact UTC epoch milliseconds of local midnight (`00:00:00`) for
+ * `(year, month, day)` in `timeZone`, handling DST transitions cleanly.
+ */
+export function zonedMidnightMs(year: number, month: number, day: number, timeZone: string): number {
+  const targetUtc = Date.UTC(year, month - 1, day, 0, 0, 0)
+  // Two fixed-point refinement iterations converge to exact local 00:00:00 even across DST shifts
+  let guess = targetUtc
+  for (let i = 0; i < 3; i++) {
+    const p = zonedParts(guess, timeZone)
+    const seenUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+    const diff = targetUtc - seenUtc
+    if (diff === 0) break
+    guess += diff
+  }
+  return guess
+}
+
+/**
+ * Returns how many doors (`0..calendar.doors`) have been revealed at `nowMs`
+ * according to midnight in `calendar.timeZone`.
+ *
+ * When `overrideDay` is provided (e.g. via `CALENDAR_DAY` during pre-launch
+ * rehearsal), returns `clamp(overrideDay, 0, calendar.doors)`.
+ */
+export function revealedDoors(calendar: ShowCalendar, nowMs = Date.now(), overrideDay?: number): number {
+  if (overrideDay !== undefined && Number.isFinite(overrideDay)) {
+    return Math.max(0, Math.min(calendar.doors, Math.floor(overrideDay)))
+  }
+  const local = zonedParts(nowMs, calendar.timeZone)
+  const localDay = Date.UTC(local.year, local.month - 1, local.day)
+  const startDay = Date.UTC(calendar.year, calendar.month - 1, calendar.startDay)
+  const deltaDays = Math.floor((localDay - startDay) / dayMs)
+  if (deltaDays < 0) return 0
+  return Math.min(calendar.doors, deltaDays + 1)
+}
+
+/**
+ * Returns the exact UTC epoch milliseconds when door `door` (`1..calendar.doors`)
+ * opens at local midnight in `calendar.timeZone`.
+ */
+export function revealTimeOf(calendar: ShowCalendar, door: number): number {
+  const d = new Date(Date.UTC(calendar.year, calendar.month - 1, calendar.startDay + (door - 1)))
+  return zonedMidnightMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), calendar.timeZone)
+}
+
+/**
+ * Returns the UTC epoch milliseconds of the next door reveal, or `null` if all
+ * doors are already open.
+ */
+export function nextRevealAt(calendar: ShowCalendar, nowMs = Date.now(), overrideDay?: number): number | null {
+  const opened = revealedDoors(calendar, nowMs, overrideDay)
+  if (opened >= calendar.doors) return null
+  return revealTimeOf(calendar, opened + 1)
+}
+
+/** Parses an optional `CALENDAR_DAY` env override (`0..24`), returning `undefined` when unset or invalid. */
+export function parseCalendarDay(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!/^\d{1,3}$/.test(trimmed)) return undefined
+  return Number(trimmed)
+}

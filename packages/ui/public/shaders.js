@@ -275,6 +275,7 @@ export function createSpaceRenderer({
   initialSeed = 0.37,
   frostForScene = () => 0,
   starsForScene = () => 1,
+  sceneForSong,
   onSceneChange,
 }) {
   const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' })
@@ -491,7 +492,10 @@ export function createSpaceRenderer({
       const [a, b, c, d] = [mixHash(n + 1), mixHash(n + 0x9e3779b9), mixHash(n ^ 0x7f4a7c15), mixHash(n * 31 + 7)]
       seed = (a % 100000) / 100000
       place = [((b % 100000) / 100000 - 0.5) * 60, ((c % 100000) / 100000 - 0.5) * 60]
-      if (pinned === undefined) scene = d % scenes.length
+      if (pinned === undefined) {
+        const picked = sceneForSong ? sceneForSong(song, scenes) : d % scenes.length
+        scene = ((picked % scenes.length) + scenes.length) % scenes.length
+      }
       draw()
       notify()
     },

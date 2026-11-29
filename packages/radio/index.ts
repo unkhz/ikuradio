@@ -27,7 +27,17 @@ import { normalize } from 'node:path'
 // @ts-ignore: written by the Receiver's build, and not there until it has run
 import { files as pageFiles, named as pageNames, release, shows as pageShows } from '../ui/dist/receiver.js'
 import { getEnv } from 'tools'
-import { activeShow, archiveUrlForShow, resolveShow, type Show } from 'shows'
+import {
+  activeShow,
+  archiveUrlForShow,
+  nextRevealAt,
+  parseCalendarDay,
+  resolveShow,
+  revealedDoors,
+  revealTimeOf,
+  type Show,
+  type ShowCalendar,
+} from 'shows'
 import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
 import { endOf, Tactus, type Airing } from './lib/tactus.js'
@@ -58,10 +68,31 @@ async function remember(): Promise<Airing[]> {
 const tactus = new Tactus(await remember())
 
 const defaultShow = activeShow()
+const calendarDay = parseCalendarDay(process.env.CALENDAR_DAY)
 
 /** Where the Radio reads the Archive from, and where it sends Receivers to fetch. */
 const reading = archiveUrlForShow(archiveAddress(), defaultShow)
 const sending = archiveUrlForShow(publicArchive(), defaultShow)
+
+/** Published calendar doors indexed from the Archive (`song` -> reveal-time `Airing`). */
+const calendarCatalog = new Map<string, Airing>()
+
+const calendarAll = (): Airing[] =>
+  [...calendarCatalog.values()].sort((a, b) => (BigInt(a.song) < BigInt(b.song) ? -1 : BigInt(a.song) > BigInt(b.song) ? 1 : 0))
+
+function calendarRevealed(calendar: ShowCalendar, nowMs = Date.now()): Airing[] {
+  const limit = BigInt(revealedDoors(calendar, nowMs, calendarDay))
+  if (limit <= 0n) return []
+  return calendarAll().filter((a) => BigInt(a.song) <= limit)
+}
+
+function isSongRevealed(show: Show, song: string, nowMs = Date.now()): boolean {
+  if (!/^[1-9]\d{0,399}$/.test(song)) return false
+  if (show.calendar) {
+    return BigInt(song) <= BigInt(revealedDoors(show.calendar, nowMs, calendarDay))
+  }
+  return tactus.history.some((a) => a.song === song && a.begins <= nowMs)
+}
 
 async function read<T>(path: string): Promise<T | undefined> {
   try {
@@ -169,6 +200,55 @@ async function listen() {
   )
 }
 
+/** What a list of Songs shows of each: its name and its weather, read once from its Session. */
+const summaries = new Map<string, { mood: string[]; name?: string; slug?: string }>()
+async function summary(song: string) {
+  if (!summaries.has(song)) {
+    const session = await read<Session>(paths.session(song))
+    if (session)
+      summaries.set(song, {
+        mood: session.mood,
+        ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
+      })
+  }
+  return summaries.get(song)
+}
+
+/**
+ * Indexes all published doors (`1..calendar.doors`) from the Archive for a calendar
+ * Show. No live broadcast or encores are scheduled; public visibility is enforced
+ * strictly per-request by Finland midnight (`Europe/Helsinki`) or `CALENDAR_DAY`.
+ */
+async function syncCalendar() {
+  const calendar = defaultShow.calendar
+  if (!calendar) return
+  const index = await read<ArchiveIndex>(paths.index)
+  if (!index?.songs?.length) return
+  let added = 0
+  for (const song of index.songs) {
+    if (!/^[1-9]\d{0,399}$/.test(song)) continue
+    const n = Number(song)
+    if (!Number.isInteger(n) || n < 1 || n > calendar.doors) continue
+    if (calendarCatalog.has(song)) continue
+    const session = await read<Session>(paths.session(song))
+    if (!session || session.version !== sessionVersion) continue
+    calendarCatalog.set(song, {
+      song,
+      begins: revealTimeOf(calendar, n),
+      seconds: session.seconds,
+    })
+    summaries.set(song, {
+      mood: session.mood,
+      ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
+    })
+    added++
+  }
+  if (added) {
+    console.log(`Calendar indexed ${added} more Song${added === 1 ? '' : 's'} (${calendarCatalog.size} of ${calendar.doors} ready in Archive)`)
+    void keepCache()
+  }
+}
+
 // The cache of the Songs received, for searching them. The song never waits
 // for it: it is filled in the background, and while it is away the list is
 // read from the Tactus, without search.
@@ -193,7 +273,8 @@ async function keepCache() {
       cached = true
       console.log('the cache of the Songs received is there')
     }
-    const added = await cache.fill(tactus.history, (song) => read<Session>(paths.session(song)))
+    const source = defaultShow.calendar ? calendarAll() : tactus.history
+    const added = await cache.fill(source, (song) => read<Session>(paths.session(song)))
     if (added) console.log(`the cache keeps ${added} more Songs`)
     // a Song kept without a name may have been named since it was kept: the
     // names worn, and the Sessions of the Songs they name, read again
@@ -221,7 +302,9 @@ let learning: Promise<void> | undefined
 function learnIntros() {
   learning ??= (async () => {
     try {
-      const received = tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
+      const received = defaultShow.calendar
+        ? calendarAll().map((a) => a.song)
+        : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
       const learned = await introduced.learn(received, (song) => read<DjDeclaration>(paths.dj('rezzy', song)))
       if (learned) console.log(`${learned} more Songs have their intro: ${introduced.size} for the sitemap`)
       learnedOnce = true
@@ -243,8 +326,12 @@ async function readVersion() {
   if (stamp?.version) archiveVersion = stamp.version
 }
 
-await Promise.all([readVersion(), listen()])
-setInterval(listen, 2000)
+await Promise.all([readVersion(), defaultShow.calendar ? syncCalendar() : listen()])
+if (defaultShow.calendar) {
+  setInterval(syncCalendar, 15_000)
+} else {
+  setInterval(listen, 2000)
+}
 setInterval(readVersion, 15_000)
 void keepCache()
 const firstIntros = learnIntros()
@@ -276,20 +363,6 @@ const told = (airing: Airing | undefined, archive: string) =>
     mode: airing.mode ?? 'live',
     ...(airing.setup ? { setup: airing.setup } : {}),
   }
-
-/** What a list of Songs shows of each: its name and its weather, read once from its Session. */
-const summaries = new Map<string, { mood: string[]; name?: string; slug?: string }>()
-async function summary(song: string) {
-  if (!summaries.has(song)) {
-    const session = await read<Session>(paths.session(song))
-    if (session)
-      summaries.set(song, {
-        mood: session.mood,
-        ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
-      })
-  }
-  return summaries.get(song)
-}
 
 const open = {
   'Access-Control-Allow-Origin': '*',
@@ -366,10 +439,10 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   const site = show.site
   let title = site
   let description = show.tagline
-  // only a Song that has aired is told about: nothing from the future
+  // only a Song that has aired (or been revealed on a calendar Show) is told about: nothing from the future
   let card: Card | undefined
   if (song !== undefined) {
-    card = tactus.history.some((a) => a.song === `${song}` && a.begins <= Date.now()) ? await cardFor(`${song}`) : undefined
+    card = isSongRevealed(show, `${song}`, Date.now()) ? await cardFor(`${song}`) : undefined
     title = card ? headlineOf(card, site) : `Song ${song.toLocaleString('en')} · ${site}`
     // and excerpted by its intro, the words Rezzy says of it, when an intro has been made
     if (card) description = excerptOf(card)
@@ -398,14 +471,13 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   })
 }
 
-/** Resolves a base36 playlist slug into aired Songs, or 'missing' / 'unknown'. Nothing from the future is ever exposed. */
-async function resolvePlaylist(slug: string): Promise<{ entries: PlaylistEntry[] } | 'missing' | 'unknown'> {
+/** Resolves a base36 playlist slug into aired/revealed Songs, or 'missing' / 'unknown'. Nothing from the future is ever exposed. */
+async function resolvePlaylist(slug: string, show: Show): Promise<{ entries: PlaylistEntry[] } | 'missing' | 'unknown'> {
   const ids = decodePlaylist(slug)
   if (!ids) return 'missing'
   const now = Date.now()
-  const aired = new Set(tactus.history.filter((a) => a.begins <= now).map((a) => a.song))
   for (const song of ids) {
-    if (!aired.has(song)) return 'missing'
+    if (!isSongRevealed(show, song, now)) return 'missing'
   }
   const unique = [...new Set(ids)]
   const loaded = new Map<string, Card>()
@@ -483,8 +555,41 @@ async function answer(request: Request): Promise<Response> {
   const archive = sending
 
   if (url.pathname === '/tactus') {
+    const now = Date.now()
+    if (show.calendar) {
+      const revealed = revealedDoors(show.calendar, now, calendarDay)
+      const available = calendarRevealed(show.calendar, now)
+      const todayAiring = available.at(-1)
+      const firstAiring = available[0]
+      const describeDoor = async (a: Airing | undefined) => {
+        if (!a) return null
+        const held = await summary(a.song)
+        return {
+          song: a.song,
+          session: new URL(paths.session(a.song), archive).href,
+          archive,
+          seconds: a.seconds,
+          ...(held?.name ? { name: held.name, slug: held.slug } : {}),
+        }
+      }
+      return json({
+        now,
+        show: show.id,
+        mode: 'calendar',
+        archive,
+        release: releaseOf,
+        archiveVersion,
+        revealed,
+        totalDoors: show.calendar.doors,
+        nextRevealAt: calendarDay === undefined ? nextRevealAt(show.calendar, now) : null,
+        today: await describeDoor(todayAiring),
+        first: await describeDoor(firstAiring),
+        playing: null,
+        next: null,
+      })
+    }
     return json({
-      now: Date.now(),
+      now,
       show: show.id,
       archive,
       // the versions a Receiver compares with what it holds
@@ -496,12 +601,12 @@ async function answer(request: Request): Promise<Response> {
   }
 
   if (url.pathname === '/songs') {
-    // Songs that have aired to the end, newest first: nothing before its time
+    // Songs that have aired (or been revealed on a calendar Show), newest first: nothing before its time
     const before = url.searchParams.get('before')
     const count = Math.min(30, Math.max(1, Number(url.searchParams.get('count')) || 12))
     const now = Date.now()
-    const aired = tactus.history
-      .filter((a) => endOf(a) <= now)
+    const source = show.calendar ? calendarRevealed(show.calendar, now) : tactus.history.filter((a) => endOf(a) <= now)
+    const aired = source
       .filter((a) => !before || !/^\d{1,400}$/.test(before) || BigInt(a.song) < BigInt(before))
       .slice(-count)
       .reverse()
@@ -511,6 +616,14 @@ async function answer(request: Request): Promise<Response> {
   if (url.pathname === '/songs/after') {
     const song = url.searchParams.get('song') ?? ''
     if (!/^\d{1,400}$/.test(song)) return json({ error: 'a Song is asked for by its number' }, 400)
+    if (show.calendar) {
+      const available = calendarRevealed(show.calendar, Date.now())
+      const next = available.find((a) => BigInt(a.song) > BigInt(song))
+      if (!next) return json({ done: true })
+      const held = await summary(next.song)
+      if (!held?.slug) return json({ done: true })
+      return json({ song: next.song, name: held.name, slug: held.slug })
+    }
     const next = tactus.after(song)
     // a Song is asked for by its number, and answered with its link: without
     // a name it cannot be, and it is not aired then
@@ -525,7 +638,9 @@ async function answer(request: Request): Promise<Response> {
   if (url.pathname === '/songs/options') {
     if (cache && cached) {
       try {
-        return json(await cache.options(searchOf(url)))
+        const now = Date.now()
+        const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, calendarDay)) } : undefined
+        return json(await cache.options(searchOf(url), now, scope))
       } catch (error) {
         console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
         cached = false
@@ -536,20 +651,23 @@ async function answer(request: Request): Promise<Response> {
   }
 
   if (url.pathname === '/songs/page') {
-    // every Song received so far, newest first, the one on now among them,
-    // found in the cache by what was asked; without it, from the Tactus, all of them
+    // every Song received (or time-revealed on a calendar Show) so far, newest first,
+    // found in the cache by what was asked; without it, from memory, all of them
     const now = Date.now()
     const requested = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
     const count = Math.min(50, Math.max(1, Math.floor(Number(url.searchParams.get('count')) || 12)))
+    const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, calendarDay)) } : undefined
     if (cache && cached) {
       try {
-        return json({ ...(await cache.page(searchOf(url), requested, count, now)), searched: true })
+        return json({ ...(await cache.page(searchOf(url), requested, count, now, scope)), searched: true })
       } catch (error) {
         console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
         cached = false
       }
     }
-    const received = tactus.history.filter((a) => a.begins <= now).reverse()
+    const received = show.calendar
+      ? [...calendarRevealed(show.calendar, now)].reverse()
+      : tactus.history.filter((a) => a.begins <= now).reverse()
     const total = received.length
     const offset = Math.min(total, requested)
     const songs = await Promise.all(
@@ -557,7 +675,7 @@ async function answer(request: Request): Promise<Response> {
         song: a.song,
         begins: a.begins,
         seconds: a.seconds,
-        on: endOf(a) > now,
+        on: show.calendar ? false : endOf(a) > now,
         ...(await summary(a.song)),
       })),
     )
@@ -565,6 +683,18 @@ async function answer(request: Request): Promise<Response> {
   }
 
   if (url.pathname === '/pulse') {
+    if (show.calendar) {
+      const now = Date.now()
+      const revealed = revealedDoors(show.calendar, now, calendarDay)
+      const available = calendarRevealed(show.calendar, now)
+      return json({
+        alive: true,
+        mode: 'calendar',
+        revealed,
+        available: available.length,
+        totalDoors: show.calendar.doors,
+      })
+    }
     const pulse = tactus.pulse()
     const playing = tactus.playing
     return json(
@@ -589,7 +719,9 @@ async function answer(request: Request): Promise<Response> {
     const slugs = new Map<string, string>()
     for (const [slug, song] of Object.entries(names ?? {})) slugs.set(song, slug)
     const origin = `${request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)}://${request.headers.get('host') ?? url.host}`
-    const received = tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
+    const received = show.calendar
+      ? calendarRevealed(show.calendar, Date.now()).map((a) => a.song)
+      : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
     return new Response(sitemapOf(origin, received, introduced, slugs), {
       headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
     })
@@ -604,7 +736,7 @@ async function answer(request: Request): Promise<Response> {
   if (url.pathname === '/' || url.pathname === '/index.html') return page(request, url, show)
   const askedPlaylistJson = playlistJsonAsked(url.pathname)
   if (askedPlaylistJson) {
-    const got = await resolvePlaylist(askedPlaylistJson)
+    const got = await resolvePlaylist(askedPlaylistJson, show)
     if (got === 'unknown') return json({ error: 'the Archive did not answer' }, 503)
     if (got === 'missing') return json({ error: 'playlist not found' }, 404)
     return json({
@@ -618,7 +750,7 @@ async function answer(request: Request): Promise<Response> {
   }
   const askedPlaylist = playlistAsked(url.pathname)
   if (askedPlaylist) {
-    const got = await resolvePlaylist(askedPlaylist)
+    const got = await resolvePlaylist(askedPlaylist, show)
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
     if (got === 'missing') return new Response(null, { status: 404 })
     return playlistPage(request, url, show, got.entries)
@@ -628,6 +760,9 @@ async function answer(request: Request): Promise<Response> {
   // nothing of a Song it does not link.
   const asked = addressAsked(url.pathname)
   if (asked) {
+    if (show.calendar && !isSongRevealed(show, asked.song, Date.now())) {
+      return new Response(null, { status: 404 })
+    }
     const got = asked.song !== '0' ? await sessionOf(asked.song) : 'missing'
     // the Archive did not answer: the Song may well be there, so say "later", not "never"
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
@@ -658,7 +793,12 @@ async function answer(request: Request): Promise<Response> {
   return new Response(null, { status: 404 })
 }
 
-console.log(`The Radio (${defaultShow.site}) is on, on port ${SERVER_PORT}, reading the Archive at ${reading}`)
+const calendarBanner = defaultShow.calendar
+  ? calendarDay !== undefined
+    ? ` [calendar override: day ${calendarDay}/${defaultShow.calendar.doors}]`
+    : ` [calendar: ${defaultShow.calendar.timeZone} midnight, ${revealedDoors(defaultShow.calendar)}/${defaultShow.calendar.doors} revealed]`
+  : ''
+console.log(`The Radio (${defaultShow.site}${calendarBanner}) is on, on port ${SERVER_PORT}, reading the Archive at ${reading}`)
 
 function rest(signal: string) {
   console.log(`The Radio rests (${signal}). The Tactus is remembered.`)

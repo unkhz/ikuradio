@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="show-id" content="joulu" />
     <meta name="show-site" content="ikuradio · joulu" />
+    <meta name="show-mode" content="calendar" />
     <!--meta-->
     <title>ikuradio · joulu</title>
     <!--/meta-->
@@ -21,7 +22,7 @@
     <link rel="stylesheet" href="/theme.css" />
   </head>
   <body>
-    <p id="about" class="visually-hidden">A winter receiver tuned to endless Nordic Christmas songs, drifting through candlelight, northern lights, and snow.</p>
+    <p id="about" class="visually-hidden">A Nordic winter advent calendar: 24 original Finnish Christmas songs, one revealed each midnight Finland time.</p>
     <canvas id="space" aria-hidden="true"></canvas>
     <div id="output"></div>
     <canvas id="rezzy" width="120" height="114" hidden aria-hidden="true"></canvas>
@@ -30,7 +31,7 @@
       <div id="brand">
         <img class="likeness" src="/receiver.svg" width="288" height="288" alt="" />
         <img class="name" src="/wordmark.svg" width="485" height="45" alt="ikuradio · joulu" />
-        <p class="joulu-season-badge"><span>✦</span> jouluradio · winter broadcast <span>✦</span></p>
+        <p class="joulu-season-badge"><span>✦</span> joulukalenteri · one song each day <span>✦</span></p>
       </div>
       <div id="tune">
         <p id="offered" hidden></p>
@@ -56,7 +57,7 @@
         <img class="likeness" src="/receiver.svg" width="288" height="288" alt="" />
         <img class="name" src="/wordmark.svg" width="485" height="45" alt="" />
       </div>
-      <p class="tagline">endless Nordic Christmas songs</p>
+      <p class="tagline">24 Nordic Christmas songs · one each day</p>
       <p class="address">listen on <b>joulu.ikurad.io</b></p>
     </div>
     <div data-nosnippet style="display: contents">
@@ -78,26 +79,9 @@
         <figcaption>the mind</figcaption>
         <p></p>
       </figure>
-      <div id="joulu-scenes" aria-label="Winter sky scene">
-        <span class="scene-label">winter sky</span>
-        <div class="scene-pills">
-          <button type="button" data-scene="forest" aria-pressed="true">forest</button>
-          <button type="button" data-scene="window" aria-pressed="false">window</button>
-          <button type="button" data-scene="stove" aria-pressed="false">stove</button>
-          <button type="button" data-scene="aurora" aria-pressed="false">aurora</button>
-          <button type="button" data-scene="starlight" aria-pressed="false">starlight</button>
-          <button type="button" data-scene="bokeh" aria-pressed="false">bokeh</button>
-          <button type="button" data-scene="kaamos" aria-pressed="false">kaamos</button>
-          <button type="button" data-scene="halo" aria-pressed="false">halo</button>
-          <button type="button" data-scene="embers" aria-pressed="false">embers</button>
-          <button type="button" data-scene="steam" aria-pressed="false">steam</button>
-          <button type="button" data-scene="drift" aria-pressed="false">drift</button>
-          <button type="button" data-scene="blackice" aria-pressed="false">blackice</button>
-        </div>
-      </div>
       <nav>
         <button id="open-songs" type="button">songs</button>
-        <a id="live" href="/" hidden>tune to live</a>
+        <a id="live" href="/" hidden>today's song</a>
         <button id="autoplay" type="button" aria-pressed="false" hidden>autoplay</button>
       </nav>
       <footer id="elsewhere" aria-label="Elsewhere">
@@ -134,24 +118,6 @@
       </dialog>
     </div>
     <script type="module" src="/space.js"></script>
-    <script>
-      (() => {
-        const sync = (active) => {
-          for (const btn of document.querySelectorAll('#joulu-scenes button[data-scene]')) {
-            btn.setAttribute('aria-pressed', btn.dataset.scene === active ? 'true' : 'false')
-          }
-        }
-        addEventListener('joulu:scene', (e) => sync(e.detail?.scene))
-        if (window.space?.current) sync(window.space.current())
-        addEventListener('DOMContentLoaded', () => {
-          if (window.space?.current) sync(window.space.current())
-        })
-        document.getElementById('joulu-scenes')?.addEventListener('click', (e) => {
-          const btn = e.target?.closest?.('button[data-scene]')
-          if (btn?.dataset.scene) window.space?.setScene?.(btn.dataset.scene)
-        })
-      })()
-    </script>
     <script src="/verses.js"></script>
     <script src="/dj.js"></script>
     <script src="/synth.js"></script>

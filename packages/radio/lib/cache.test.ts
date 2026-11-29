@@ -184,6 +184,24 @@ describe('the cache', () => {
     await again.close()
     for (const end of ['', '-wal', '-shm']) await Bun.file(`${file}${end}`).delete().catch(() => {})
   })
+
+  it('caps visible songs and filter counts strictly to maxSong in calendar mode (never marking any song live)', async () => {
+    await db.fill(airings, async (song) => sessions[song])
+    // 0 revealed doors → empty page and empty filter options
+    const none = await db.page({}, 0, 10, t0 - minute, { maxSong: 0n })
+    expect(none.total).toBe(0)
+    expect(none.songs).toEqual([])
+    expect((await db.options({}, t0 - minute, { maxSong: 0n })).any).toEqual({ mode: 0, heard: 0 })
+
+    // 3 revealed doors → only songs 1..3 visible even if begins is in the future, none marked `on: true`
+    const three = await db.page({}, 0, 10, t0 - minute, { maxSong: 3n })
+    expect(three.total).toBe(3)
+    expect(three.songs.map((s) => s.song)).toEqual(['3', '2', '1'])
+    expect(three.songs.every((s) => s.on === false)).toBe(true)
+    const opts = await db.options({}, t0 - minute, { maxSong: 3n })
+    expect(opts.any).toEqual({ mode: 3, heard: 3 })
+    expect(opts.heard.some((o) => o.value === lone.slug)).toBe(false)
+  })
 })
 
 describe('free-text weighted metadata search (FTS5)', () => {

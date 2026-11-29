@@ -20,6 +20,9 @@ let offset = 0 // the Radio's clock, less this page's, in milliseconds
 const here = () => performance.timeOrigin + performance.now()
 const now = () => here() + offset
 
+const calendarMode = document.querySelector('meta[name="show-mode"]')?.content === 'calendar'
+let calendarInfo
+
 async function askRadio() {
   const sent = here()
   const response = await fetch(`${radio}/tactus`, { cache: 'no-store' })
@@ -28,6 +31,7 @@ async function askRadio() {
   samples.push({ rtt: got - sent, offset: tactus.now - (sent + got) / 2 })
   if (samples.length > 12) samples.shift()
   offset = samples.reduce((best, s) => (s.rtt < best.rtt ? s : best)).offset
+  if (tactus.mode === 'calendar') calendarInfo = tactus
   noticeVersions(tactus)
   return tactus
 }
@@ -1594,7 +1598,16 @@ function tellDetails() {
   if (!showing) {
     // a Song's page comes with what the Radio knows of it: kept until the Song plays
     if (details.hasAttribute('data-served')) return
-    details.replaceChildren(row('receiving', playlist ? 'playlist, soon' : replay ? `Song ${replay.number}, soon` : 'nothing yet'))
+    const statusText = playlist
+      ? 'playlist, soon'
+      : replay
+        ? `Song ${replay.number}, soon`
+        : calendarMode
+          ? calendarInfo?.today
+            ? `Day ${number(calendarInfo.today.song)}, ready`
+            : 'waiting for midnight'
+          : 'nothing yet'
+    details.replaceChildren(row('receiving', statusText))
     tellParts(undefined)
     tellThought(undefined)
     return
@@ -1613,7 +1626,7 @@ function tellDetails() {
   const songLabel =
     playlist && playlist.items?.length && playlist.at !== undefined
       ? `${number(session.song)}, ${playlist.at + 1} of ${playlist.items.length} in playlist`
-      : `${number(session.song)}${replay ? ', from its beginning' : ', live'}`
+      : `${number(session.song)}${replay || calendarMode ? ', from its beginning' : ', live'}`
   details.replaceChildren(
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
@@ -1883,12 +1896,12 @@ function songRow(song, index) {
   // the Song on now is not looked back on: it is where the receiver tunes in live.
   // Only the Radio knows which is on; when the song holds its breath, none is,
   // and the newest is a Song like any other, to be played from its beginning
-  const latest = index === 0 && song.on === true && !search.q
+  const latest = !calendarMode && index === 0 && song.on === true && !search.q
   const about = song.mood ? `${song.mood.join(' + ')} · ${Math.round(song.seconds / 60)} min${song.on && search.q ? ' · live' : ''}` : '…'
   // a Song is linked by the name it was given; a Song with no name is not linked
   const link = Object.assign(document.createElement('a'), latest ? { href: '/' } : song.slug && { href: `/s/${song.song}/${song.slug}` })
-  link.append(document.createTextNode(latest ? 'tune to live' : song.name ?? `Song ${number(song.song)}`))
-  link.append(span('mood', `Song ${number(song.song)} · ${about}`))
+  link.append(document.createTextNode(latest ? 'tune to live' : song.name ?? `${calendarMode ? 'Day' : 'Song'} ${number(song.song)}`))
+  link.append(span('mood', `${calendarMode ? 'Day' : 'Song'} ${number(song.song)} · ${about}`))
   item.append(link)
   return item
 }
@@ -2041,16 +2054,18 @@ function autoplaying() {
   }
 }
 function setAutoplay(on) {
-  try {
-    if (on) localStorage.setItem(autoplayKey, 'on')
-    else localStorage.removeItem(autoplayKey)
-  } catch {
-    // a browser that keeps nothing still carries on for as long as the page is open
+  if (!calendarMode) {
+    try {
+      if (on) localStorage.setItem(autoplayKey, 'on')
+      else localStorage.removeItem(autoplayKey)
+    } catch {
+      // a browser that keeps nothing still carries on for as long as the page is open
+    }
   }
   autoplayOn = on
   drawAutoplay()
 }
-let autoplayOn = autoplaying()
+let autoplayOn = calendarMode ? false : autoplaying()
 
 /** The knob's toggle: shown on single-Song and playlist pages (on a playlist, autoplay loops it; live always carries on). */
 function drawAutoplay() {
@@ -2064,21 +2079,35 @@ document.getElementById('autoplay').addEventListener('click', () => setAutoplay(
 /** What the page says of the Song or playlist it will play from its beginning, or of live. */
 let titled = true // the Radio titled the page it served
 function tellReplay() {
-  document.getElementById('play').textContent = playlist ? 'play playlist' : replay ? 'play song' : 'tune to live'
+  document.getElementById('play').textContent = playlist
+    ? 'play playlist'
+    : replay || calendarMode
+      ? 'play song'
+      : 'tune to live'
   const offered = document.getElementById('offered')
   // the Radio wrote the number and the name of the Song (or playlist summary) it served the page for;
   // a Song taken up in this page is told its number, and its name when known
   if (!offered.hasAttribute('data-served')) {
-    offered.textContent = playlist
-      ? playlist.items?.length
+    if (playlist) {
+      offered.textContent = playlist.items?.length
         ? `Playlist · ${playlist.items.length} song${playlist.items.length === 1 ? '' : 's'}`
         : 'Playlist'
-      : replay
-        ? `Song ${replay.number}${replay.name ? ` · ${replay.name}` : ''}`
-        : ''
+    } else if (replay) {
+      offered.textContent = `${calendarMode ? 'Day' : 'Song'} ${replay.number}${replay.name ? ` · ${replay.name}` : ''}`
+    } else if (calendarMode) {
+      if (calendarInfo?.today) {
+        offered.textContent = `Day ${number(calendarInfo.today.song)}${calendarInfo.today.name ? ` · ${calendarInfo.today.name}` : ''}`
+      } else if (calendarInfo && calendarInfo.revealed === 0) {
+        offered.textContent = 'Day 1 opens Dec 1 at 00:00 Finland time'
+      } else {
+        offered.textContent = ''
+      }
+    } else {
+      offered.textContent = ''
+    }
   }
-  offered.hidden = !replay && !playlist
-  document.getElementById('live').hidden = !replay && !playlist
+  offered.hidden = !offered.textContent
+  document.getElementById('live').hidden = calendarMode || (!replay && !playlist)
   // the Radio titled the served page; the page titles itself only after client navigation
   if (titled) titled = false
   else {
@@ -2167,7 +2196,7 @@ function tuneLive({ push = true } = {}) {
   listenLive(listening.output, listening.audioContext)
 }
 
-/** Carries on after Song `song`: with the next Song that aired after it, or with live. */
+/** Carries on after Song `song`: with the next Song that aired after it, or with live (or end CTAs on calendar Shows). */
 async function carryOn(song) {
   const mine = generation
   waiting('finding the next Song')
@@ -2178,11 +2207,33 @@ async function carryOn(song) {
     })
     if (mine !== generation) return
     if (after.song) carryOnTo(after.song, after.slug, after.name)
-    else tuneLive()
+    else if (calendarMode || after.done) {
+      setAutoplay(false)
+      offerToCarryOn(song)
+    } else tuneLive()
   } catch {
     if (mine !== generation) return
     offerToCarryOn(song)
   }
+}
+
+/** On a calendar Show, starts playing from Day 1 with autoplay enabled through all revealed doors. */
+async function autoplayFromStart() {
+  const mine = generation
+  setAutoplay(true)
+  waiting('starting from day 1')
+  try {
+    const tactus = calendarInfo?.first ? calendarInfo : await askRadio()
+    if (mine !== generation) return
+    const first = tactus.first ?? tactus.today
+    if (first?.song && first?.slug) {
+      carryOnTo(first.song, first.slug, first.name)
+      return
+    }
+  } catch {}
+  if (mine !== generation) return
+  setAutoplay(false)
+  offerToCarryOn('1')
 }
 
 /** A Song heard again has ended, and the Radio has a new release: the page reloads at the Song it would carry on to, or where it is. */
@@ -2198,6 +2249,18 @@ async function updateAfter(song) {
 /** Where a Song heard again has ended: two ways to carry on, in place of the hint. */
 function offerToCarryOn(song) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
+  if (calendarMode) {
+    const mainStation = Object.assign(document.createElement('a'), {
+      className: 'carry',
+      href: 'https://ikurad.io/',
+      textContent: 'ikurad.io ↗',
+    })
+    document.getElementById('status').replaceChildren(
+      button('autoplay from start', () => autoplayFromStart()),
+      mainStation,
+    )
+    return
+  }
   document.getElementById('status').replaceChildren(
     button('autoplay next', () => {
       setAutoplay(true)
@@ -2210,6 +2273,21 @@ function offerToCarryOn(song) {
 /** Where a playlist has ended: loop it with autoplay on, or tune to live. */
 function offerToCarryOnPlaylist(slug) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
+  if (calendarMode) {
+    const mainStation = Object.assign(document.createElement('a'), {
+      className: 'carry',
+      href: 'https://ikurad.io/',
+      textContent: 'ikurad.io ↗',
+    })
+    document.getElementById('status').replaceChildren(
+      button('autoplay from start', () => {
+        setAutoplay(true)
+        carryOnToPlaylist(slug, { push: false })
+      }),
+      mainStation,
+    )
+    return
+  }
   document.getElementById('status').replaceChildren(
     button('autoplay again', () => {
       setAutoplay(true)
@@ -2227,7 +2305,7 @@ document.getElementById('live').addEventListener('click', (event) => {
   tuneLive()
 })
 
-// back and forward go to the Song, playlist, or live the address names
+// back and forward go to the Song, playlist, or live (or today's song on calendar Shows) the address names
 addEventListener('popstate', () => {
   const askedSong = replayAt(location.pathname)
   const askedList = askedSong ? undefined : playlistAt(location.pathname)
@@ -2242,7 +2320,9 @@ addEventListener('popstate', () => {
   }
   if (askedList) carryOnToPlaylist(askedList.slug, { push: false })
   else if (askedSong) carryOnTo(String(askedSong.index), askedSong.slug, undefined, { push: false })
-  else tuneLive({ push: false })
+  else if (calendarMode && calendarInfo?.today) {
+    carryOnTo(calendarInfo.today.song, calendarInfo.today.slug, calendarInfo.today.name, { push: false })
+  } else tuneLive({ push: false })
 })
 
 /**
@@ -2293,13 +2373,18 @@ async function readyPlaylist(slug) {
   return { found: true, archive: data.archive, items, first }
 }
 
+const tuneSpace = (song) => {
+  if (window.space?.tune) window.space.tune(String(song))
+  else addEventListener('DOMContentLoaded', () => window.space?.tune?.(String(song)), { once: true })
+}
+
 // A page that is opened at a Song or playlist begins to ready it at once, before anything
 // is clicked, so that it is ready sooner when it is. Only the page at
 // `/` waits for the click: it has nothing yet to ready.
 // ?time=<seconds> is a look at the page, held still: nothing is readied until the Song is played
 const looking = new URLSearchParams(location.search).has('time')
 // a Song's own page has the space of its Song from the first moment, before it is played
-if (replay) addEventListener('DOMContentLoaded', () => window.space?.tune(String(replay.index)))
+if (replay) tuneSpace(replay.index)
 let preloading = replay && !looking ? { song: String(replay.index), ready: readyReplay(replay.index, !introOff).catch(() => undefined) } : undefined
 let preloadingPlaylist = playlist && !looking ? { slug: playlist.slug, ready: readyPlaylist(playlist.slug).catch(() => undefined) } : undefined
 
@@ -2395,8 +2480,8 @@ async function listenAgain(output, audioContext) {
     return
   }
   if (!ready.aired) {
-    weather(output, `Song ${named} has not been received yet`)
-    waiting('tune to live from the knob')
+    weather(output, calendarMode ? `Day ${named} has not opened yet` : `Song ${named} has not been received yet`)
+    waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
     return
   }
   const { tactus, airing, prepared } = ready
@@ -2664,7 +2749,7 @@ async function listenPlaylist(output, audioContext) {
   })
 }
 
-/** The first click: the page may sound from now on, and takes up the playlist, Song asked for, or live. */
+/** The first click: the page may sound from now on, and takes up the playlist, Song asked for, today's calendar Song, or live. */
 async function listen() {
   promoClock = Date.now()
   // a promo's recording begins here: Rezzy is already in place, not walking on from an empty screen
@@ -2677,6 +2762,22 @@ async function listen() {
   if (!capturing) loadPage(0)
   if (playlist) return listenPlaylist(listening.output, listening.audioContext)
   if (replay) return listenAgain(listening.output, listening.audioContext)
+  if (calendarMode) {
+    const tactus = calendarInfo ?? (await askRadio().catch(() => undefined))
+    if (tactus?.today) {
+      replay = {
+        index: BigInt(tactus.today.song),
+        number: BigInt(tactus.today.song).toLocaleString('en'),
+        slug: tactus.today.slug,
+        name: tactus.today.name,
+      }
+      tellReplay()
+      return listenAgain(listening.output, listening.audioContext)
+    }
+    weather(listening.output, 'Day 1 opens Dec 1 at 00:00 Finland time')
+    waiting('come back at midnight Finland time')
+    return
+  }
   return listenLive(listening.output, listening.audioContext)
 }
 
@@ -2754,6 +2855,27 @@ if (preloadingPlaylist) {
       if (playlist?.slug === waitingSlug) {
         tellReplay()
         revealPlay()
+      }
+    })
+} else if (calendarMode && !replay && !playlist) {
+  // On a calendar Show's front page, fetch today's revealed door, tune its background, and preload it
+  Promise.race([askRadio().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 4000))])
+    .then((tactus) => {
+      if (tactus?.today) {
+        tuneSpace(tactus.today.song)
+        if (!looking) {
+          const idx = BigInt(tactus.today.song)
+          preloading = { song: tactus.today.song, ready: readyReplay(idx, false).catch(() => undefined) }
+        }
+      }
+    })
+    .finally(() => {
+      tellReplay()
+      if (calendarInfo?.today) {
+        revealPlay()
+      } else {
+        const prep = document.getElementById('preparing')
+        if (prep) prep.hidden = true
       }
     })
 } else {

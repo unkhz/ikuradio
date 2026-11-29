@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'bun:test'
+import { nextRevealAt, parseCalendarDay, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
+import type { ShowCalendar } from './types.js'
+
+const jouluCalendar: ShowCalendar = {
+  year: 2026,
+  month: 12,
+  startDay: 1,
+  doors: 24,
+  timeZone: 'Europe/Helsinki',
+}
+
+describe('calendar time-based reveal (Europe/Helsinki midnight)', () => {
+  it('computes exact UTC epoch ms for midnight in Europe/Helsinki (UTC+2 in winter)', () => {
+    // 2026-12-01 00:00:00 EET (UTC+2) === 2026-11-30T22:00:00.000Z
+    expect(zonedMidnightMs(2026, 12, 1, 'Europe/Helsinki')).toBe(Date.parse('2026-11-30T22:00:00.000Z'))
+    // 2026-12-24 00:00:00 EET (UTC+2) === 2026-12-23T22:00:00.000Z
+    expect(zonedMidnightMs(2026, 12, 24, 'Europe/Helsinki')).toBe(Date.parse('2026-12-23T22:00:00.000Z'))
+  })
+
+  it('reveals 0 doors before Dec 1 00:00 FI time, and reveals each door at the exact second of FI midnight', () => {
+    // 23:59:59 FI time on Nov 30 → 0 doors
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-11-30T21:59:59.000Z'))).toBe(0)
+    // 00:00:00 FI time on Dec 1 → Door 1 opens!
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-11-30T22:00:00.000Z'))).toBe(1)
+    // 23:59:59 FI time on Dec 1 → still 1 door
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-12-01T21:59:59.000Z'))).toBe(1)
+    // 00:00:00 FI time on Dec 2 → Door 2 opens!
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-12-01T22:00:00.000Z'))).toBe(2)
+    // 14:30 FI time on Dec 12 → 12 doors
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-12-12T12:30:00.000Z'))).toBe(12)
+    // 00:00:00 FI time on Dec 24 → all 24 doors open!
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-12-23T22:00:00.000Z'))).toBe(24)
+    // After Christmas and into the next year, all 24 doors remain open
+    expect(revealedDoors(jouluCalendar, Date.parse('2026-12-25T10:00:00.000Z'))).toBe(24)
+    expect(revealedDoors(jouluCalendar, Date.parse('2027-01-15T10:00:00.000Z'))).toBe(24)
+  })
+
+  it('computes revealTimeOf and nextRevealAt accurately', () => {
+    expect(revealTimeOf(jouluCalendar, 1)).toBe(Date.parse('2026-11-30T22:00:00.000Z'))
+    expect(revealTimeOf(jouluCalendar, 5)).toBe(Date.parse('2026-12-04T22:00:00.000Z'))
+    expect(nextRevealAt(jouluCalendar, Date.parse('2026-11-29T18:00:00.000Z'))).toBe(Date.parse('2026-11-30T22:00:00.000Z'))
+    expect(nextRevealAt(jouluCalendar, Date.parse('2026-12-01T10:00:00.000Z'))).toBe(Date.parse('2026-12-01T22:00:00.000Z'))
+    expect(nextRevealAt(jouluCalendar, Date.parse('2026-12-24T00:00:00.000Z'))).toBeNull()
+  })
+
+  it('supports clamped CALENDAR_DAY override for pre-launch rehearsal', () => {
+    const nov29 = Date.parse('2026-11-29T18:00:00.000Z')
+    expect(revealedDoors(jouluCalendar, nov29, 0)).toBe(0)
+    expect(revealedDoors(jouluCalendar, nov29, 5)).toBe(5)
+    expect(revealedDoors(jouluCalendar, nov29, 99)).toBe(24)
+    expect(parseCalendarDay(undefined)).toBeUndefined()
+    expect(parseCalendarDay('')).toBeUndefined()
+    expect(parseCalendarDay('abc')).toBeUndefined()
+    expect(parseCalendarDay('0')).toBe(0)
+    expect(parseCalendarDay('5')).toBe(5)
+  })
+})
