@@ -125,10 +125,13 @@ vec4 windowLandscape(vec2 p, float t) {
   vec2 farGlowPos = vec2((u_seed - 0.5) * 0.5, snowLine + 0.08);
   float farWarmth = exp(-length(p - farGlowPos) * 3.6) * (0.75 + 0.25 * sin(t * 0.8));
 
+  // Slow-motion snowfall drifting outside beyond the frosted pane
+  float outSnow = snowField(p * 0.9, t * 0.55, 0.72);
+
   vec3 color = mix(sky, snowCol, inSnow);
   color = mix(color, vec3(0.03, 0.10, 0.13), inForest * 0.90);
   color = mix(color, vec3(0.015, 0.05, 0.075), trunks * 0.80);
-  color += vec3(0.75, 0.52, 0.28) * farWarmth * 0.22;
+  color += vec3(0.75, 0.52, 0.28) * farWarmth * 0.22 + vec3(0.78, 0.88, 0.96) * outSnow * 0.35;
   return vec4(color, 0.55);
 }
 

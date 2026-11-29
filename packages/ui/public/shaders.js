@@ -361,7 +361,15 @@ export function createSpaceRenderer({
     return frostOverride !== undefined ? frostOverride : frostForScene(scenes[scene] ?? scenes[0], scene)
   }
 
+  function unbindTextures() {
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+  }
+
   function runBlur(srcTex, dstTarget, dx, dy) {
+    unbindTextures()
     gl.bindFramebuffer(gl.FRAMEBUFFER, dstTarget.fbo)
     gl.viewport(0, 0, dstTarget.width, dstTarget.height)
     gl.useProgram(blurProg)
@@ -380,7 +388,8 @@ export function createSpaceRenderer({
     const frost = activeFrost()
     const stars = starsForScene(scenes[scene] ?? scenes[0], scene)
 
-    // Pass 1: Render scene light field into FBO
+    // Pass 1: Render scene light field into FBO (unbind textures first to prevent WebGL feedback loops)
+    unbindTextures()
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneTarget.fbo)
     gl.viewport(0, 0, sceneTarget.width, sceneTarget.height)
     gl.useProgram(sceneProg)
@@ -402,7 +411,8 @@ export function createSpaceRenderer({
       runBlur(blurA.tex, blurB, 0.0, 1.35)
     }
 
-    // Pass 3: Present to screen (dot matrix or optical frosted glass)
+    // Pass 3: Present to screen through the shared six-pixel dot matrix
+    unbindTextures()
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.useProgram(presentProg)
@@ -422,6 +432,7 @@ export function createSpaceRenderer({
     gl.uniform1f(presentLoc.dotGain, dotGain)
     gl.uniform3f(presentLoc.nightBg, nightBg[0], nightBg[1], nightBg[2])
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    unbindTextures()
   }
 
   function drift(now) {
