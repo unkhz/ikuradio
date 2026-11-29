@@ -191,21 +191,20 @@ vec3 renderFrostedGlass(vec2 uv, vec2 p) {
   // Local luminance of the blurred scene behind the glass drives frost backlighting
   float bgLum = dot(refracted, vec3(0.299, 0.587, 0.114));
 
-  // Translucent ice-crystal scattering: milky silver-blue where fronds catch skylight,
-  // deep slate-teal where dark blurred pines sit behind the pane (just like real frosted glass)
-  vec3 iceBacklit = mix(refracted * 1.14 + vec3(0.06, 0.11, 0.15), vec3(0.72, 0.83, 0.92), 0.32 + 0.32 * bgLum);
+  // Translucent ice-crystal scattering: cool twilight frost tinted by the blurred scene behind the pane
+  vec3 iceBacklit = mix(refracted * 1.12 + vec3(0.03, 0.06, 0.09), vec3(0.44, 0.58, 0.68), 0.26 + 0.28 * bgLum);
   float frostCover = smoothstep(0.20, 0.88, c0.x);
-  vec3 glass = mix(refracted * 0.92, iceBacklit, frostCover * 0.58);
+  vec3 glass = mix(refracted * 0.86, iceBacklit, frostCover * 0.56);
 
-  // Subtle crystalline edges along the sweeping feathery fern spines + slow drifting sky sheen
+  // Subtle crystalline edges along the sweeping feathery fern spines + slow drifting winter sheen
   vec3 lightDir = normalize(vec3(0.38 * sin(u_time * 0.14) - 0.2, 0.55, 0.85));
   float spec = pow(max(dot(N, lightDir), 0.0), 14.0);
-  float ridgeGlint = smoothstep(0.36, 0.94, c0.y) * (0.24 + 0.76 * spec) * (0.42 + 0.58 * bgLum);
-  glass += vec3(0.78, 0.89, 0.96) * ridgeGlint * 0.28;
+  float ridgeGlint = smoothstep(0.36, 0.94, c0.y) * (0.22 + 0.78 * spec) * (0.38 + 0.62 * bgLum);
+  glass += vec3(0.56, 0.72, 0.84) * ridgeGlint * 0.24;
 
-  // Keep calm editorial-ready brightness & subtle center breath so lyrics stay crisp and legible
-  float centerQuiet = 1.0 - 0.18 * exp(-dot(p, p) * 1.5);
-  glass = mix(u_nightBg, glass * 0.72 * centerQuiet, 0.92);
+  // Keep deep night-mode luminance so white & cream lyrics stay high-contrast from top to bottom
+  float centerQuiet = 1.0 - 0.22 * exp(-dot(p, p) * 1.4);
+  glass = mix(u_nightBg, glass * 0.36 * centerQuiet, 0.88);
   return glass;
 }
 

@@ -97,14 +97,14 @@ vec4 forest(vec2 p, float t) {
 //    (rendered clean here, then Gaussian bokeh-blurred and refracted through dendritic ice crystals)
 vec4 windowLandscape(vec2 p, float t) {
   float cloudDrift = fbm(vec2(p.x * 1.1 + t * 0.025 + u_seed * 5.0, p.y * 1.4));
-  // Pale icy winter sky above -> misty blue-grey horizon
-  vec3 sky = mix(vec3(0.56, 0.70, 0.79), vec3(0.76, 0.88, 0.95), smoothstep(-0.1, 0.85, p.y));
-  sky += vec3(0.12, 0.14, 0.16) * (cloudDrift - 0.5);
+  // Deep Nordic blue-hour twilight sky above -> quiet misty slate horizon
+  vec3 sky = mix(vec3(0.24, 0.36, 0.45), vec3(0.38, 0.50, 0.60), smoothstep(-0.1, 0.85, p.y));
+  sky += vec3(0.06, 0.08, 0.10) * (cloudDrift - 0.5);
 
-  // Far snowy meadow along the lower third
+  // Far twilight snowfield along the lower third
   float snowLine = -0.44 + 0.05 * sin(p.x * 1.6 + u_seed * 4.0);
   float inSnow = smoothstep(snowLine + 0.04, snowLine - 0.04, p.y);
-  vec3 snowCol = mix(vec3(0.68, 0.80, 0.88), vec3(0.54, 0.68, 0.78), smoothstep(snowLine, -1.0, p.y));
+  vec3 snowCol = mix(vec3(0.34, 0.44, 0.54), vec3(0.22, 0.32, 0.42), smoothstep(snowLine, -1.0, p.y));
 
   // Distant evergreen forest band across the middle horizon
   float canopyTop = 0.04 + 0.14 * sin(p.x * 2.4 + u_seed * 7.0) + 0.09 * fbm(vec2(p.x * 5.5 + u_seed * 9.0, 1.0));
@@ -126,10 +126,10 @@ vec4 windowLandscape(vec2 p, float t) {
   float farWarmth = exp(-length(p - farGlowPos) * 3.6) * (0.75 + 0.25 * sin(t * 0.8));
 
   vec3 color = mix(sky, snowCol, inSnow);
-  color = mix(color, vec3(0.06, 0.18, 0.22), inForest * 0.88);
-  color = mix(color, vec3(0.03, 0.10, 0.14), trunks * 0.76);
-  color += vec3(0.88, 0.68, 0.42) * farWarmth * 0.26;
-  return vec4(color, 0.65);
+  color = mix(color, vec3(0.03, 0.10, 0.13), inForest * 0.90);
+  color = mix(color, vec3(0.015, 0.05, 0.075), trunks * 0.80);
+  color += vec3(0.75, 0.52, 0.28) * farWarmth * 0.22;
+  return vec4(color, 0.55);
 }
 
 // 3. Macro flame edge (stove): extreme close-up of slow, undulating warm firelight & embers — no logs or firebox
