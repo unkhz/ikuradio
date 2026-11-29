@@ -42,7 +42,10 @@ function schemaFor(allowedModes: readonly ModeName[]) {
 
 function instructionFor(allowedModes: readonly ModeName[], bandGuidance?: string) {
   const modeList = allowedModes.map((m) => `- ${modeDescriptions[m]}`).join('\n')
-  const base = `You are the ear of a song that never ends. You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
+  const role = bandGuidance
+    ? 'You are the musical director of a themed radio show.'
+    : 'You are the ear of a song that never ends.'
+  const base = `${role} You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
 
 Choose a mode:
 ${modeList}

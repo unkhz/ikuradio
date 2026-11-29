@@ -119,6 +119,7 @@
         "archive": "workspace:*",
         "melody": "workspace:*",
         "mood": "workspace:*",
+        "song": "workspace:*",
         "tides": "workspace:*",
         "tools": "workspace:*",
       },

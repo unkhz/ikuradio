@@ -1,0 +1,37 @@
+{
+  "id": "joulukirkko",
+  "title": "Joulukirkko",
+  "instances": [
+    { "name": "organ-prelude", "part": "interlude", "parameters": { "bars": 6 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.42, "ceiling": 3 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.48, "ceiling": 2 }, "ending": "full" },
+    { "name": "bell-interlude", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.44, "ceiling": 2.5 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.48, "ceiling": 2 }, "ending": "full" },
+    { "name": "blessing", "part": "outro", "parameters": { "lines": 2, "wordiness": 0.35, "ceiling": 2.5 }, "ending": "full" }
+  ],
+  "tempo": [{ "bpm": "mood" }],
+  "tracks": ["voice", "bed", "guide", "drone"],
+  "blocks": [
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.8, "reverb": 0.56 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 0.8, "reverb": 0.62 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "duet", "breath": "plain", "humanness": 0.8, "reverb": 0.58 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 0.8, "reverb": 0.62 } },
+    { "track": "voice", "key": "voice:blessing", "from": { "region": "blessing", "edge": "start" }, "to": { "region": "blessing", "edge": "end" }, "source": ["blessing"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 0.85, "reverb": 0.7 } },
+    { "track": "bed", "key": "bed:organ-prelude", "from": { "region": "organ-prelude", "edge": "start" }, "to": { "region": "organ-prelude", "edge": "end", "plus": 4 }, "source": ["organ-prelude"], "fadeIn": 2.5, "fadeOut": 4, "gain": 0.5, "parameters": { "reverb": 0.56 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 4 }, "source": ["verse-1"], "fadeIn": 1.5, "fadeOut": 4, "gain": 0.46, "parameters": { "reverb": 0.56 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end", "plus": 4.5 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4.5, "gain": 0.54, "parameters": { "reverb": 0.6 } },
+    { "track": "bed", "key": "bed:bell-interlude", "from": { "region": "bell-interlude", "edge": "start" }, "to": { "region": "bell-interlude", "edge": "end", "plus": 4 }, "source": ["bell-interlude"], "fadeIn": 1.5, "fadeOut": 4, "gain": 0.48, "parameters": { "reverb": 0.58 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 4 }, "source": ["verse-2"], "fadeIn": 1.5, "fadeOut": 4, "gain": 0.48, "parameters": { "reverb": 0.56 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end", "plus": 4.5 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4.5, "gain": 0.54, "parameters": { "reverb": 0.6 } },
+    { "track": "bed", "key": "bed:blessing", "from": { "region": "blessing", "edge": "start" }, "to": { "region": "blessing", "edge": "end", "plus": 7 }, "source": ["blessing"], "fadeIn": 2, "fadeOut": 7, "gain": 0.48, "parameters": { "reverb": 0.68 } },
+    { "track": "guide", "key": "guide:organ-prelude", "from": { "region": "organ-prelude", "edge": "start" }, "to": { "region": "organ-prelude", "edge": "end" }, "source": ["organ-prelude"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:bell-interlude", "from": { "region": "bell-interlude", "edge": "start" }, "to": { "region": "bell-interlude", "edge": "end" }, "source": ["bell-interlude"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:blessing", "from": { "region": "blessing", "edge": "start" }, "to": { "region": "blessing", "edge": "end" }, "source": ["blessing"] },
+    { "track": "drone", "key": "drone:organ-sustain", "from": { "region": "organ-prelude", "edge": "start" }, "to": { "region": "blessing", "edge": "end", "plus": 6 }, "fadeIn": 4, "fadeOut": 7, "gain": 0.26, "parameters": { "warmth": 0.68, "build": 0.82, "movement": 0.28, "octave": 0, "reverb": 0.62 } }
+  ]
+}

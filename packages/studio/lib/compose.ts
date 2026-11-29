@@ -97,6 +97,8 @@ export type ComposerOptions = {
   queued?: QueuedSongSpec
   /** Optional themed Show world (seasonal firstMood, bands, instruments, weather, default perspectives). */
   world?: ShowWorld
+  /** True for temporary/themed Shows so prompts never invoke the "song that never ends" concept (defaults to `Boolean(world)`). */
+  temporary?: boolean
 }
 
 /**
@@ -322,6 +324,7 @@ export async function composer(
     memories = forgotten,
     queued,
     world,
+    temporary = Boolean(world),
   }: ComposerOptions,
 ) {
   let last: Page | undefined = await diary.lastPage()
@@ -370,27 +373,31 @@ export async function composer(
       mood = queued ? applyQueuedMood(openingMood, queued) : openingMood
       choir = firstChoir.slice(0, queued?.choir ?? choirSize)
       tune = firstTune
-      if (world?.defaultLanguage === 'fi') {
-        settings = { ...settings, language: { code: 'fi' } }
-        const seedLyrics = world.firstLyrics ?? firstFinnishLyrics
+      if (world) {
+        const lang: 'en' | 'fi' = world.defaultLanguage ?? 'en'
+        if (lang === 'fi') settings = { ...settings, language: { code: 'fi' } }
+        const seedLyrics = world.firstLyrics ?? (lang === 'fi' ? firstFinnishLyrics : firstLyrics)
         const arrangement = arrangementOf ? await arrangementOf(place.arrangement) : undefined
         const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
         const overrides = arrangement ? fieldOverrides(arrangement, 0, mood.character.tempo) : undefined
-        const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, 'fi') : undefined
-        if (extras?.length || world.lyricGuidance) {
-          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, 'fi')
+        const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang) : undefined
+        if (extras?.length || world.lyricGuidance || world.chorus) {
+          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang)
+          const chorusCount = world.chorus?.countBy === 'song' ? place.number : iteration
           lyrics = await writeLyrics(iteration, mood.descriptions, seedLyrics, memories, {
             fitting,
             ...(extras?.length ? { extras } : {}),
-            lang: 'fi',
+            lang,
+            temporary,
             ...(world.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
             ...(world.extraSeeds ? { seeds: world.extraSeeds } : {}),
+            ...(world.chorus ? { chorus: world.chorus, chorusCount } : {}),
           })
         } else {
           lyrics = seedLyrics
         }
       } else {
-        lyrics = world?.firstLyrics ?? firstLyrics
+        lyrics = firstLyrics
       }
     } else {
       // a new Song's Perspectives are drawn before anything else, since one may turn its weather
@@ -471,13 +478,16 @@ export async function composer(
       const overrides = arrangement ? fieldOverrides(arrangement, pass, mood.character.tempo) : undefined
       const extras = arrangement ? extraPartsFor(arrangement, pass, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang) : undefined
       const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang)
+      const chorusCount = world?.chorus?.countBy === 'song' ? place.number : iteration
       lyrics = await writeLyrics(iteration, mood.descriptions, previousLyrics, memories, {
         deep,
         fitting,
         ...(extras?.length ? { extras } : {}),
         lang,
+        temporary,
         ...(world?.lyricGuidance ? { guidance: world.lyricGuidance } : {}),
         ...(world?.extraSeeds ? { seeds: world.extraSeeds } : {}),
+        ...(world?.chorus ? { chorus: world.chorus, chorusCount } : {}),
       })
     }
     const where: SongPlace = { number: song, began: `${place.began}`, lasts: place.lasts, arrangement: place.arrangement }

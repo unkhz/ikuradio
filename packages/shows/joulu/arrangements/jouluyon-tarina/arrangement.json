@@ -1,0 +1,40 @@
+{
+  "id": "jouluyon-tarina",
+  "title": "Jouluyön tarina",
+  "instances": [
+    { "name": "snow-intro", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "story-open", "part": "spoken", "parameters": { "lines": 2, "rate": 0.9 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.4, "ceiling": 3.5 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.46, "ceiling": 2.5 }, "ending": "full" },
+    { "name": "bridge-1", "part": "bridge" },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.42, "ceiling": 3 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.46, "ceiling": 2.5 }, "ending": "full" },
+    { "name": "goodnight", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35, "ceiling": 3 }, "ending": "full" }
+  ],
+  "tempo": [{ "bpm": "mood" }],
+  "tracks": ["voice", "bed", "guide", "drone"],
+  "blocks": [
+    { "track": "voice", "key": "voice:story-open", "from": { "region": "story-open", "edge": "start" }, "to": { "region": "story-open", "edge": "end" }, "source": ["story-open"], "gain": 0.95, "parameters": { "breath": "soft", "reverb": 0.38 } },
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.85, "reverb": 0.4 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 0.85, "reverb": 0.46 } },
+    { "track": "voice", "key": "voice:bridge-1", "from": { "region": "bridge-1", "edge": "start" }, "to": { "region": "bridge-1", "edge": "end" }, "source": ["bridge-1"], "parameters": { "singers": "duet", "breath": "soft", "humanness": 0.85, "reverb": 0.48 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "duet", "breath": "soft", "humanness": 0.85, "reverb": 0.42 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 0.85, "reverb": 0.46 } },
+    { "track": "voice", "key": "voice:goodnight", "from": { "region": "goodnight", "edge": "start" }, "to": { "region": "goodnight", "edge": "end" }, "source": ["goodnight"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.9, "reverb": 0.54 } },
+    { "track": "bed", "key": "bed:snow-intro", "from": { "region": "snow-intro", "edge": "start" }, "to": { "region": "story-open", "edge": "end", "plus": 2.5 }, "source": ["snow-intro"], "fadeIn": 2, "fadeOut": 3, "gain": 0.42, "parameters": { "reverb": 0.42 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 3.5 }, "source": ["verse-1"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.45, "parameters": { "reverb": 0.42 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4, "gain": 0.5, "parameters": { "reverb": 0.46 } },
+    { "track": "bed", "key": "bed:bridge-1", "from": { "region": "bridge-1", "edge": "start" }, "to": { "region": "bridge-1", "edge": "end", "plus": 3.5 }, "source": ["bridge-1"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.44, "parameters": { "reverb": 0.48 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 3.5 }, "source": ["verse-2"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.46, "parameters": { "reverb": 0.44 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4, "gain": 0.5, "parameters": { "reverb": 0.46 } },
+    { "track": "bed", "key": "bed:goodnight", "from": { "region": "goodnight", "edge": "start" }, "to": { "region": "goodnight", "edge": "end", "plus": 6 }, "source": ["goodnight"], "fadeIn": 1.5, "fadeOut": 6, "gain": 0.44, "parameters": { "reverb": 0.56 } },
+    { "track": "guide", "key": "guide:snow-intro", "from": { "region": "snow-intro", "edge": "start" }, "to": { "region": "snow-intro", "edge": "end" }, "source": ["snow-intro"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:bridge-1", "from": { "region": "bridge-1", "edge": "start" }, "to": { "region": "bridge-1", "edge": "end" }, "source": ["bridge-1"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:goodnight", "from": { "region": "goodnight", "edge": "start" }, "to": { "region": "goodnight", "edge": "end" }, "source": ["goodnight"] },
+    { "track": "drone", "key": "drone:hearth-pad", "from": { "region": "snow-intro", "edge": "start" }, "to": { "region": "goodnight", "edge": "end", "plus": 5 }, "fadeIn": 4, "fadeOut": 6, "gain": 0.2, "parameters": { "warmth": 0.7, "build": 0.76, "movement": 0.3, "octave": 1, "reverb": 0.5 } }
+  ]
+}

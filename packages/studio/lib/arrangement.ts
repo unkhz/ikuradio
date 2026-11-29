@@ -69,8 +69,8 @@ export type Chosen = { arrangement: Arrangement; title: string; iterations: numb
 export type Weighted = Chosen & { weight: number }
 
 /** Reads an Arrangement by its name, as the Composer does, and refuses it if it is not one: not there, not active, or not passing the parts package's checks. */
-async function read(id: string): Promise<{ arrangement: Arrangement; title: string }> {
-  const dir = join(arrangementsHome, id)
+async function read(id: string, home = arrangementsHome): Promise<{ arrangement: Arrangement; title: string }> {
+  const dir = join(home, id)
   let record: { state: string; title: string }
   let value: unknown
   try {
@@ -89,8 +89,8 @@ async function read(id: string): Promise<{ arrangement: Arrangement; title: stri
  * The Arrangement a Song is made as, by its name: read, checked and found makeable, or refused with the reason. It is asked before the mind is woken, for the one a Song
  * that begins would take and for the one a Song in the middle was begun as.
  */
-export async function chosen(id: string): Promise<Chosen> {
-  const { arrangement, title } = await read(id)
+export async function chosen(id: string, home = arrangementsHome): Promise<Chosen> {
+  const { arrangement, title } = await read(id, home)
   const parts = await readParts()
   const activeParts = new Set(parts.filter(({ state }) => state === 'active').map(({ part }) => part.id))
   const reason = unmet(arrangement, undefined, activeParts)
@@ -133,17 +133,25 @@ export function drawFrom(pool: readonly Weighted[], song: string | bigint, rando
  * How the Studio chooses an Arrangement for each new Song: pinned to `pinned` when given (checked upfront), or drawn by weight across every active makeable
  * Arrangement otherwise. Checked before the mind is woken.
  */
-export async function chooser(pinned?: string): Promise<{ take: (song: bigint) => Take; byId: (id: string) => Promise<Chosen>; summary: string }> {
+export async function chooser(
+  pinned?: string,
+  { maxIterations, home = arrangementsHome }: { maxIterations?: number; home?: string } = {},
+): Promise<{ take: (song: bigint) => Take; byId: (id: string) => Promise<Chosen>; summary: string }> {
   const cache = new Map<string, Chosen>()
   const byId = async (id: string) => {
     const cached = cache.get(id)
     if (cached) return cached
-    const one = await chosen(id)
+    const one = await chosen(id, home)
     cache.set(id, one)
     return one
   }
   if (pinned !== undefined) {
     const one = await byId(pinned)
+    if (maxIterations !== undefined && one.iterations > maxIterations) {
+      throw new Error(
+        `the Arrangement "${one.arrangement.id}" lasts ${one.iterations} iterations, but this Show allows at most ${maxIterations} per Song`,
+      )
+    }
     const take = takeOf(one)
     return {
       take: () => take,
@@ -151,7 +159,8 @@ export async function chooser(pinned?: string): Promise<{ take: (song: bigint) =
       summary: `the Arrangement "${take.id}", ${take.iterations} iteration${take.iterations > 1 ? 's' : ''} long`,
     }
   }
-  const pool = await poolOf()
+  const all = await poolOf(home)
+  const pool = maxIterations !== undefined ? all.filter((one) => one.iterations <= maxIterations) : all
   if (pool.length === 0) throw new Error('there is no active, makeable Arrangement with weight above 0 to draw from')
   for (const one of pool) cache.set(one.arrangement.id, one)
   const total = pool.reduce((sum, { weight }) => sum + weight, 0)

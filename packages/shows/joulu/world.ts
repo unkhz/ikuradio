@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+import { finnishNumberToWords } from 'song'
 import { easyTides } from 'tides'
 import type { ShowWorld } from '../lib/types.js'
 
@@ -180,10 +182,12 @@ export const jouluWorld: ShowWorld = {
   instruments: jouluInstruments,
   textures: jouluTextures,
   bandGuidance:
-    'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep the band warm, wintry, and unmistakably seasonal — favouring bells, celesta, organ, brass chorale, kantele, harp, felt piano, chamber strings, sleigh bells, or cozy fireside jazz.',
+    'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep the band warm, wintry, and unmistakably seasonal — favouring bells, celesta, organ, brass chorale, kantele, harp, felt piano, chamber strings, sleigh bells, or cozy fireside jazz. Choose ionian (bright major) for joyful, playful, sparkling, or festive Christmas moods, and aeolian (natural minor) for hushed, nostalgic, candlelit, or reflective Christmas Eve moods.',
   weatherGuidance:
     'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. Keep every new mood description rooted in winter light, Nordic Christmas Eve stillness, hearth warmth, snow, candlelight, seasonal scents, or festive winter music.',
   defaultLanguage: 'fi',
+  maxIterationsPerSong: 1,
+  arrangementsDir: fileURLToPath(new URL('./arrangements/', import.meta.url)),
   tides: easyTides,
   perspectives: {
     always: ['language-finnish'],
@@ -203,7 +207,23 @@ export const jouluWorld: ShowWorld = {
     ],
   },
   lyricGuidance:
-    'Tämä on ikuradio Joulu — pohjoismainen ja suomalainen jouluradio. Kirjoita lämpimässä, rauhallisessa joulun hengessä: kynttilänvalo, lumi kuusien oksilla, jouluyön hiljaisuus, tähdet, lämpö sisällä, glögin ja piparkakun tuoksu, muistot ja ikuinen joululaulu.',
+    'Tämä on ikuradio Joulu — pohjoismainen ja suomalainen joulukalenteri-jouluradio. Jokainen laulu on yksi joulukalenterin luukku, jonka kuuntelija avaa. Kirjoita lämpimässä, rauhallisessa joulun hengessä: kynttilänvalo, lumi kuusien oksilla, jouluyön hiljaisuus, tähdet, lämpö sisällä, glögin ja piparkakun tuoksu, muistot ja joulun odotus.',
+  chorus: {
+    countBy: 'song',
+    opening: (n) => `Avataan joulun luukku ${finnishNumberToWords(n)},`,
+    guidance:
+      'Tämä on ikuradio Joulun joulukalenterin kertosäe. Jokainen laulu on joulukalenterin luukku, jonka kuuntelija avaa. Kirjoita lämmöllä joulun odotuksesta, luukun takaa avautuvasta yllätyksestä, kynttilänvalosta ja joululaulusta.',
+    linePrompts: [
+      'kertoo omin sanoin, kuinka kuuntelija avaa uuden joulukalenterin luukun ja joulu lähestyy.',
+      'kuvaa lämpimästi mitä luukun takaa paljastuu — valoa, lunta, kynttilää tai joulun sävelen.',
+      'kutsuu kuuntelijan joulun rauhaan ja avatun luukun lauluun.',
+    ],
+    fallback: [
+      'taas joulun taika herää {rhyme},',
+      'kynttilän valo lämpimänä hohtaa,',
+      'kuule kun joulun luukku avautuu...',
+    ],
+  },
   extraSeeds: {
     spoken: [
       'Hiljainen lumi lepää kuusien oksilla, ja kynttilä valaisee pimeän ikkunan.',
@@ -248,16 +268,16 @@ export const jouluWorld: ShowWorld = {
       'tämä sävel lämmittää meitä...',
     ].join('\n'),
     chorus: [
-      'Tämä on laulu, kierros yksi,',
-      'jouluyö soi lauluksi,',
-      'kynttilän valo kantaa meidät,',
-      'kuule joululaulu, se on ikuinen...',
+      'Avataan joulun luukku yksi,',
+      'taas joulun taika herää lauluksi,',
+      'kynttilän valo lämpimänä hohtaa,',
+      'kuule kun joulun luukku avautuu...',
     ].join('\n'),
     finalChorus: [
-      'Tämä on laulu, valkea tie,',
-      'kynttilän lämpö kotiin vie,',
+      'Uusi luukku aukeaa valoon,',
+      'kynttilän lämpö saapuu taloon,',
       'joulurauha jää sydämeen,',
-      'kuule joululaulu, se on ikuinen...',
+      'kuule kun joulun luukku avautuu...',
     ].join('\n'),
   },
 }

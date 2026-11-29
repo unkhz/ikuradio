@@ -207,24 +207,30 @@ export function thinkingInstruction(
     worn = { openings: [], words: [] },
     first = false,
     lang = 'en',
+    temporary = false,
   }: {
     attention?: string
     worn?: { openings: readonly string[]; words: readonly string[] }
     first?: boolean
     lang?: 'en' | 'fi'
+    temporary?: boolean
   } = {},
 ) {
   if (lang === 'fi') {
     return [
-      'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.',
+      temporary
+        ? 'Olet lauluntekijä, joka juuri kirjoitti uuden suomenkielisen laulun sanat.'
+        : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.',
       `Olet juuri kirjoittanut uuden suomenkielisen laulun sanat tunnelmassa: ${weather.join(' ja ')}. Syöte on laulun sanat.`,
       'Kirjoita muistiin yksi oma ajatuksesi tästä laulusta suomeksi, jotta muistat sen herätessäsi uudelleen.',
-      'Sano yksi yksinkertainen, konkreettinen havainto: yksi sana, kuva tai hiljainen yksityiskohta laulusta. Ei suuria julistuksia ikuisuudesta.',
+      'Sano yksi yksinkertainen, konkreettinen havainto: yksi sana, kuva tai hiljainen yksityiskohta laulusta. Ei suuria julistuksia.',
       'Yksi tai kaksi lyhyttä lausetta omalla äänelläsi. Ei runomuotoa eikä loppusointuja.',
     ].join('\n')
   }
   return [
-    'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it.',
+    temporary
+      ? 'You are the songwriter who has just written the words of a new song.'
+      : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it.',
     `You have just written the words of a new song, in the weather of ${weather.join(' and ')}. The input is its words.`,
     first ? 'You have never written a thought down before.' : '',
     'Write down one thought of your own, for yourself to remember when you wake again, and for anyone who listens to read.',
@@ -254,12 +260,12 @@ export async function writeThought(
   words: string,
   weather: readonly string[],
   own: readonly string[] = [],
-  { attention = attentions[0], lang = 'en' }: { attention?: string; lang?: 'en' | 'fi' } = {},
+  { attention = attentions[0], lang = 'en', temporary = false }: { attention?: string; lang?: 'en' | 'fi'; temporary?: boolean } = {},
 ): Promise<string | undefined> {
   // the newest thoughts are not shown to the mind: shown them, it writes them
   // again in other words; it is told only what it has worn out
   const worn = wornOut(own)
-  const instruction = thinkingInstruction(weather, { attention, worn, first: own.length === 0, lang })
+  const instruction = thinkingInstruction(weather, { attention, worn, first: own.length === 0, lang, temporary })
   let unsuitable = 0
   let unreachable = 0
   while (unsuitable < patience && unreachable < patience) {

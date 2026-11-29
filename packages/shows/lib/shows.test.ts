@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { samplePalette, sampleSparks } from 'mood'
 import { defaults, perspectivesFor } from 'perspectives'
+import { modifyingInstruction, namingInstruction, rememberingInstruction, thinkingInstruction } from 'song'
 import { applyTides, easyTides, readTides } from 'tides'
 import { countSyllables } from 'vocals'
 import { createDemoHandler } from '../demo.js'
@@ -114,6 +115,42 @@ describe('joulu musical world & Christmas bands', () => {
       expect(perspectives.some((p) => p.slug === 'language-finnish')).toBe(true)
       for (const p of perspectives) expect(excluded.has(p.slug)).toBe(false)
     }
+  })
+
+  it('configures joulukalenteri chorus (1 song = 1 door) and removes forever-song framing for temporary shows', async () => {
+    expect(jouluWorld.maxIterationsPerSong).toBe(1)
+    expect(jouluWorld.chorus?.countBy).toBe('song')
+    expect(jouluWorld.chorus?.opening?.(1n)).toBe('Avataan joulun luukku yksi,')
+    expect(jouluWorld.chorus?.opening?.(24n)).toBe('Avataan joulun luukku kaksikymmentäneljä,')
+    expect(await countSyllables(jouluWorld.chorus!.opening!(1n), 'fi')).toBe(9)
+    expect(jouluWorld.arrangementsDir).toBeDefined()
+
+    // Ensure no "forever / never ends" language leaks into jouluWorld or temporary-show prompts
+    const worldStrings = [
+      jouluWorld.lyricGuidance,
+      jouluWorld.chorus?.guidance,
+      ...(jouluWorld.chorus?.linePrompts ?? []),
+      ...(jouluWorld.chorus?.fallback ?? []),
+      jouluWorld.firstLyrics?.chorus,
+      jouluWorld.firstLyrics?.finalChorus,
+    ].join('\n')
+    expect(worldStrings.toLowerCase()).not.toMatch(/ikuin|never ends|goes on and on/)
+
+    const tempPrompts = [
+      namingInstruction(['kynttilänvalo'], { lang: 'fi', temporary: true }),
+      namingInstruction(['candlelight'], { lang: 'en', temporary: true }),
+      modifyingInstruction(['kynttilänvalo'], 'Valo', 'fi', true),
+      modifyingInstruction(['candlelight'], 'Light', 'en', true),
+      thinkingInstruction(['kynttilänvalo'], { lang: 'fi', temporary: true }),
+      thinkingInstruction(['candlelight'], { lang: 'en', temporary: true }),
+      rememberingInstruction({ own: ['a candle on the sill'], heard: [] }, undefined, true),
+    ]
+    for (const p of tempPrompts) {
+      expect(p.toLowerCase()).not.toMatch(/never ends|ikuisesti/)
+    }
+    // Main show prompts remain unchanged
+    expect(namingInstruction(['rain'], { lang: 'en' })).toContain('song that never ends')
+    expect(namingInstruction(['sade'], { lang: 'fi' })).toContain('ikuisesti jatkuvan laulun')
   })
 })
 

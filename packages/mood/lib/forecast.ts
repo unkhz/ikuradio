@@ -24,7 +24,7 @@ const schema = {
   required: ['description'],
 }
 
-const instruction = `You are the weather of a song that never ends. Its mood is a blend of a few short descriptions: a sound or style of music, a place, a thing, a feeling, a moment in time.
+const instructionFor = (themed: boolean) => `${themed ? 'You are the atmosphere curator of a themed radio show.' : 'You are the weather of a song that never ends.'} Its mood is a blend of a few short descriptions: a sound or style of music, a place, a thing, a feeling, a moment in time.
 
 One description is leaving the mood. Offer exactly one new description to take its place. It can be a musical style, a vivid physical place, an object, a natural phenomenon, or a sharp feeling. Be concrete and varied — avoid generic poetic fillers.
 
@@ -69,7 +69,8 @@ export async function forecast({
 }: ForecastOptions): Promise<string | undefined> {
   const avoid = [...staying, ...leaving, ...remembered]
   const sparks = sampleSparks(avoid, Math.random, { world })
-  const activeInstruction = world?.weatherGuidance ? `${instruction}\n\n${world.weatherGuidance}` : instruction
+  const base = instructionFor(Boolean(world))
+  const activeInstruction = world?.weatherGuidance ? `${base}\n\n${world.weatherGuidance}` : base
   const input = [
     `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
     `Leaving: ${leaving.join(' + ')}`,

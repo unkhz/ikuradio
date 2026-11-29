@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
-import { readArrangements, readParts, readTracks, type Arrangement } from 'parts'
+import { partsById, readArrangements, readParts, readTracks, type Arrangement } from 'parts'
+import { jouluWorld } from 'shows'
+import { askedOf } from './asking.js'
 import { chosen, chooser, drawFrom, iterationsOfArrangement, poolOf, takeOf, unmet, type Weighted } from './arrangement.js'
 
 const records = await readParts()
@@ -154,5 +156,58 @@ describe('weighted deterministic Arrangement selection', () => {
       expect(counts.get(id)!).toBeGreaterThan(65)
       expect(counts.get(id)!).toBeLessThan(140)
     }
+  })
+
+  it('enforces maxIterations cap on both weighted draws and pinned arrangements', async () => {
+    const single = await chooser(undefined, { maxIterations: 1 })
+    for (let s = 1n; s <= 100n; s++) {
+      const take = single.take(s)
+      expect(take.iterations).toBe(1)
+      expect(take.id).not.toBe('the-song')
+    }
+    await expect(chooser('the-song', { maxIterations: 1 })).rejects.toThrow('allows at most 1 per Song')
+  })
+
+  it('loads Joulu show-owned arrangements exclusively: 5 warm single-iteration Christmas carols with choruses and no drums', async () => {
+    const dir = jouluWorld.arrangementsDir!
+    const pool = await poolOf(dir)
+    expect(pool.map(({ arrangement, weight }) => [arrangement.id, weight])).toEqual([
+      ['joulukirkko', 2],
+      ['joululaulu', 3],
+      ['jouluyon-tarina', 1],
+      ['kynttilavalssi', 2],
+      ['tonttumarssi', 2],
+    ])
+    const partMap = await partsById()
+    for (const entry of pool) {
+      const { arrangement, iterations } = entry
+      // 1 Song = 1 Iteration = 1 joulukalenterin luukku
+      expect(iterations).toBe(1)
+      // Every Joulu arrangement has an Advent calendar chorus
+      expect(arrangement.instances.some((inst) => inst.part === 'chorus')).toBe(true)
+      // Easy traditional listening: no tribal/trance drums, no pressed shouting, no dark sub-bass drones
+      expect(arrangement.tracks ?? []).not.toContain('drums')
+      for (const block of arrangement.blocks ?? []) {
+        expect(block.track).not.toBe('drums')
+        if (block.track === 'voice') expect(block.parameters?.breath).not.toBe('pressed')
+        if (block.track === 'drone') expect(block.parameters?.octave).not.toBe(-1)
+      }
+      // Timeline resolves cleanly through Studio's asking pipeline
+      const asking = askedOf(arrangement, tracks, undefined, 78, partMap)
+      expect(asking.passes).toHaveLength(1)
+      expect(asking.passes[0]!.beds.length).toBeGreaterThanOrEqual(5)
+      expect(asking.passes[0]!.guides.length).toBeGreaterThanOrEqual(5)
+    }
+
+    // Chooser scoped to jouluWorld draws exclusively from the 5 Joulu arrangements
+    const pick = await chooser(undefined, { home: dir, maxIterations: jouluWorld.maxIterationsPerSong })
+    const drawn = new Set<string>()
+    for (let s = 1n; s <= 100n; s++) {
+      const take = pick.take(s)
+      expect(take.iterations).toBe(1)
+      drawn.add(take.id)
+    }
+    expect([...drawn].sort()).toEqual(['joulukirkko', 'joululaulu', 'jouluyon-tarina', 'kynttilavalssi', 'tonttumarssi'])
+    await expect(chooser('the-song', { home: dir })).rejects.toThrow('cannot be read')
   })
 })

@@ -66,6 +66,7 @@ const {
 const roomForMemories = Math.max(0, MIND_CONTEXT - 1100)
 
 const show = activeShow()
+const temporary = show.id !== 'main'
 const showMemory = show.id === 'main' ? 'memory' : `memory/shows/${show.id}`
 
 /** Where the mind keeps its own thoughts, beside the diary: a file a month. */
@@ -120,7 +121,10 @@ const endsSong = ({ iteration, song }: Iteration) =>
 
 // the Arrangement the Song is made as, before the mind is woken: pinned by `ARRANGEMENT`, popped from the manual production queue when beginning a new Song,
 // or drawn by weight across active makeable Arrangements — each read, checked and found makeable, or refused here, plainly
-const pick = await chooser(ARRANGEMENT)
+const pick = await chooser(ARRANGEMENT, {
+  ...(show.world?.arrangementsDir ? { home: show.world.arrangementsDir } : {}),
+  ...(show.world?.maxIterationsPerSong !== undefined ? { maxIterations: show.world.maxIterationsPerSong } : {}),
+})
 const middle = await diary.lastPage().then((page) => page?.song)
 const inMiddle = Boolean(middle && wakesAt - BigInt(middle.began) < BigInt(middle.lasts))
 if (inMiddle && middle?.arrangement !== undefined) await pick.byId(middle.arrangement)
@@ -157,10 +161,10 @@ await mind.wake(peekedLang === 'fi' ? PORO_MODEL : undefined)
 // what the mind remembers at this sitting, as much as fits: its own thoughts,
 // and, now and then, the robot's, heard as if by telepathy
 const own = (await readThoughts(thoughtsDir)).map(({ thought }) => thought)
-const hears = own.length < newborn || wrongness(`telepathy:${wakesAt}`)() < telepathy
+const hears = !temporary && (own.length < newborn || wrongness(`telepathy:${wakesAt}`)() < telepathy)
 const memories = await recall({
   own,
-  heard: await readMemories(),
+  heard: temporary ? [] : await readMemories(),
   hears,
   room: roomForMemories,
   random: wrongness(`memories:${wakesAt}`),
@@ -178,6 +182,7 @@ const { compose } = await composer(diary, {
   variationCount: VARIATION_COUNT,
   rate: SYLLABLES_PER_SECOND,
   memories,
+  temporary,
   ...(queued ? { queued } : {}),
   ...(show.world ? { world: show.world } : {}),
 })
@@ -197,6 +202,7 @@ const thought = await writeThought(
   {
     attention: attentions[Math.floor(wrongness(`attention:${composed[0].song.number}`)() * attentions.length)],
     lang: songLang,
+    temporary,
   },
 ).catch((error: Error) => {
   console.warn(`the mind kept no thought: ${error.message}`)
@@ -214,7 +220,7 @@ const named =
     composed.map(({ lyrics }) => words(lyrics).map(({ content }) => content).join('\n\n')).join('\n\n'),
     composed[0].mood.descriptions,
     taken,
-    { lang: songLang },
+    { lang: songLang, temporary },
   ).catch((error: Error) => {
     console.warn(`the mind gave the Song no name: ${error.message}`)
     return undefined

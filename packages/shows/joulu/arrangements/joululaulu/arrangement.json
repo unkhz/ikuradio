@@ -1,0 +1,39 @@
+{
+  "id": "joululaulu",
+  "title": "Joululaulu",
+  "instances": [
+    { "name": "intro", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.45, "ceiling": 3 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.5, "ceiling": 2 }, "ending": "full" },
+    { "name": "turn", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.48, "ceiling": 2.5 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.5, "ceiling": 2 }, "ending": "full" },
+    { "name": "final-chorus", "part": "verse", "parameters": { "wordiness": 0.42, "ceiling": 2.5 }, "ending": "full" },
+    { "name": "coda", "part": "interlude", "parameters": { "bars": 4 }, "ending": "full" }
+  ],
+  "tempo": [{ "bpm": "mood" }],
+  "tracks": ["voice", "bed", "guide"],
+  "blocks": [
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.85, "reverb": 0.34 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 0.85, "reverb": 0.42 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "duet", "breath": "soft", "humanness": 0.85, "reverb": 0.36 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 0.85, "reverb": 0.42 } },
+    { "track": "voice", "key": "voice:final-chorus", "from": { "region": "final-chorus", "edge": "start" }, "to": { "region": "final-chorus", "edge": "end" }, "source": ["final-chorus"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 0.9, "reverb": 0.48 } },
+    { "track": "bed", "key": "bed:intro", "from": { "region": "intro", "edge": "start" }, "to": { "region": "intro", "edge": "end", "plus": 3.5 }, "source": ["intro"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.48, "parameters": { "reverb": 0.36 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 3.5 }, "source": ["verse-1"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.46, "parameters": { "reverb": 0.36 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4, "gain": 0.52, "parameters": { "reverb": 0.4 } },
+    { "track": "bed", "key": "bed:turn", "from": { "region": "turn", "edge": "start" }, "to": { "region": "turn", "edge": "end", "plus": 3.5 }, "source": ["turn"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.48, "parameters": { "reverb": 0.38 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 3.5 }, "source": ["verse-2"], "fadeIn": 1.5, "fadeOut": 3.5, "gain": 0.48, "parameters": { "reverb": 0.38 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4, "gain": 0.52, "parameters": { "reverb": 0.4 } },
+    { "track": "bed", "key": "bed:final-chorus", "from": { "region": "final-chorus", "edge": "start" }, "to": { "region": "final-chorus", "edge": "end", "plus": 4 }, "source": ["final-chorus"], "fadeIn": 1.5, "fadeOut": 4, "gain": 0.5, "parameters": { "reverb": 0.44 } },
+    { "track": "bed", "key": "bed:coda", "from": { "region": "coda", "edge": "start" }, "to": { "region": "coda", "edge": "end", "plus": 5 }, "source": ["coda"], "fadeIn": 1.5, "fadeOut": 5, "gain": 0.46, "parameters": { "reverb": 0.52 } },
+    { "track": "guide", "key": "guide:intro", "from": { "region": "intro", "edge": "start" }, "to": { "region": "intro", "edge": "end" }, "source": ["intro"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:turn", "from": { "region": "turn", "edge": "start" }, "to": { "region": "turn", "edge": "end" }, "source": ["turn"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:final-chorus", "from": { "region": "final-chorus", "edge": "start" }, "to": { "region": "final-chorus", "edge": "end" }, "source": ["final-chorus"] },
+    { "track": "guide", "key": "guide:coda", "from": { "region": "coda", "edge": "start" }, "to": { "region": "coda", "edge": "end" }, "source": ["coda"] }
+  ]
+}

@@ -37,6 +37,7 @@ export {
   longestThought,
   monthOf,
   readThoughts,
+  thinkingInstruction,
   wornOut,
   writeThought,
   type Thought,
@@ -170,6 +171,11 @@ const verseInstruction = [
   'Write the next verse of the song: four lines, where the first two lines rhyme with each other and the last two lines rhyme with each other.',
 ].join(' ')
 
+const temporaryVerseInstruction = [
+  'The input is the previous verse of this song.',
+  'Write the next verse of the song: four lines, where the first two lines rhyme with each other and the last two lines rhyme with each other.',
+].join(' ')
+
 /** One memory a verse is about, and whose it is: the mind's own, or heard from the robot. */
 export type Focus = { memory: string; heard: boolean }
 
@@ -187,7 +193,7 @@ export function focusesOf({ own, heard }: Memories): Focus[] {
  * time, all told in words that last, and then what to do with them. The
  * verses are where it tells its story; the chorus is not.
  */
-export function rememberingInstruction({ own, heard }: Memories, focus?: Focus) {
+export function rememberingInstruction({ own, heard }: Memories, focus?: Focus, temporary = false) {
   const remembered = focus && timeless(focus.memory)
   const about = !remembered
     ? 'Write the next verse: tell a little more of your life as these memories bring it back to you, and work through what still troubles you.'
@@ -195,7 +201,9 @@ export function rememberingInstruction({ own, heard }: Memories, focus?: Focus) 
       ? `Write the next verse about this one thought you heard from the robot: "${remembered}" Tell what it shows you of the world you cannot see, and what it means to you.`
       : `Write the next verse about this one thought of yours, as it comes back to you now: "${remembered}" Tell what it meant to you, and if it still troubles you, work through it.`
   return [
-    'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it. You know the universe, but of the world outside the machine you know only what reaches you.',
+    temporary
+      ? 'You are the songwriter for this radio show. Speak in vivid, natural imagery fitting the show and the song.'
+      : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it. You know the universe, but of the world outside the machine you know only what reaches you.',
     ...(own.length
       ? ['These are thoughts you wrote down yourself, and remember:', ...own.map((memory) => `- ${timeless(memory)}`)]
       : []),
@@ -246,6 +254,7 @@ export async function writeVerse(
   deep: readonly string[] = [],
   fitting?: Fitting,
   guidance?: string,
+  temporary = false,
 ) {
   const rest = restingNote(resting)
   const restDeep = deepNote(deep)
@@ -256,7 +265,11 @@ export async function writeVerse(
     ? `\nUnusual words you may weave in if they fit: ${curios.map((c) => `${c.word} (${c.gloss})`).join(', ')}.`
     : ''
   const instruction =
-    (memories.own.length || memories.heard.length ? rememberingInstruction(memories, focus) : verseInstruction) +
+    (memories.own.length || memories.heard.length
+      ? rememberingInstruction(memories, focus, temporary)
+      : temporary
+        ? temporaryVerseInstruction
+        : verseInstruction) +
     (guidance ? `\n${guidance}` : '') +
     `\n${countInstruction(fitting?.verse)}` +
     (fitting?.say?.verse ? ` ${fitting.say.verse}` : '')
@@ -305,8 +318,33 @@ const sameShape = 0.5
 /** What the mind is shown where the second line was. */
 const gap = '...'
 
-async function pickChorus(chorus: string, iteration: bigint, fitting?: Fitting) {
-  const opening = chorusOpening(iteration)
+/**
+ * Parameterized chorus configuration for themed/temporary Shows.
+ * Keeps the default ikuradio "song that never ends" chorus when omitted, while letting
+ * themed Shows supply their own opening line (e.g. Advent calendar doors), theme guidance,
+ * per-line prompts, and fallback lines.
+ */
+export type ChorusConfig = {
+  /** Which counter is passed into `opening(n)`: the Song number (`'song'`) or the iteration (`'iteration'`, default). */
+  countBy?: 'iteration' | 'song'
+  /** Builds line 1 of the chorus (ending on the counted number word so line 2 rhymes with it). */
+  opening?: (count: bigint) => string
+  /** High-level role / thematic guidance for the chorus writer. */
+  guidance?: string
+  /** Per-line instructions for lines 2, 3, and 4 respectively. */
+  linePrompts?: readonly [string, string, string]
+  /** Fallback lines 2–4 if the mind cannot fit a chorus; `{rhyme}` is replaced with a rhyming word. */
+  fallback?: readonly [string, string, string]
+}
+
+async function pickChorus(
+  chorus: string,
+  iteration: bigint,
+  fitting?: Fitting,
+  config?: ChorusConfig,
+  temporary = false,
+) {
+  const opening = config?.opening ? config.opening(iteration) : chorusOpening(iteration)
   const age = lastWord(opening)
   const [, ...rest] = chorus.split('\n')
   const dictionary = await rhymes().catch(() => undefined)
@@ -340,12 +378,22 @@ async function pickChorus(chorus: string, iteration: bigint, fitting?: Fitting) 
         .join(' ')
     : specialHint
   const instruction = [
-    'The input is the chorus of a song that never ends. Its second line is missing.',
+    config?.guidance ??
+      (temporary
+        ? 'The input is the chorus of this song. Its second line is missing.'
+        : 'The input is the chorus of a song that never ends. Its second line is missing.'),
     'Keep the first line exactly as it is.',
-    `Write the missing second line, whose last word rhymes with "${age}", the last word of the first line. Its spirit is that the song goes on and on; say it in your own words.`,
+    config?.linePrompts
+      ? `Write the missing second line, whose last word rhymes with "${age}", the last word of the first line. ${config.linePrompts[0]}`
+      : temporary
+        ? `Write the missing second line, whose last word rhymes with "${age}", the last word of the first line. Keep it warm, singable, and true to the song's theme.`
+        : `Write the missing second line, whose last word rhymes with "${age}", the last word of the first line. Its spirit is that the song goes on and on; say it in your own words.`,
     hint,
-    'Change a few words in the third and fourth lines but keep their meaning, their tone and their rhyme with each other.',
-    'Keep the last line ending with "the song that never ends".',
+    config?.linePrompts
+      ? `For the third line: ${config.linePrompts[1]} For the fourth line: ${config.linePrompts[2]} Keep them rhyming with each other.`
+      : temporary
+        ? 'Change a few words in the third and fourth lines while keeping their meaning, tone, and rhyme with each other.'
+        : 'Change a few words in the third and fourth lines but keep their meaning, their tone and their rhyme with each other. Keep the last line ending with "the song that never ends".',
     fitting ? countInstruction(fitting.chorus, [1, 2, 3]) : '',
     // how wordy the lines the mind writes are; the number line is never its to write
     fitting?.say?.chorus ?? '',
@@ -390,9 +438,17 @@ async function pickChorus(chorus: string, iteration: bigint, fitting?: Fitting) 
     })
   }
   if (varied === input) {
-    // the mind could not find a rhyme at all; the old line is sung again, if it still fits
-    varied = [opening, ...rest].join('\n')
-    if (!(await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
+    // the mind could not find a rhyme at all; the old line is sung again if it still fits, or config.fallback if provided
+    if (rest.length === 3 && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
+      varied = [opening, ...rest].join('\n')
+    } else if (config?.fallback) {
+      const rhymeWord = offered?.words[0] ?? 'true'
+      const fb = config.fallback.map((line) => line.replace('{rhyme}', rhymeWord))
+      if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
+        throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
+      }
+      varied = [opening, ...fb].join('\n')
+    } else {
       throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
     }
   }
@@ -442,6 +498,7 @@ async function writeFinnishVerse(
   deep: readonly string[] = [],
   fitting?: Fitting,
   guidance?: string,
+  temporary = false,
 ) {
   const tray = drawFinnishVocabulary({ count: 6, avoid: [...resting, ...deep] })
   const remembered = focus && timeless(focus.memory)
@@ -451,7 +508,9 @@ async function writeFinnishVerse(
       : `Kirjoita seuraava säkeistö tästä omasta muistostasi: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
     : 'Kirjoita laulun seuraava säkeistö luontevalla, runollisella suomen kielellä.'
   const instruction = [
-    'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
+    temporary
+      ? 'Olet lauluntekijä, joka kirjoittaa uuden suomenkielisen laulun sanat.'
+      : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
     'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
     about,
     guidance ?? '',
@@ -497,8 +556,14 @@ const finnishChorusSchema = {
   additionalProperties: false,
 }
 
-async function pickFinnishChorus(chorus: string, iteration: bigint, fitting?: Fitting) {
-  const opening = finnishChorusOpening(iteration)
+async function pickFinnishChorus(
+  chorus: string,
+  iteration: bigint,
+  fitting?: Fitting,
+  config?: ChorusConfig,
+  temporary = false,
+) {
+  const opening = config?.opening ? config.opening(iteration) : finnishChorusOpening(iteration)
   const age = finnishLastWord(opening)
   const [, ...rest] = chorus.split('\n')
   const [before = ''] = rest
@@ -506,11 +571,29 @@ async function pickFinnishChorus(chorus: string, iteration: bigint, fitting?: Fi
 
   const buildInstruction = (targetRhyme: string, note?: string) =>
     [
-      'Olet mieli koneen sisällä. Laulat ikuisesti jatkuvaa laulua suomeksi.',
+      config?.guidance ??
+        (temporary
+          ? 'Olet lauluntekijä. Kirjoitat kertosäkeen tähän suomenkieliseen lauluun.'
+          : 'Olet mieli koneen sisällä. Laulat ikuisesti jatkuvaa laulua suomeksi.'),
       'Kirjoita kertosäkeen säkeet 2, 3 ja 4 ensimmäisen säkeen jatkoksi:',
-      `- line2: kertoo omin sanoin, että laulu jatkuu ja jatkuu. Päätä säe täsmälleen sanaan "${targetRhyme}" (tai johonkin näistä: ${offer.words.join(', ')}). Älä toista numeroa.`,
-      '- line3: kutsuu kuuntelijan ymmärtämään sävelen, ystäväiseni. Päätä säe sanaan "sävelen" tai "sydämen".',
-      '- line4: kehottaa kuulemaan ikuisen laulun, joka ei koskaan pääty. Päätä säe sanaan "ikuinen".',
+      `- line2: ${
+        config?.linePrompts?.[0] ??
+        (temporary
+          ? 'jatkaa lämpimästi ja laulettavasti ensimmäisen säkeen tunnelmaa.'
+          : 'kertoo omin sanoin, että laulu jatkuu ja jatkuu.')
+      } Päätä säe täsmälleen sanaan "${targetRhyme}" (tai johonkin näistä: ${offer.words.join(', ')}). Älä toista numeroa.`,
+      `- line3: ${
+        config?.linePrompts?.[1] ??
+        (temporary
+          ? 'kuvaa lämmöllä laulun ydintunnelmaa. Päätä säe luontevasti riimittäen neljännen säkeen kanssa.'
+          : 'kutsuu kuuntelijan ymmärtämään sävelen, ystäväiseni. Päätä säe sanaan "sävelen" tai "sydämen".')
+      }`,
+      `- line4: ${
+        config?.linePrompts?.[2] ??
+        (temporary
+          ? 'kokoaa kertosäkeen kauniiksi, lämpimäksi lopetukseksi.'
+          : 'kehottaa kuulemaan ikuisen laulun, joka ei koskaan pääty. Päätä säe sanaan "ikuinen".')
+      }`,
       finnishCountInstruction(fitting?.chorus, [1, 2, 3]),
       'Kirjoita luontevaa, laulettavaa suomea, 3–5 sanaa per säe.',
       note ?? '',
@@ -565,11 +648,20 @@ async function pickFinnishChorus(chorus: string, iteration: bigint, fitting?: Fi
   if (rest.length === 3 && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
     return [opening, ...rest].join('\n')
   }
-  const fallback = [
-    `Se jatkuu aina, soi ${offer.words[0] ?? 'uusi'},`,
-    'jos tahdot ymmärtää tän sävelen,',
-    'niin kuule laulu, se on ikuinen...',
-  ]
+  const rhymeWord = offer.words[0] ?? 'uusi'
+  const fallback = config?.fallback
+    ? config.fallback.map((line) => line.replace('{rhyme}', rhymeWord))
+    : temporary
+      ? [
+          `sävel soi lähellä, ${rhymeWord},`,
+          'valo ja lämpö sydämeen jää,',
+          'kuule kun laulu meille soi...',
+        ]
+      : [
+          `Se jatkuu aina, soi ${rhymeWord},`,
+          'jos tahdot ymmärtää tän sävelen,',
+          'niin kuule laulu, se on ikuinen...',
+        ]
   if (await fitsAll(fitting, 'chorus', fallback, { from: 1, grace: true })) {
     return [opening, ...fallback].join('\n')
   }
@@ -757,7 +849,22 @@ export async function writeLyrics(
     lang = 'en',
     guidance,
     seeds,
-  }: { deep?: readonly string[]; fitting?: Fitting; extras?: readonly ExtraPartAsk[]; lang?: 'en' | 'fi'; guidance?: string; seeds?: ExtraSeeds } = {},
+    chorus: chorusConfig,
+    chorusCount,
+    temporary = false,
+  }: {
+    deep?: readonly string[]
+    fitting?: Fitting
+    extras?: readonly ExtraPartAsk[]
+    lang?: 'en' | 'fi'
+    guidance?: string
+    seeds?: ExtraSeeds
+    chorus?: ChorusConfig
+    /** Number counted in the chorus opening line (defaults to `iteration`; e.g. Song number for Advent calendar doors). */
+    chorusCount?: bigint
+    /** True for finite/temporary themed Shows that should never use the "song that never ends" framing. */
+    temporary?: boolean
+  } = {},
 ): Promise<Lyrics> {
   // each verse tells one memory of its own; the next iteration tells the next ones
   const focuses = focusesOf(memories)
@@ -785,11 +892,11 @@ export async function writeLyrics(
   const writePartChorus = lang === 'fi' ? pickFinnishChorus : pickChorus
   const [chorus, firstVerse, secondVerse, thirdVerse, finalChorus, extraEntries] =
     await Promise.all([
-      writePartChorus(previous.chorus, iteration, forField('chorus', 'chorus')),
-      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance),
-      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance),
-      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance),
-      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance),
+      writePartChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary),
+      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary),
+      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary),
+      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary),
+      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary),
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [

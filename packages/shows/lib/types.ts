@@ -1,5 +1,6 @@
 import type { Session } from 'archive'
 import type { Mood, MoodWorld } from 'mood'
+import type { ChorusConfig } from 'song'
 import type { TideOverrides } from 'tides'
 
 /** Perspective policy for a themed Show. */
@@ -26,6 +27,12 @@ export type ShowWorld = MoodWorld & {
   defaultLanguage?: 'en' | 'fi'
   /** Optional guidance for the mind when writing this Show's lyrics. */
   lyricGuidance?: string
+  /** Optional parameterized chorus theme, opening line builder, and Advent/door counting mode. */
+  chorus?: ChorusConfig
+  /** Optional cap on iterations per Song (e.g. `1` for Advent calendar: 1 iteration = 1 Song = 1 door). */
+  maxIterationsPerSong?: number
+  /** Optional directory containing this Show's own Arrangements (replaces the global `packages/parts/arrangements/` pool). */
+  arrangementsDir?: string
   /** Optional show-specific seed / fallback lines per arrangement part (`spoken`, `refrain`, `pre-chorus`, `outro`, `default`). */
   extraSeeds?: Partial<Record<string, readonly string[]>>
   /** Optional opening seed lyrics for Song 1 of this Show. */
