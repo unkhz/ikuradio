@@ -161,10 +161,14 @@ await mind.wake(peekedLang === 'fi' ? PORO_MODEL : undefined)
 // what the mind remembers at this sitting, as much as fits: its own thoughts,
 // and, now and then, the robot's, heard as if by telepathy
 const own = (await readThoughts(thoughtsDir)).map(({ thought }) => thought)
-const hears = !temporary && (own.length < newborn || wrongness(`telepathy:${wakesAt}`)() < telepathy)
+const showMemories = show.world?.memoriesPath
+const heardSource = showMemories ? await readMemories(showMemories) : temporary ? [] : await readMemories()
+const hears =
+  heardSource.length > 0 &&
+  (showMemories !== undefined || own.length < newborn || wrongness(`telepathy:${wakesAt}`)() < telepathy)
 const memories = await recall({
   own,
-  heard: temporary ? [] : await readMemories(),
+  heard: heardSource,
   hears,
   room: roomForMemories,
   random: wrongness(`memories:${wakesAt}`),
@@ -172,7 +176,11 @@ const memories = await recall({
 })
 console.log(
   `the mind sits down with ${memories.own.length} thoughts of its own` +
-    (memories.heard.length ? `, and hears ${memories.heard.length} of the robot's` : ''),
+    (memories.heard.length
+      ? showMemories
+        ? `, and ${memories.heard.length} memories from ${show.site}'s book`
+        : `, and hears ${memories.heard.length} of the robot's`
+      : ''),
 )
 const { compose } = await composer(diary, {
   take: queuedTake ? () => queuedTake : pick.take,

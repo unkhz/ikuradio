@@ -188,6 +188,7 @@ export const jouluWorld: ShowWorld = {
   defaultLanguage: 'fi',
   maxIterationsPerSong: 1,
   arrangementsDir: fileURLToPath(new URL('./arrangements/', import.meta.url)),
+  memoriesPath: fileURLToPath(new URL('./thoughts.md', import.meta.url)),
   tides: easyTides,
   perspectives: {
     always: ['language-finnish'],

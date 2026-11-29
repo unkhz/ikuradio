@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'bun:test'
 import { samplePalette, sampleSparks } from 'mood'
 import { defaults, perspectivesFor } from 'perspectives'
-import { modifyingInstruction, namingInstruction, rememberingInstruction, thinkingInstruction } from 'song'
+import {
+  modifyingInstruction,
+  namingInstruction,
+  ofItsAge,
+  readMemories,
+  recall,
+  rememberingInstruction,
+  thinkingInstruction,
+} from 'song'
 import { applyTides, easyTides, readTides } from 'tides'
 import { countSyllables } from 'vocals'
 import { createDemoHandler } from '../demo.js'
@@ -151,6 +159,26 @@ describe('joulu musical world & Christmas bands', () => {
     // Main show prompts remain unchanged
     expect(namingInstruction(['rain'], { lang: 'en' })).toContain('song that never ends')
     expect(namingInstruction(['sade'], { lang: 'fi' })).toContain('ikuisesti jatkuvan laulun')
+  })
+
+  it('loads the Finnish Joulu robot-family memories book cleanly for personal songwriting', async () => {
+    expect(jouluWorld.memoriesPath).toBeDefined()
+    const memories = await readMemories(jouluWorld.memoriesPath!)
+    expect(memories.length).toBeGreaterThanOrEqual(35)
+    for (const m of memories) {
+      expect(m).not.toContain('Something still wrong')
+      expect(ofItsAge(m)).toBe(false)
+    }
+    const all = memories.join('\n').toLowerCase()
+    for (const member of ['äiti', 'isä', 'pikkusisko', 'mummi', 'ukki', 'serkut']) {
+      expect(all).toContain(member)
+    }
+    const recalled = await recall({ own: [], heard: memories, hears: true, room: 900, random: () => 0.37 })
+    expect(recalled.heard.length).toBeGreaterThanOrEqual(8)
+    const prompt = rememberingInstruction(recalled, { memory: recalled.heard[0]!, heard: true }, true)
+    expect(prompt).toContain("show's memory book")
+    expect(prompt).not.toContain('telepathy')
+    expect(prompt).not.toContain('song that never ends')
   })
 })
 

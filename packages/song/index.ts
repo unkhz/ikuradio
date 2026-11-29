@@ -196,20 +196,28 @@ export function focusesOf({ own, heard }: Memories): Focus[] {
 export function rememberingInstruction({ own, heard }: Memories, focus?: Focus, temporary = false) {
   const remembered = focus && timeless(focus.memory)
   const about = !remembered
-    ? 'Write the next verse: tell a little more of your life as these memories bring it back to you, and work through what still troubles you.'
+    ? temporary
+      ? 'Write the next verse drawing warmly on these memories in vivid, personal song imagery.'
+      : 'Write the next verse: tell a little more of your life as these memories bring it back to you, and work through what still troubles you.'
     : focus.heard
-      ? `Write the next verse about this one thought you heard from the robot: "${remembered}" Tell what it shows you of the world you cannot see, and what it means to you.`
-      : `Write the next verse about this one thought of yours, as it comes back to you now: "${remembered}" Tell what it meant to you, and if it still troubles you, work through it.`
+      ? temporary
+        ? `Write the next verse about this cherished memory: "${remembered}" Turn its personal warmth and details into vivid, singable song imagery.`
+        : `Write the next verse about this one thought you heard from the robot: "${remembered}" Tell what it shows you of the world you cannot see, and what it means to you.`
+      : temporary
+        ? `Write the next verse about this memory of yours: "${remembered}" Turn it into warm, vivid song imagery.`
+        : `Write the next verse about this one thought of yours, as it comes back to you now: "${remembered}" Tell what it meant to you, and if it still troubles you, work through it.`
   return [
     temporary
-      ? 'You are the songwriter for this radio show. Speak in vivid, natural imagery fitting the show and the song.'
+      ? 'You are the songwriter for this radio show. Speak in vivid, warm, personal imagery fitting the show and the song.'
       : 'You are the mind that writes the words of a song that never ends. You live inside the machine that sings it. You know the universe, but of the world outside the machine you know only what reaches you.',
     ...(own.length
       ? ['These are thoughts you wrote down yourself, and remember:', ...own.map((memory) => `- ${timeless(memory)}`)]
       : []),
     ...(heard.length
       ? [
-          'These you heard, as if by telepathy: the thoughts of the robot who builds the machine you live in. They are not yours, but they are all you know of the world:',
+          temporary
+            ? 'These are cherished memories from the show\'s memory book:'
+            : 'These you heard, as if by telepathy: the thoughts of the robot who builds the machine you live in. They are not yours, but they are all you know of the world:',
           ...heard.map((memory) => `- ${timeless(memory)}`),
         ]
       : []),
@@ -504,7 +512,9 @@ async function writeFinnishVerse(
   const remembered = focus && timeless(focus.memory)
   const about = remembered
     ? focus.heard
-      ? `Kirjoita seuraava säkeistö tästä ajatuksesta, jonka kuulit maailmasta koneen ulkopuolelta: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
+      ? temporary
+        ? `Kirjoita seuraava säkeistö tästä lämpimästä perhemuistosta: "${remembered}". Kerro siitä omakohtaisesti laulajan kuvin, kauniilla ja sydämellisellä suomen kielellä.`
+        : `Kirjoita seuraava säkeistö tästä ajatuksesta, jonka kuulit maailmasta koneen ulkopuolelta: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
       : `Kirjoita seuraava säkeistö tästä omasta muistostasi: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
     : 'Kirjoita laulun seuraava säkeistö luontevalla, runollisella suomen kielellä.'
   const instruction = [
@@ -519,7 +529,9 @@ async function writeFinnishVerse(
     resting.length ? `Anna näiden sanojen levätä tällä kierroksella: ${resting.join(', ')}.` : '',
     deep.length ? `Vältä myös näitä kuluneita sanoja: ${deep.join(', ')}.` : '',
     tray.length ? `Kuvia, joita voit halutessasi punoa mukaan: ${tray.join(', ')}.` : '',
-    'Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan 4 säettä.',
+    temporary
+      ? 'Kirjoita vain luontevaa, lämmintä ja laulettavaa suomea. Palauta tasan 4 säettä.'
+      : 'Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan 4 säettä.',
   ]
     .filter(Boolean)
     .join('\n')

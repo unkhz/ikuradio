@@ -33,6 +33,8 @@ export type ShowWorld = MoodWorld & {
   maxIterationsPerSong?: number
   /** Optional directory containing this Show's own Arrangements (replaces the global `packages/parts/arrangements/` pool). */
   arrangementsDir?: string
+  /** Optional path to a markdown file or directory of themed memories fed to the mind (replaces `thoughts/robot/` for this Show). */
+  memoriesPath?: string
   /** Optional show-specific seed / fallback lines per arrangement part (`spoken`, `refrain`, `pre-chorus`, `outro`, `default`). */
   extraSeeds?: Partial<Record<string, readonly string[]>>
   /** Optional opening seed lyrics for Song 1 of this Show. */
