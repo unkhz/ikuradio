@@ -12,6 +12,7 @@ import {
   finnishRhymesFor,
   finnishWordsRhyme,
   firstFinnishLyrics,
+  hasEnglishDrift,
 } from './lib/finnish.js'
 import { known } from './lib/known.js'
 import { leansDeep, leansOn, overlap, stemOf, worn } from './lib/wear.js'
@@ -31,6 +32,7 @@ export {
   finnishRhymesFor,
   finnishWordsRhyme,
   firstFinnishLyrics,
+  hasEnglishDrift,
 } from './lib/finnish.js'
 export {
   attentions,
@@ -555,12 +557,21 @@ async function writeFinnishVerse(
     leansOn(lines, resting) <= slips &&
     leansDeep(lines, deep) <= slips &&
     !lines.some(ofItsAge) &&
+    !lines.some(hasEnglishDrift) &&
     !lines.some((line) => matchesAvoided(line, avoid))
+
+  const adviseFinnish = async (lines: string[], grace = false) => {
+    const notes: string[] = []
+    if (lines.some(hasEnglishDrift)) notes.push('Kirjoita VAIN suomea — älä käytä yhtäkään englanninkielistä sanaa.')
+    const countNote = await finnishCounted(fitting, 'verse', lines, { grace })
+    if (countNote) notes.push(countNote)
+    return notes.length ? notes.join(' ') : undefined
+  }
 
   const written = await editVerse(input, instruction, 0.95, {
     minLength: 10,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
-    advise: (lines) => finnishCounted(fitting, 'verse', lines),
+    advise: (lines) => adviseFinnish(lines, false),
   })
   if (written !== input || !fitting) return written
 
@@ -568,7 +579,7 @@ async function writeFinnishVerse(
     patience: 4,
     minLength: 10,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true })),
-    advise: (lines) => finnishCounted(fitting, 'verse', lines, { grace: true }),
+    advise: (lines) => adviseFinnish(lines, true),
   })
   if (graced !== input) return graced
   if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
@@ -658,12 +669,13 @@ async function pickFinnishChorus(
       const end2 = finnishLastWord(tail[0]!)
       const rhymesOk = finnishWordsRhyme(end2, age, offer.suffix) || offer.words.includes(end2)
       const freshOk = grace || overlap(tail[0]!, before) < sameShape
-      const timelessOk = !tail.some(ofItsAge)
+      const timelessOk = !tail.some(ofItsAge) && !tail.some(hasEnglishDrift)
       const fitsOk = await fitsAll(fitting, 'chorus', tail, { from: 1, grace })
       if (rhymesOk && freshOk && timelessOk && fitsOk) {
         return [opening, ...tail].join('\n')
       }
       const parts: string[] = []
+      if (tail.some(hasEnglishDrift)) parts.push('Kirjoita VAIN suomea — älä käytä yhtäkään englanninkielistä sanaa.')
       if (!rhymesOk) parts.push(`Säkeen 2 viimeisen sanan ("${end2}") täytyy päättyä sanaan "${targetRhyme}" (riimi sanalle "${age}").`)
       const countNote = await finnishCounted(fitting, 'chorus', tail, { from: 1, grace })
       if (countNote) parts.push(countNote)
@@ -818,6 +830,7 @@ export async function writeExtraPart(
         ]
   ).join('\n')
   const accept = async (candidate: string[]) => {
+    if (lang === 'fi' && candidate.some(hasEnglishDrift)) return false
     if (spoken || !check) return true
     for (let i = 0; i < candidate.length; i++) {
       const verdict = await check(i, candidate[i]!)

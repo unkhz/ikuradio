@@ -76,9 +76,9 @@ const NUMBER_RHYMES: { match: string; suffix: string; words: readonly string[] }
   { match: 'yhdeksän', suffix: 'än', words: ['elämän', 'hämärän', 'syvän', 'tämän', 'kestävän', 'yön'] },
   { match: 'yksi', suffix: 'ksi', words: ['uudeksi', 'lauluksi', 'yöksi', 'miksi', 'ikuiseksi', 'syksy'] },
   { match: 'kaksi', suffix: 'ksi', words: ['lauluksi', 'uudeksi', 'yöksi', 'tähdeksi', 'miksi', 'hiljaiseksi'] },
-  { match: 'kolme', suffix: 'me', words: ['solme', 'ilme', 'lumme', 'soimme', 'kuljemme', 'laulumme'] },
+  { match: 'kolme', suffix: 'me', words: ['soimme', 'laulumme', 'kuljemme', 'ilme', 'valomme', 'lumme'] },
   { match: 'neljä', suffix: 'ä', words: ['väljä', 'selkä', 'kylmä', 'yhä', 'tyhjä', 'syvä'] },
-  { match: 'viisi', suffix: 'iisi', words: ['kiisi', 'hiisi', 'biisi', 'riisi', 'viisi', 'tiivis'] },
+  { match: 'viisi', suffix: 'si', words: ['kiisi', 'riisi', 'kuusi', 'uusi', 'valosi', 'paratiisi'] },
   { match: 'kuusi', suffix: 'uusi', words: ['uusi', 'huusi', 'luusi', 'kuusi', 'puusi', 'tuuli'] },
   { match: 'sataa', suffix: 'ataa', words: ['rataa', 'sataa', 'kattaa', 'jatkaa', 'matkaa', 'kantaa'] },
   { match: 'sata', suffix: 'ata', words: ['rata', 'kattaa', 'jatkaa', 'matka', 'rantaa', 'laulaa'] },
@@ -88,6 +88,18 @@ const NUMBER_RHYMES: { match: string; suffix: string; words: readonly string[] }
   { match: 'miljoona', suffix: 'ona', words: ['koko', 'sointuna', 'kotona', 'valona', 'lauluna', 'ilona'] },
   { match: 'nolla', suffix: 'olla', words: ['olla', 'polulla', 'valolla', 'laululla', 'ilolla', 'taivaalla'] },
 ]
+
+/**
+ * Common English words that never appear as standalone Finnish words.
+ * Used to catch bilingual models (like Poro) drifting into English when
+ * a Song's Mood descriptions are in English.
+ */
+const ENGLISH_DRIFT = /\b(?:the|and|in|on|of|with|from|under|over|through|into|that|this|these|those|their|your|our|for|was|were|are|have|has|will|would|could|should|there|where|when|while|night|light|snow|snowflakes|ice|frosty|winter|whisper|breeze|branches|evergreen|candle|flickers|gleam|glitters|moon|stars|warm|cold|dark|heart|song|forever|softly|gently|weight|copper)\b/i
+
+/** True if `text` contains English drift rather than pure Finnish. */
+export function hasEnglishDrift(text: string): boolean {
+  return ENGLISH_DRIFT.test(text)
+}
 
 /** Last word of a Finnish line, lowercase, preserving `ä / ö / å`. */
 export function finnishLastWord(line: string): string {
