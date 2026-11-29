@@ -1,20 +1,16 @@
 // Space, as the receiver hears it: what lies around a lost radio adrift
-// online, drawn as a matrix of dots behind the page. The receiver itself is
-// never shown; the page is the receiver. Nothing here answers to a touch.
+// online, powered by the shared multi-pass WebGL engine (`/shaders.js`).
 //
-// A scene is a field of light, sampled once per cell of the matrix: each
-// dot's size and colour are the light at its centre. Scenes are meant to
-// change and evolve; each Song tunes to one of them, and to a place within it,
-// both by its number alone, so a Song's space is always the same one and no two
-// Songs' are alike. ?scene=<name> holds one scene for looking at, and
-// ?time=<seconds> holds time still, at that moment, so that what is seen is
-// always the same picture.
+// Each Song tunes to one of seven cosmic scenes and a place within it by its
+// number alone. `?scene=<name>` pins a scene, `?time=<seconds>` freezes time,
+// and `?frost=<0..1>` (or `window.space.setFrost(amount)`) overlays the shared
+// optical frosted-glass shader over any cosmic scene.
+
+import { createSpaceRenderer } from '/shaders.js'
 
 const scenes = ['cloud', 'pillars', 'sunrise', 'early', 'formation', 'nebula', 'atmosphere']
 
-const vertex = `attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`
-
-const fragment = `
+const sceneFragment = `
 precision highp float;
 uniform vec2 u_resolution;
 uniform float u_time;
@@ -22,6 +18,7 @@ uniform float u_dpr;
 uniform float u_scene;
 uniform float u_seed;
 uniform vec2 u_place;
+uniform float u_frost;
 
 // how much of the far stars show: a planet in front of them hides them
 float gCover = 1.0;
@@ -40,9 +37,6 @@ float fbm(vec2 p) {
 }
 mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
-// a star cloud, seen from inside a galaxy's disk and close up: a fairly even
-// haze of countless faint stars, crossed by soft lanes of dust, with only a
-// hint of colour here and there. Nothing in it asks to be looked at.
 vec4 cloud(vec2 p, float t) {
   vec2 q = turn(0.6 + u_seed * 1.4) * p + vec2(t * 0.0015, 0.0) + u_seed * 7.0 + u_place;
   float band = fbm(q * 0.8);
@@ -55,8 +49,6 @@ vec4 cloud(vec2 p, float t) {
   return vec4(color, haze + blush * 0.3);
 }
 
-// pillars of dust rising out of the dark, lit from behind and above by the
-// nebula they are being carved from: dark columns, bright heads
 vec4 pillars(vec2 p, float t) {
   vec2 w = p + vec2(t * 0.002, 0.0);
   float glow = fbm(w * 1.3 + u_seed * 5.0 + u_place);
@@ -77,16 +69,12 @@ vec4 pillars(vec2 p, float t) {
     float cap = smoothstep(width + 0.03, width - 0.04, length((p - vec2(x + 0.08, top)) * vec2(1.0, 1.4)));
     float body = max(column, cap) * (0.75 + 0.25 * fbm(p * 7.0 + fi * 4.0));
     density = max(density, body);
-    // the edges facing the light glow where the dust is being worn away
     head = max(head, cap * smoothstep(top - 0.1, top + 0.05, p.y) + smoothstep(0.02, 0.0, abs(side)) * 0.5 * along * step(p.y, top));
   }
   vec3 color = nebula * light * (1.0 - 0.94 * density) + vec3(1.0, 0.82, 0.58) * head * light * 0.9;
   return vec4(color, light * (1.0 - 0.94 * density) + head * light * 0.7);
 }
 
-// a far sunrise: a black planet close by, its limb curving across the view,
-// and, behind its edge, a yellow sun about to rise, lighting the thin air
-// along the rim
 vec4 sunrise(vec2 p, float t) {
   vec2 pr = turn((u_seed - 0.5) * 0.5) * p;
   float R = 3.6 + 0.8 * hash(vec2(u_seed, 3.0));
@@ -108,8 +96,6 @@ vec4 sunrise(vec2 p, float t) {
   return vec4(color, clamp(amount, 0.0, 1.0));
 }
 
-// the first light, redshifted until it is red: a mottled, ancient glow, grainy
-// the way the first structure was, with far small galaxies sparse in it
 vec4 early(vec2 p, float t) {
   vec2 q = p * 1.6 + u_place + vec2(t * 0.001, 0.0);
   float broad = fbm(q * 0.9 + u_seed * 3.0);
@@ -126,8 +112,6 @@ vec4 early(vec2 p, float t) {
   return vec4(color, glow * 1.0 + galaxy * 0.6);
 }
 
-// ultraviolet from where stars are being born: violet filaments of hot gas,
-// magenta in the thick of it, and the blue-white knots of the new stars
 vec4 formation(vec2 p, float t) {
   vec2 q = p * 1.4 + u_place + vec2(t * 0.0012, 0.0);
   vec2 w = q + 0.6 * vec2(fbm(q + 2.0), fbm(q + 7.0));
@@ -139,8 +123,6 @@ vec4 formation(vec2 p, float t) {
   return vec4(color, 0.12 + 0.55 * fil + 0.6 * knot + 0.2 * haze);
 }
 
-// a nebula that glows green: oxygen lit by the stars in it, thick lanes of
-// dust crossing it, and a little red where hydrogen is at its edges
 vec4 greenNebula(vec2 p, float t) {
   vec2 q = p * 1.2 + u_place + vec2(t * 0.0012, 0.0);
   vec2 w = q + 0.8 * vec2(fbm(q * 0.9 + 1.0), fbm(q * 0.9 + 6.0));
@@ -152,9 +134,6 @@ vec4 greenNebula(vec2 p, float t) {
   return vec4(color, 0.1 + 0.8 * glow);
 }
 
-// the blue of the air of a planet, seen on its limb from far above: a thin
-// bright band at the edge, fading into space, and below it the dark planet,
-// its clouds faintly lit by the glow
 vec4 atmosphere(vec2 p, float t) {
   vec2 pr = turn((u_seed - 0.5) * 1.0 + 0.2) * p;
   float R = 5.0 + 1.5 * hash(vec2(u_seed, 2.0));
@@ -173,10 +152,7 @@ vec4 atmosphere(vec2 p, float t) {
 }
 
 void main() {
-  float spacing = 6.0 * u_dpr;
-  vec2 cell = floor(gl_FragCoord.xy / spacing);
-  vec2 centre = (cell + 0.5) * spacing;
-  vec2 p = (centre - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
   float t = u_time;
 
   vec4 light;
@@ -188,140 +164,25 @@ void main() {
   else if (u_scene < 5.5) light = greenNebula(p, t);
   else light = atmosphere(p, t);
 
-  // a glimmer: every dot is a star of its own, and each changes its light
-  // on its own, at its own pace; no two neighbours keep the same time
-  float own = hash(cell * 1.7 + 41.0);
-  float pace = 0.25 + 0.9 * hash(cell * 2.3 + 7.0);
-  light *= 0.82 + 0.3 * (0.5 + 0.5 * sin(t * pace + own * 6.2832));
-
-  // far stars, each fixed to its cell, each keeping its own time. A star
-  // never goes out: its light only wavers a little, unevenly, the way the
-  // air or the dust between makes it seem to
+  // Far stars occluded by planet limbs (gCover)
+  float spacing = 6.0 * u_dpr;
+  vec2 cell = floor(gl_FragCoord.xy / spacing);
   vec2 shelf = vec2(floor(u_seed * 100.0));
   float isStar = step(0.9965, hash(cell + shelf));
   float waver = 0.5 * sin(t * (0.2 + 0.5 * hash(cell * 5.7 + shelf)) + 6.2832 * hash(cell * 3.1 + shelf + 5.0))
               + 0.5 * sin(t * (0.07 + 0.2 * hash(cell * 8.3 + shelf)) + 6.2832 * hash(cell * 4.9 + shelf + 9.0));
   float stars = isStar * 0.7 * (0.85 + 0.15 * waver) * gCover;
-  vec3 color = light.rgb + vec3(0.85, 0.9, 1.0) * stars;
-  float energy = clamp(light.a + stars, 0.0, 1.0);
-
-  vec2 inCell = fract(gl_FragCoord.xy / spacing) - 0.5;
-  float radius = mix(0.06, 0.38, clamp(energy * 1.2, 0.0, 1.0));
-  float aa = 1.2 / spacing;
-  float dot = 1.0 - smoothstep(radius - aa, radius + aa, length(inCell));
-  // quiet enough that the words stay in front
-  gl_FragColor = vec4(color * dot * 0.55, 1.0);
-}`
-
-const canvas = document.getElementById('space')
-const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' })
-const still = window.matchMedia('(prefers-reduced-motion: reduce)')
-const params = new URLSearchParams(location.search)
-const asked = params.get('scene')
-const pinned = scenes.includes(asked) ? scenes.indexOf(asked) : undefined
-// ?time=<seconds> holds time still, at that moment
-const heldAt = params.has('time') && Number.isFinite(Number(params.get('time'))) ? Number(params.get('time')) : undefined
-
-let uniforms
-let scene = pinned ?? 0
-let seed = 0.37
-let place = [0, 0]
-let frame
-let last = 0
-const started = performance.now()
-
-function compile(type, source) {
-  const shader = gl.createShader(type)
-  gl.shaderSource(shader, source)
-  gl.compileShader(shader)
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
-  return shader
+  gl_FragColor = vec4(light.rgb + vec3(0.85, 0.9, 1.0) * stars, clamp(light.a + stars, 0.0, 1.0));
 }
+`
 
-function begin() {
-  const program = gl.createProgram()
-  gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex))
-  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment))
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program))
-  gl.useProgram(program)
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-  const at = gl.getAttribLocation(program, 'p')
-  gl.enableVertexAttribArray(at)
-  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0)
-  uniforms = Object.fromEntries(
-    ['resolution', 'time', 'dpr', 'scene', 'seed', 'place'].map((name) => [name, gl.getUniformLocation(program, `u_${name}`)]),
-  )
-}
-
-function fit() {
-  // never more pixels than a modest screen's worth: the dots are large anyway
-  const scale = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2_000_000 / (innerWidth * innerHeight)))
-  canvas.width = Math.round(innerWidth * scale)
-  canvas.height = Math.round(innerHeight * scale)
-  gl.viewport(0, 0, canvas.width, canvas.height)
-  gl.uniform2f(uniforms.resolution, canvas.width, canvas.height)
-  gl.uniform1f(uniforms.dpr, scale)
-  draw()
-}
-
-function draw(now = performance.now()) {
-  gl.uniform1f(uniforms.time, heldAt ?? (still.matches ? 0 : (now - started) / 1000))
-  gl.uniform1f(uniforms.scene, scene)
-  gl.uniform1f(uniforms.seed, seed)
-  gl.uniform2f(uniforms.place, place[0], place[1])
-  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-}
-
-// slow light needs few frames: about twenty a second
-function drift(now) {
-  frame = requestAnimationFrame(drift)
-  if (now - last < 50) return
-  last = now
-  draw(now)
-}
-
-function play() {
-  cancelAnimationFrame(frame)
-  if (heldAt === undefined && !still.matches && !document.hidden) frame = requestAnimationFrame(drift)
-}
-
-if (gl) {
-  try {
-    begin()
-    fit()
-    play()
-    addEventListener('resize', fit)
-    document.addEventListener('visibilitychange', play)
-    still.addEventListener('change', () => {
-      draw()
-      play()
-    })
-  } catch (error) {
-    console.warn(`space stays dark: ${error.message}`)
-  }
-}
-
-/** A number mixed until its bits are no longer where they were: the same number always gives the same one. */
-function mix(n) {
-  n = Math.imul(n ^ (n >>> 16), 0x85ebca6b)
-  n = Math.imul(n ^ (n >>> 13), 0xc2b2ae35)
-  return (n ^ (n >>> 16)) >>> 0
-}
-
-/**
- * Tunes space to a Song: each Song lies somewhere of its own, a scene and a place and a seed
- * that only its number decides, so the same Song always has the same space, and no two have it alike.
- */
-window.space = {
-  tune(song) {
-    if (!uniforms) return
-    const n = Number(BigInt(song) % 4294967291n) >>> 0
-    const [a, b, c, d] = [mix(n + 1), mix(n + 0x9e3779b9), mix(n ^ 0x7f4a7c15), mix(n * 31 + 7)]
-    seed = (a % 100000) / 100000
-    place = [((b % 100000) / 100000 - 0.5) * 80, ((c % 100000) / 100000 - 0.5) * 80]
-    if (pinned === undefined) scene = d % scenes.length
-    draw()
-  },
-}
+window.space = createSpaceRenderer({
+  canvas: document.getElementById('space'),
+  scenes,
+  sceneFragment,
+  nightBg: [0.0, 0.0, 0.0],
+  dotGain: 0.55,
+  initialSeed: 0.37,
+  frostForScene: () => 0.0,
+  starsForScene: () => 0.0,
+})
