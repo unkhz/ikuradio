@@ -5,6 +5,7 @@ import type { ShowWorld } from '../lib/types.js'
 
 /** Christmas & Nordic winter instrumental bands for MusicGen and local demos. */
 export const jouluBands = [
+  'soft warm muted orchestral strings, lute, and felt upright piano',
   'nordic brass chorale with celesta, sleigh bells, and warm cathedral reverb',
   'felt upright piano, Finnish kantele, and hushed chamber strings in snow',
   'wooden church pipe organ, french horn, and delicate tubular bells',
@@ -187,10 +188,10 @@ export const jouluTextures = [
 /** The musical & atmospheric world of `joulu.ikurad.io`. */
 export const jouluWorld: ShowWorld = {
   firstMood: {
-    descriptions: ['kynttilänvalo lumessa', 'pohjoinen vaskikoraali'],
+    descriptions: ['lumihiutaleen kuiskaus', 'huopapianon talvialkusoitto'],
     character: {
       mode: 'aeolian',
-      tempo: 76,
+      tempo: 88,
       sound: jouluBands[0],
       voice: { lead: 'female', breath: 'soft' },
     },
