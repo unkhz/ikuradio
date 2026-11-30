@@ -10,7 +10,7 @@ import { run } from './exec.js'
 import { humanize } from './humanize.js'
 import { composeScat } from './scat.js'
 import { firstChoir, throatOf } from './singers.js'
-import { throatName } from './throat.js'
+import { revision, throatName } from './throat.js'
 
 const home = new URL('../.chimera/', import.meta.url).pathname
 const native = `${home}target/release/chimera`
@@ -31,7 +31,7 @@ function samplesOf(file: string) {
 
 describe('the throat', () => {
   it('is named by its revision and its patch', () => {
-    expect(throatName()).toMatch(/^69107ba\+[0-9a-f]{12}$/)
+    expect(throatName()).toMatch(new RegExp(`^${revision.slice(0, 7)}\\+[0-9a-f]{12}$`))
   })
 
   it.skipIf(!built)('sings a take in a Receiver exactly as the Studio sings it', async () => {
