@@ -584,12 +584,12 @@ async function answer(request: Request): Promise<Response> {
 
   if (url.pathname === '/tactus') {
     if (show.calendar) {
-      const { now, preview, overrideDay } = calendarTimeFor(url, show.calendar)
-      const revealed = revealedDoors(show.calendar, now, overrideDay)
-      const available = calendarRevealed(show.calendar, now, overrideDay)
+      const { now: calendarAt, preview, overrideDay } = calendarTimeFor(url, show.calendar)
+      const revealed = revealedDoors(show.calendar, calendarAt, overrideDay)
+      const available = calendarRevealed(show.calendar, calendarAt, overrideDay)
       const todayAiring = available.at(-1)
       const firstAiring = available[0]
-      const nextReveal = overrideDay === undefined ? nextRevealAt(show.calendar, now) : null
+      const nextReveal = overrideDay === undefined ? nextRevealAt(show.calendar, calendarAt) : null
       const describeDoor = async (a: Airing | undefined) => {
         if (!a) return null
         const held = await summary(a.song)
@@ -602,7 +602,8 @@ async function answer(request: Request): Promise<Response> {
         }
       }
       return json({
-        now,
+        // Always return the real ticking clock for Receiver Tactus sync (never a frozen ?reveal= date)
+        now: calendarNow(),
         show: show.id,
         mode: 'calendar',
         archive,
