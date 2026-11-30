@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
  * its own patch. Both are now at the latest, 0dc13f8, which the scientist heard
  * sing less metallically than c24945a.
  */
-export const revision = 'd20c3f095d110d566173ece6370bc3914ec20223'
+export const revision = '8ffc69a5362543efbddc343879632db842004ebf'
 export const repository = 'https://github.com/unkhz/chimera-vocal-synth'
 
 /** The song's change to Chimera. */
@@ -39,7 +39,7 @@ export function throatName() {
  * Studio to fit the words to the room they have, and in a Receiver to say
  * them. Move it on purpose, and listen.
  */
-export const speechRevision = 'd20c3f095d110d566173ece6370bc3914ec20223'
+export const speechRevision = '8ffc69a5362543efbddc343879632db842004ebf'
 
 /** The speaking throat's change to Chimera. */
 export const speechPatchFile = new URL('../speech.patch', import.meta.url).pathname
