@@ -1,0 +1,12 @@
+{
+  "name": "cloudflare",
+  "version": "1.0.0",
+  "description": "Cloudflare Workers and edge configuration for ikuradio (archive.ikurad.io CDN proxy)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev:archive": "npx --yes wrangler dev --config archive/wrangler.jsonc",
+    "dry-run:archive": "npx --yes wrangler deploy --dry-run --config archive/wrangler.jsonc",
+    "deploy:archive": "npx --yes wrangler deploy --config archive/wrangler.jsonc"
+  }
+}

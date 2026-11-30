@@ -25,6 +25,10 @@
         "vocals": "workspace:*",
       },
     },
+    "packages/cloudflare": {
+      "name": "cloudflare",
+      "version": "1.0.0",
+    },
     "packages/composer": {
       "name": "composer",
       "version": "1.0.0",
@@ -198,6 +202,8 @@
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
     "cli": ["cli@workspace:packages/cli"],
+
+    "cloudflare": ["cloudflare@workspace:packages/cloudflare"],
 
     "composer": ["composer@workspace:packages/composer"],
 

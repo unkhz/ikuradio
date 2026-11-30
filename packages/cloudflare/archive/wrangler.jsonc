@@ -1,0 +1,25 @@
+{
+  // Cloudflare Worker backing https://archive.ikurad.io/
+  // Streams public Archive objects (recordings, sessions, manifests) from Hetzner
+  // Object Storage with edge caching, Brotli compression, and CORS headers.
+  "name": "ikuradio-archive",
+  "main": "index.ts",
+  "compatibility_date": "2026-11-30",
+  "routes": [
+    {
+      "pattern": "archive.ikurad.io",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "ORIGIN": "https://hel1.your-objectstorage.com/ikuradio"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}
