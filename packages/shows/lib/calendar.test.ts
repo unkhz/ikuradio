@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { nextRevealAt, parseCalendarDay, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
+import { calendarClock, nextRevealAt, parseCalendarDay, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
 import type { ShowCalendar } from './types.js'
 
 const jouluCalendar: ShowCalendar = {
@@ -54,5 +54,19 @@ describe('calendar time-based reveal (Europe/Helsinki midnight)', () => {
     expect(parseCalendarDay('abc')).toBeUndefined()
     expect(parseCalendarDay('0')).toBe(0)
     expect(parseCalendarDay('5')).toBe(5)
+  })
+
+  it('ticks a virtual calendarClock forward across midnight FI time for local rollover testing', () => {
+    let real = 1_000_000
+    const clock = calendarClock('2026-11-30T21:59:55.000Z', () => real)
+    expect(revealedDoors(jouluCalendar, clock())).toBe(0)
+    expect(nextRevealAt(jouluCalendar, clock())).toBe(Date.parse('2026-11-30T22:00:00.000Z'))
+    // 4 seconds later → 23:59:59 FI time → still 0
+    real += 4_000
+    expect(revealedDoors(jouluCalendar, clock())).toBe(0)
+    // 1 more second later → 00:00:00 FI time Dec 1 → Door 1 opens!
+    real += 1_000
+    expect(revealedDoors(jouluCalendar, clock())).toBe(1)
+    expect(nextRevealAt(jouluCalendar, clock())).toBe(Date.parse('2026-12-01T22:00:00.000Z'))
   })
 })

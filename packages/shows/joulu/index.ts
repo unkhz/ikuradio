@@ -28,6 +28,7 @@ export const jouluShow: Show = {
     startDay: 1,
     doors: 24,
     timeZone: 'Europe/Helsinki',
+    doorLabel: 'Luukku',
   },
   visuals: {
     scenes: [

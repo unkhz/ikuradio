@@ -21,7 +21,72 @@ const here = () => performance.timeOrigin + performance.now()
 const now = () => here() + offset
 
 const calendarMode = document.querySelector('meta[name="show-mode"]')?.content === 'calendar'
+const doorLabel = document.querySelector('meta[name="show-door-label"]')?.content || (calendarMode ? 'Day' : 'Song')
 let calendarInfo
+let stateSyncTimer
+
+/** Applies state changes from `/tactus` (calendar reveals, updated songs, front-page reloads). */
+function applyTactusState(tactus) {
+  if (tactus.mode === 'calendar') {
+    const prev = calendarInfo
+    const changed =
+      !prev ||
+      prev.revealed !== tactus.revealed ||
+      prev.today?.song !== tactus.today?.song ||
+      prev.today?.slug !== tactus.today?.slug
+    calendarInfo = tactus
+    if (changed) {
+      // Invalidate cached songs dialog so newly revealed doors appear immediately
+      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+      if (typeof songsDialog !== 'undefined' && songsDialog?.open) loadOptions()
+      if (typeof listening === 'undefined' || !listening) {
+        if (!replay && !playlist) {
+          tellReplay()
+          if (tactus.today) {
+            tuneSpace(tactus.today.song)
+            if (!looking && preloading?.song !== tactus.today.song) {
+              const old = preloading
+              old?.ready?.then?.((r) => r?.prepared && songs.delete(r.prepared.place))
+              preloading = { song: tactus.today.song, ready: readyReplay(BigInt(tactus.today.song), false).catch(() => undefined) }
+            }
+            revealPlay()
+          } else {
+            const prep = document.getElementById('preparing')
+            if (prep) prep.hidden = true
+            document.getElementById('play').hidden = true
+          }
+          if (typeof panel !== 'undefined' && panel && !panel.hidden) tellDetails()
+        }
+      }
+    }
+  }
+  scheduleStateSync(tactus)
+}
+
+/**
+ * Generic Receiver state refresh scheduler: keeps front-page state and releases
+ * fresh without needing an active live Tactus loop. When the Radio provides
+ * `refreshAt` (e.g. a calendar Show's next midnight reveal), wakes right past
+ * that moment on the Radio's clock, clamping each timer hop to 60s so laptop
+ * sleep and tab throttling never drift past a reveal.
+ */
+function scheduleStateSync(tactus) {
+  clearTimeout(stateSyncTimer)
+  stateSyncTimer = undefined
+  if (typeof listening !== 'undefined' && listening) return
+  if (typeof capturing !== 'undefined' && capturing) return
+  if (typeof looking !== 'undefined' && looking) return
+  const target = tactus?.refreshAt ?? tactus?.nextRevealAt
+  const delay =
+    typeof target === 'number' && Number.isFinite(target)
+      ? Math.max(400, Math.min(60_000, Math.ceil(target - now() + 350)))
+      : 60_000
+  stateSyncTimer = setTimeout(() => {
+    if (typeof listening !== 'undefined' && listening) return
+    if (document.hidden) return
+    askRadio().catch(() => scheduleStateSync(calendarInfo))
+  }, delay)
+}
 
 async function askRadio() {
   const sent = here()
@@ -31,8 +96,8 @@ async function askRadio() {
   samples.push({ rtt: got - sent, offset: tactus.now - (sent + got) / 2 })
   if (samples.length > 12) samples.shift()
   offset = samples.reduce((best, s) => (s.rtt < best.rtt ? s : best)).offset
-  if (tactus.mode === 'calendar') calendarInfo = tactus
   noticeVersions(tactus)
+  applyTactusState(tactus)
   return tactus
 }
 
@@ -99,6 +164,11 @@ function prepareReload() {
     .catch(() => {})
     .finally(() => {
       queued.ready = true
+      if (typeof listening === 'undefined' || !listening) {
+        if (typeof capturing === 'undefined' || !capturing) {
+          if (queued.radio) reloadForUpdate({ resume: false })
+        }
+      }
     })
 }
 
@@ -129,17 +199,19 @@ function takeUpdate(then) {
 }
 
 let reloading = false
-async function reloadForUpdate() {
+async function reloadForUpdate({ resume = true } = {}) {
   if (reloading) return
   reloading = true
   try {
     const { release } = await fetch(`${radio}/tactus`, { cache: 'no-store' }).then((r) => r.json())
     sessionStorage.setItem('ikuradio:reloaded', release)
   } catch {}
-  // the page that comes back carries on listening by itself, where the listener was: not the front page, waiting for a click
-  try {
-    sessionStorage.setItem('ikuradio:resume', String(Date.now()))
-  } catch {}
+  // when listening, the reloaded page carries on by itself; on the front page it stays waiting for a click
+  if (resume) {
+    try {
+      sessionStorage.setItem('ikuradio:resume', String(Date.now()))
+    } catch {}
+  }
   location.reload()
 }
 
@@ -1601,10 +1673,10 @@ function tellDetails() {
     const statusText = playlist
       ? 'playlist, soon'
       : replay
-        ? `Song ${replay.number}, soon`
+        ? `${doorLabel} ${replay.number}, soon`
         : calendarMode
           ? calendarInfo?.today
-            ? `Day ${number(calendarInfo.today.song)}, ready`
+            ? `${doorLabel} ${number(calendarInfo.today.song)}, ready`
             : 'waiting for midnight'
           : 'nothing yet'
     details.replaceChildren(row('receiving', statusText))
@@ -1900,8 +1972,8 @@ function songRow(song, index) {
   const about = song.mood ? `${song.mood.join(' + ')} · ${Math.round(song.seconds / 60)} min${song.on && search.q ? ' · live' : ''}` : '…'
   // a Song is linked by the name it was given; a Song with no name is not linked
   const link = Object.assign(document.createElement('a'), latest ? { href: '/' } : song.slug && { href: `/s/${song.song}/${song.slug}` })
-  link.append(document.createTextNode(latest ? 'tune to live' : song.name ?? `${calendarMode ? 'Day' : 'Song'} ${number(song.song)}`))
-  link.append(span('mood', `${calendarMode ? 'Day' : 'Song'} ${number(song.song)} · ${about}`))
+  link.append(document.createTextNode(latest ? 'tune to live' : song.name ?? `${doorLabel} ${number(song.song)}`))
+  link.append(span('mood', `${doorLabel} ${number(song.song)} · ${about}`))
   item.append(link)
   return item
 }
@@ -2093,12 +2165,12 @@ function tellReplay() {
         ? `Playlist · ${playlist.items.length} song${playlist.items.length === 1 ? '' : 's'}`
         : 'Playlist'
     } else if (replay) {
-      offered.textContent = `${calendarMode ? 'Day' : 'Song'} ${replay.number}${replay.name ? ` · ${replay.name}` : ''}`
+      offered.textContent = `${doorLabel} ${replay.number}${replay.name ? ` · ${replay.name}` : ''}`
     } else if (calendarMode) {
       if (calendarInfo?.today) {
-        offered.textContent = `Day ${number(calendarInfo.today.song)}${calendarInfo.today.name ? ` · ${calendarInfo.today.name}` : ''}`
+        offered.textContent = `${doorLabel} ${number(calendarInfo.today.song)}${calendarInfo.today.name ? ` · ${calendarInfo.today.name}` : ''}`
       } else if (calendarInfo && calendarInfo.revealed === 0) {
-        offered.textContent = 'Day 1 opens Dec 1 at 00:00 Finland time'
+        offered.textContent = `${doorLabel} 1 opens Dec 1 at 00:00 Finland time`
       } else {
         offered.textContent = ''
       }
@@ -2217,11 +2289,11 @@ async function carryOn(song) {
   }
 }
 
-/** On a calendar Show, starts playing from Day 1 with autoplay enabled through all revealed doors. */
+/** On a calendar Show, starts playing from Luukku/Day 1 with autoplay enabled through all revealed doors. */
 async function autoplayFromStart() {
   const mine = generation
   setAutoplay(true)
-  waiting('starting from day 1')
+  waiting(`starting from ${doorLabel} 1`)
   try {
     const tactus = calendarInfo?.first ? calendarInfo : await askRadio()
     if (mine !== generation) return
@@ -2480,7 +2552,7 @@ async function listenAgain(output, audioContext) {
     return
   }
   if (!ready.aired) {
-    weather(output, calendarMode ? `Day ${named} has not opened yet` : `Song ${named} has not been received yet`)
+    weather(output, calendarMode ? `${doorLabel} ${named} has not opened yet` : `Song ${named} has not been received yet`)
     waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
     return
   }
@@ -2751,6 +2823,8 @@ async function listenPlaylist(output, audioContext) {
 
 /** The first click: the page may sound from now on, and takes up the playlist, Song asked for, today's calendar Song, or live. */
 async function listen() {
+  clearTimeout(stateSyncTimer)
+  stateSyncTimer = undefined
   promoClock = Date.now()
   // a promo's recording begins here: Rezzy is already in place, not walking on from an empty screen
   if (capturing && !introOff) rezzy.comeIn(true)
@@ -2774,7 +2848,7 @@ async function listen() {
       tellReplay()
       return listenAgain(listening.output, listening.audioContext)
     }
-    weather(listening.output, 'Day 1 opens Dec 1 at 00:00 Finland time')
+    weather(listening.output, `${doorLabel} 1 opens Dec 1 at 00:00 Finland time`)
     waiting('come back at midnight Finland time')
     return
   }
@@ -2858,17 +2932,9 @@ if (preloadingPlaylist) {
       }
     })
 } else if (calendarMode && !replay && !playlist) {
-  // On a calendar Show's front page, fetch today's revealed door, tune its background, and preload it
+  // On a calendar Show's front page, fetch today's revealed door, tune its background, preload it,
+  // and let `applyTactusState` / `scheduleStateSync` keep the page live across midnight reveals
   Promise.race([askRadio().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 4000))])
-    .then((tactus) => {
-      if (tactus?.today) {
-        tuneSpace(tactus.today.song)
-        if (!looking) {
-          const idx = BigInt(tactus.today.song)
-          preloading = { song: tactus.today.song, ready: readyReplay(idx, false).catch(() => undefined) }
-        }
-      }
-    })
     .finally(() => {
       tellReplay()
       if (calendarInfo?.today) {
@@ -2877,10 +2943,19 @@ if (preloadingPlaylist) {
         const prep = document.getElementById('preparing')
         if (prep) prep.hidden = true
       }
+      if (!stateSyncTimer) scheduleStateSync(calendarInfo)
     })
 } else {
   revealPlay()
+  if (!capturing && !looking) scheduleStateSync()
 }
+
+// Re-sync front-page state immediately when returning to a visible tab (e.g. after midnight or laptop sleep)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !listening && !capturing && !looking) {
+    askRadio().catch(() => scheduleStateSync(calendarInfo))
+  }
+})
 
 // a page reloaded for an update carries on listening by itself. Where the browser will not sound without
 // a touch, it listens in silence and says so, and sounds at the first touch.

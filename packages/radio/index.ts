@@ -30,6 +30,7 @@ import { getEnv } from 'tools'
 import {
   activeShow,
   archiveUrlForShow,
+  calendarClock,
   nextRevealAt,
   parseCalendarDay,
   resolveShow,
@@ -69,6 +70,7 @@ const tactus = new Tactus(await remember())
 
 const defaultShow = activeShow()
 const calendarDay = parseCalendarDay(process.env.CALENDAR_DAY)
+const calendarNow = calendarClock(process.env.CALENDAR_START)
 
 /** Where the Radio reads the Archive from, and where it sends Receivers to fetch. */
 const reading = archiveUrlForShow(archiveAddress(), defaultShow)
@@ -80,13 +82,13 @@ const calendarCatalog = new Map<string, Airing>()
 const calendarAll = (): Airing[] =>
   [...calendarCatalog.values()].sort((a, b) => (BigInt(a.song) < BigInt(b.song) ? -1 : BigInt(a.song) > BigInt(b.song) ? 1 : 0))
 
-function calendarRevealed(calendar: ShowCalendar, nowMs = Date.now()): Airing[] {
+function calendarRevealed(calendar: ShowCalendar, nowMs = calendarNow()): Airing[] {
   const limit = BigInt(revealedDoors(calendar, nowMs, calendarDay))
   if (limit <= 0n) return []
   return calendarAll().filter((a) => BigInt(a.song) <= limit)
 }
 
-function isSongRevealed(show: Show, song: string, nowMs = Date.now()): boolean {
+function isSongRevealed(show: Show, song: string, nowMs = show.calendar ? calendarNow() : Date.now()): boolean {
   if (!/^[1-9]\d{0,399}$/.test(song)) return false
   if (show.calendar) {
     return BigInt(song) <= BigInt(revealedDoors(show.calendar, nowMs, calendarDay))
@@ -442,8 +444,8 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   // only a Song that has aired (or been revealed on a calendar Show) is told about: nothing from the future
   let card: Card | undefined
   if (song !== undefined) {
-    card = isSongRevealed(show, `${song}`, Date.now()) ? await cardFor(`${song}`) : undefined
-    title = card ? headlineOf(card, site) : `Song ${song.toLocaleString('en')} · ${site}`
+    card = isSongRevealed(show, `${song}`) ? await cardFor(`${song}`) : undefined
+    title = card ? headlineOf(card, site) : `${show.calendar?.doorLabel ?? 'Song'} ${song.toLocaleString('en')} · ${site}`
     // and excerpted by its intro, the words Rezzy says of it, when an intro has been made
     if (card) description = excerptOf(card)
   }
@@ -465,7 +467,12 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
     `<meta name="twitter:title" content="${escaped(title)}" />`,
     `<meta name="twitter:description" content="${escaped(description)}" />`,
   ].join('\n    ')
-  const told = speak(aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description), card, origin + url.pathname)
+  const told = speak(
+    aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
+    card,
+    origin + url.pathname,
+    show.calendar?.doorLabel ?? 'Song',
+  )
   return new Response(told, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' },
   })
@@ -475,9 +482,8 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
 async function resolvePlaylist(slug: string, show: Show): Promise<{ entries: PlaylistEntry[] } | 'missing' | 'unknown'> {
   const ids = decodePlaylist(slug)
   if (!ids) return 'missing'
-  const now = Date.now()
   for (const song of ids) {
-    if (!isSongRevealed(show, song, now)) return 'missing'
+    if (!isSongRevealed(show, song)) return 'missing'
   }
   const unique = [...new Set(ids)]
   const loaded = new Map<string, Card>()
@@ -555,12 +561,13 @@ async function answer(request: Request): Promise<Response> {
   const archive = sending
 
   if (url.pathname === '/tactus') {
-    const now = Date.now()
     if (show.calendar) {
+      const now = calendarNow()
       const revealed = revealedDoors(show.calendar, now, calendarDay)
       const available = calendarRevealed(show.calendar, now)
       const todayAiring = available.at(-1)
       const firstAiring = available[0]
+      const nextReveal = calendarDay === undefined ? nextRevealAt(show.calendar, now) : null
       const describeDoor = async (a: Airing | undefined) => {
         if (!a) return null
         const held = await summary(a.song)
@@ -581,7 +588,10 @@ async function answer(request: Request): Promise<Response> {
         archiveVersion,
         revealed,
         totalDoors: show.calendar.doors,
-        nextRevealAt: calendarDay === undefined ? nextRevealAt(show.calendar, now) : null,
+        doorLabel: show.calendar.doorLabel ?? 'Day',
+        nextRevealAt: nextReveal,
+        // Generic Receiver scheduled state refresh: wake up right when the next door opens
+        refreshAt: nextReveal,
         today: await describeDoor(todayAiring),
         first: await describeDoor(firstAiring),
         playing: null,
@@ -589,7 +599,7 @@ async function answer(request: Request): Promise<Response> {
       })
     }
     return json({
-      now,
+      now: Date.now(),
       show: show.id,
       archive,
       // the versions a Receiver compares with what it holds
@@ -604,7 +614,7 @@ async function answer(request: Request): Promise<Response> {
     // Songs that have aired (or been revealed on a calendar Show), newest first: nothing before its time
     const before = url.searchParams.get('before')
     const count = Math.min(30, Math.max(1, Number(url.searchParams.get('count')) || 12))
-    const now = Date.now()
+    const now = show.calendar ? calendarNow() : Date.now()
     const source = show.calendar ? calendarRevealed(show.calendar, now) : tactus.history.filter((a) => endOf(a) <= now)
     const aired = source
       .filter((a) => !before || !/^\d{1,400}$/.test(before) || BigInt(a.song) < BigInt(before))
@@ -617,7 +627,7 @@ async function answer(request: Request): Promise<Response> {
     const song = url.searchParams.get('song') ?? ''
     if (!/^\d{1,400}$/.test(song)) return json({ error: 'a Song is asked for by its number' }, 400)
     if (show.calendar) {
-      const available = calendarRevealed(show.calendar, Date.now())
+      const available = calendarRevealed(show.calendar, calendarNow())
       const next = available.find((a) => BigInt(a.song) > BigInt(song))
       if (!next) return json({ done: true })
       const held = await summary(next.song)
@@ -638,7 +648,7 @@ async function answer(request: Request): Promise<Response> {
   if (url.pathname === '/songs/options') {
     if (cache && cached) {
       try {
-        const now = Date.now()
+        const now = show.calendar ? calendarNow() : Date.now()
         const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, calendarDay)) } : undefined
         return json(await cache.options(searchOf(url), now, scope))
       } catch (error) {
@@ -653,7 +663,7 @@ async function answer(request: Request): Promise<Response> {
   if (url.pathname === '/songs/page') {
     // every Song received (or time-revealed on a calendar Show) so far, newest first,
     // found in the cache by what was asked; without it, from memory, all of them
-    const now = Date.now()
+    const now = show.calendar ? calendarNow() : Date.now()
     const requested = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
     const count = Math.min(50, Math.max(1, Math.floor(Number(url.searchParams.get('count')) || 12)))
     const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, calendarDay)) } : undefined
@@ -684,7 +694,7 @@ async function answer(request: Request): Promise<Response> {
 
   if (url.pathname === '/pulse') {
     if (show.calendar) {
-      const now = Date.now()
+      const now = calendarNow()
       const revealed = revealedDoors(show.calendar, now, calendarDay)
       const available = calendarRevealed(show.calendar, now)
       return json({
@@ -720,7 +730,7 @@ async function answer(request: Request): Promise<Response> {
     for (const [slug, song] of Object.entries(names ?? {})) slugs.set(song, slug)
     const origin = `${request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)}://${request.headers.get('host') ?? url.host}`
     const received = show.calendar
-      ? calendarRevealed(show.calendar, Date.now()).map((a) => a.song)
+      ? calendarRevealed(show.calendar, calendarNow()).map((a) => a.song)
       : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
     return new Response(sitemapOf(origin, received, introduced, slugs), {
       headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
@@ -760,7 +770,7 @@ async function answer(request: Request): Promise<Response> {
   // nothing of a Song it does not link.
   const asked = addressAsked(url.pathname)
   if (asked) {
-    if (show.calendar && !isSongRevealed(show, asked.song, Date.now())) {
+    if (show.calendar && !isSongRevealed(show, asked.song)) {
       return new Response(null, { status: 404 })
     }
     const got = asked.song !== '0' ? await sessionOf(asked.song) : 'missing'
@@ -796,7 +806,9 @@ async function answer(request: Request): Promise<Response> {
 const calendarBanner = defaultShow.calendar
   ? calendarDay !== undefined
     ? ` [calendar override: day ${calendarDay}/${defaultShow.calendar.doors}]`
-    : ` [calendar: ${defaultShow.calendar.timeZone} midnight, ${revealedDoors(defaultShow.calendar)}/${defaultShow.calendar.doors} revealed]`
+    : process.env.CALENDAR_START
+      ? ` [calendar clock from ${process.env.CALENDAR_START}: ${revealedDoors(defaultShow.calendar, calendarNow())}/${defaultShow.calendar.doors} revealed]`
+      : ` [calendar: ${defaultShow.calendar.timeZone} midnight, ${revealedDoors(defaultShow.calendar, calendarNow())}/${defaultShow.calendar.doors} revealed]`
   : ''
 console.log(`The Radio (${defaultShow.site}${calendarBanner}) is on, on port ${SERVER_PORT}, reading the Archive at ${reading}`)
 

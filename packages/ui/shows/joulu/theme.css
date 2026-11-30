@@ -192,8 +192,7 @@ p.weather {
 #offered,
 #preparing,
 #play,
-#promo .address,
-.joulu-season-badge {
+#promo .address {
   font-family: var(--font-matrix);
   font-variation-settings: 'ROND' 100;
 }
@@ -302,20 +301,6 @@ p.weather {
   width: min(88vw, 520px, 68vh);
   height: auto;
   margin-top: -0.5em;
-}
-
-.joulu-season-badge {
-  margin: 0.35rem 0 0;
-  font-size: clamp(0.75rem, 1.5vw, 0.92rem);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--weather);
-  text-align: center;
-}
-
-.joulu-season-badge span {
-  color: var(--glow);
 }
 
 #tune {

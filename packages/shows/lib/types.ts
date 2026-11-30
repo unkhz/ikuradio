@@ -106,6 +106,8 @@ export type ShowCalendar = {
   doors: number
   /** IANA timezone whose local midnight reveals each new Song (e.g. `'Europe/Helsinki'`). */
   timeZone: string
+  /** Optional display label for each door/song number (e.g. `'Luukku'`; defaults to `'Day'`). */
+  doorLabel?: string
 }
 
 /**

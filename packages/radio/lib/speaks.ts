@@ -229,7 +229,7 @@ export function structured(card: Card, url: string): string {
 }
 
 /** What the page says of the Song it offers, above the play button: its number, and its name when it has one. */
-const offeredOf = (card: Card) => `Song ${number(card.song)}${card.name ? ` · ${card.name}` : ''}`
+const offeredOf = (card: Card, unit = 'Song') => `${unit} ${number(card.song)}${card.name ? ` · ${card.name}` : ''}`
 
 /**
  * The page, telling what it knows of a Song that has aired: the number and
@@ -238,14 +238,14 @@ const offeredOf = (card: Card) => `Song ${number(card.song)}${card.name ? ` · $
  * data beside the social tags. A Song not yet aired, `undefined`, is told
  * nothing, and the page is as it was.
  */
-export function speak(page: string, card: Card | undefined, url: string): string {
+export function speak(page: string, card: Card | undefined, url: string, unit = 'Song'): string {
   if (!card) return page
   const rows = rowsOf(card)
     .map(([name, value]) => `<dt>${escaped(name)}</dt><dd>${escaped(value)}</dd>`)
     .join('')
   // replaced by functions, so that a `$` in a Song's words is only a `$`
   let told = page
-    .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offeredOf(card))}</p>`)
+    .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offeredOf(card, unit))}</p>`)
     .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${rows}</dl>`)
   const structure = partsOf(card)
   if (structure) {

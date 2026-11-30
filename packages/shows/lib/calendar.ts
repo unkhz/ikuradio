@@ -92,3 +92,17 @@ export function parseCalendarDay(raw: string | undefined): number | undefined {
   if (!/^\d{1,3}$/.test(trimmed)) return undefined
   return Number(trimmed)
 }
+
+/**
+ * Builds a clock function `() => epochMs` for calendar reveals.
+ * When `startIso` (e.g. `CALENDAR_START=2026-11-30T21:59:50Z`) is provided for
+ * local midnight-rollover testing, the clock begins at that instant and ticks
+ * forward in real time; otherwise it returns real `Date.now()`.
+ */
+export function calendarClock(startIso: string | undefined, realNow = () => Date.now()): () => number {
+  if (!startIso?.trim()) return realNow
+  const parsed = Date.parse(startIso.trim())
+  if (!Number.isFinite(parsed)) return realNow
+  const bootedAt = realNow()
+  return () => parsed + (realNow() - bootedAt)
+}
