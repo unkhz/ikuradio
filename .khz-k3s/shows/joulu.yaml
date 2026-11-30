@@ -46,7 +46,7 @@ spec:
             - name: ARCHIVE_URL
               value: https://hel1.your-objectstorage.com/ikuradio/shows/joulu/
             - name: PUBLIC_ARCHIVE_URL
-              value: https://hel1.your-objectstorage.com/ikuradio/shows/joulu/
+              value: https://archive.ikurad.io/shows/joulu/
             - name: CACHE_PATH
               value: /cache/songs.sqlite
           ports:

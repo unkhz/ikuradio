@@ -20,7 +20,12 @@ Requires a Cloudflare account login (`npx wrangler login`) or a scoped `CLOUDFLA
 # Dry-run package check (no credentials needed)
 bun run cf:archive:dry-run
 
-# Deploy Worker and attach Custom Domain archive.ikurad.io (auto DNS + TLS)
+# Deploy Worker via arkku (uses stored `cloudflare` generic-secret)
+CLOUDFLARE_ACCOUNT_ID=d62479febba61acc84ab3d0a3ee41601 \
+  arkku session open -- arkku auth exec --env CLOUDFLARE_API_TOKEN=cloudflare -- \
+  bun run --cwd .arkku/workspaces/lyra/main/packages/cloudflare deploy:archive
+
+# Or directly with local wrangler auth / CLOUDFLARE_API_TOKEN in env
 bun run cf:archive:deploy
 ```
 

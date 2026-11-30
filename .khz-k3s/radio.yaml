@@ -41,7 +41,7 @@ spec:
             - name: ARCHIVE_URL
               value: https://hel1.your-objectstorage.com/ikuradio/
             - name: PUBLIC_ARCHIVE_URL
-              value: https://hel1.your-objectstorage.com/ikuradio/
+              value: https://archive.ikurad.io/
             # the cache of the Songs received, for searching them: lost with
             # the pod, and filled again from the Tactus and the Archive
             - name: CACHE_PATH
