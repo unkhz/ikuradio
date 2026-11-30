@@ -94,6 +94,28 @@ export function parseCalendarDay(raw: string | undefined): number | undefined {
 }
 
 /**
+ * Parses an optional `?reveal=YYYY-MM-DD` (or `MM-DD`, using `calendar.year`)
+ * query parameter into the exact UTC epoch milliseconds of local midnight
+ * (`00:00:00`) in `calendar.timeZone`. Returns `undefined` when unset or invalid.
+ */
+export function parseRevealDate(raw: string | null | undefined, calendar: ShowCalendar): number | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  const full = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
+  const short = !full ? /^(\d{2})-(\d{2})$/.exec(trimmed) : null
+  if (!full && !short) return undefined
+  const year = full ? Number(full[1]) : calendar.year
+  const month = Number(full ? full[2] : short![1])
+  const day = Number(full ? full[3] : short![2])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    return undefined
+  }
+  return zonedMidnightMs(year, month, day, calendar.timeZone)
+}
+
+/**
  * Builds a clock function `() => epochMs` for calendar reveals.
  * When `startIso` (e.g. `CALENDAR_START=2026-11-30T21:59:50Z`) is provided for
  * local midnight-rollover testing, the clock begins at that instant and ticks

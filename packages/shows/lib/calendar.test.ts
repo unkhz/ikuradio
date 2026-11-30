@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { calendarClock, nextRevealAt, parseCalendarDay, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
+import { calendarClock, nextRevealAt, parseCalendarDay, parseRevealDate, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
 import type { ShowCalendar } from './types.js'
 
 const jouluCalendar: ShowCalendar = {
@@ -68,5 +68,29 @@ describe('calendar time-based reveal (Europe/Helsinki midnight)', () => {
     real += 1_000
     expect(revealedDoors(jouluCalendar, clock())).toBe(1)
     expect(nextRevealAt(jouluCalendar, clock())).toBe(Date.parse('2026-12-01T22:00:00.000Z'))
+  })
+
+  it('parses ?reveal=YYYY-MM-DD and MM-DD preview dates in Europe/Helsinki', () => {
+    const nov30 = parseRevealDate('2026-11-30', jouluCalendar)!
+    expect(nov30).toBe(Date.parse('2026-11-29T22:00:00.000Z'))
+    expect(revealedDoors(jouluCalendar, nov30)).toBe(0)
+
+    const dec1 = parseRevealDate('2026-12-01', jouluCalendar)!
+    expect(dec1).toBe(Date.parse('2026-11-30T22:00:00.000Z'))
+    expect(revealedDoors(jouluCalendar, dec1)).toBe(1)
+
+    const dec5Short = parseRevealDate('12-05', jouluCalendar)!
+    expect(dec5Short).toBe(Date.parse('2026-12-04T22:00:00.000Z'))
+    expect(revealedDoors(jouluCalendar, dec5Short)).toBe(5)
+
+    const dec24 = parseRevealDate('2026-12-24', jouluCalendar)!
+    expect(revealedDoors(jouluCalendar, dec24)).toBe(24)
+    expect(nextRevealAt(jouluCalendar, dec24)).toBeNull()
+
+    expect(parseRevealDate(null, jouluCalendar)).toBeUndefined()
+    expect(parseRevealDate('', jouluCalendar)).toBeUndefined()
+    expect(parseRevealDate('2026-02-31', jouluCalendar)).toBeUndefined()
+    expect(parseRevealDate('2026-13-01', jouluCalendar)).toBeUndefined()
+    expect(parseRevealDate('tomorrow', jouluCalendar)).toBeUndefined()
   })
 })

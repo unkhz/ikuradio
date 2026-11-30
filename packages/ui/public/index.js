@@ -12,6 +12,14 @@
 // The Radio serves this page itself, so it is found where the page came from.
 const radio = ''
 
+/** Optional `?reveal=YYYY-MM-DD` preview parameter carried across Radio API requests & navigation. */
+const revealParam = new URLSearchParams(location.search).get('reveal')?.trim() || ''
+const withReveal = (path) => {
+  if (!revealParam) return path
+  const join = path.includes('?') ? '&' : '?'
+  return `${path}${join}reveal=${encodeURIComponent(revealParam)}`
+}
+
 // The Tactus, as this page knows it. The Radio says what time it is; the
 // page measures how long the asking took, and believes the answer that came
 // back quickest, since it was the least delayed on its way.
@@ -73,6 +81,7 @@ function applyTactusState(tactus) {
 function scheduleStateSync(tactus) {
   clearTimeout(stateSyncTimer)
   stateSyncTimer = undefined
+  if (revealParam) return
   if (typeof listening !== 'undefined' && listening) return
   if (typeof capturing !== 'undefined' && capturing) return
   if (typeof looking !== 'undefined' && looking) return
@@ -90,7 +99,7 @@ function scheduleStateSync(tactus) {
 
 async function askRadio() {
   const sent = here()
-  const response = await fetch(`${radio}/tactus`, { cache: 'no-store' })
+  const response = await fetch(withReveal(`${radio}/tactus`), { cache: 'no-store' })
   const tactus = await response.json()
   const got = here()
   samples.push({ rtt: got - sent, offset: tactus.now - (sent + got) / 2 })
@@ -203,7 +212,7 @@ async function reloadForUpdate({ resume = true } = {}) {
   if (reloading) return
   reloading = true
   try {
-    const { release } = await fetch(`${radio}/tactus`, { cache: 'no-store' }).then((r) => r.json())
+    const { release } = await fetch(withReveal(`${radio}/tactus`), { cache: 'no-store' }).then((r) => r.json())
     sessionStorage.setItem('ikuradio:reloaded', release)
   } catch {}
   // when listening, the reloaded page carries on by itself; on the front page it stays waiting for a click
@@ -1981,7 +1990,7 @@ async function loadOptions() {
   for (const key of ['q', 'mode', 'heard']) if (search[key]) params.set(key, search[key])
   const stamp = params.toString()
   try {
-    const response = await fetch(`${radio}/songs/options?${stamp}`)
+    const response = await fetch(withReveal(`${radio}/songs/options?${stamp}`))
     if (!response.ok) throw new Error(`${response.status}`)
     const data = await response.json()
     // an older options response arriving after the search moved on is ignored
@@ -2089,7 +2098,7 @@ async function loadPage(page) {
   if (received.asked.has(key)) return
   received.asked.add(key)
   try {
-    const found = await fetch(`${radio}/songs/page?offset=${page * size}&count=${size}${query}`).then((r) => r.json())
+    const found = await fetch(withReveal(`${radio}/songs/page?offset=${page * size}&count=${size}${query}`)).then((r) => r.json())
     // a page asked for before the search changed is not this search's
     if (query !== searchQuery()) return
     const counted = received.total
@@ -2121,7 +2130,10 @@ function songRow(song, index) {
   const latest = !calendarMode && index === 0 && song.on === true && !search.q
   const about = song.mood ? `${song.mood.join(' + ')} · ${Math.round(song.seconds / 60)} min${song.on && search.q ? ' · live' : ''}` : '…'
   // a Song is linked by the name it was given; a Song with no name is not linked
-  const link = Object.assign(document.createElement('a'), latest ? { href: '/' } : song.slug && { href: `/s/${song.song}/${song.slug}` })
+  const link = Object.assign(
+    document.createElement('a'),
+    latest ? { href: withReveal('/') } : song.slug && { href: withReveal(`/s/${song.song}/${song.slug}`) },
+  )
   link.append(document.createTextNode(latest ? 'tune to live' : song.name ?? `${doorLabel} ${number(song.song)}`))
   link.append(span('mood', `${doorLabel} ${number(song.song)} · ${about}`))
   item.append(link)
@@ -2394,7 +2406,7 @@ function carryOnTo(n, slug, name, { push = true } = {}) {
   playlist = undefined
   const at = `/s/${n}/${slug}`
   replay = { ...replayAt(at), name }
-  if (push) history.pushState(null, '', at)
+  if (push) history.pushState(null, '', withReveal(at))
   tellReplay()
   listenAgain(listening.output, listening.audioContext)
 }
@@ -2404,7 +2416,7 @@ function carryOnToPlaylist(slug, { push = true } = {}) {
   stopListening()
   replay = undefined
   playlist = { slug }
-  if (push) history.pushState(null, '', `/p/${slug}`)
+  if (push) history.pushState(null, '', withReveal(`/p/${slug}`))
   tellReplay()
   listenPlaylist(listening.output, listening.audioContext)
 }
@@ -2414,7 +2426,7 @@ function tuneLive({ push = true } = {}) {
   stopListening()
   replay = undefined
   playlist = undefined
-  if (push) history.pushState(null, '', '/')
+  if (push) history.pushState(null, '', withReveal('/'))
   tellReplay()
   listenLive(listening.output, listening.audioContext)
 }
@@ -2424,7 +2436,7 @@ async function carryOn(song) {
   const mine = generation
   waiting('finding the next Song')
   try {
-    const after = await fetch(`${radio}/songs/after?song=${song}`).then((r) => {
+    const after = await fetch(withReveal(`${radio}/songs/after?song=${song}`)).then((r) => {
       if (!r.ok) throw new Error(`${r.status}`)
       return r.json()
     })
@@ -2463,8 +2475,8 @@ async function autoplayFromStart() {
 async function updateAfter(song) {
   waiting('the receiver is being updated')
   if (autoplayOn) {
-    const after = await fetch(`${radio}/songs/after?song=${song}`).then((r) => r.json()).catch(() => ({}))
-    history.replaceState(null, '', after.song ? `/s/${after.song}/${after.slug}` : '/')
+    const after = await fetch(withReveal(`${radio}/songs/after?song=${song}`)).then((r) => r.json()).catch(() => ({}))
+    history.replaceState(null, '', withReveal(after.song ? `/s/${after.song}/${after.slug}` : '/'))
   }
   await reloadForUpdate()
 }
@@ -2562,7 +2574,7 @@ async function readyReplay(index, visit) {
   // only what has been received may be heard again: nothing from the future
   const aired =
     tactus.playing?.song === song ||
-    (await fetch(`${radio}/songs?before=${index + 1n}&count=1`)
+    (await fetch(withReveal(`${radio}/songs?before=${index + 1n}&count=1`))
       .then((r) => r.json())
       .then((found) => found.some((a) => a.song === song))
       .catch(() => false))
@@ -2577,7 +2589,7 @@ async function readyReplay(index, visit) {
 /** Fetches a playlist's metadata and begins preloading its first Song before the play click. */
 async function readyPlaylist(slug) {
   openThroats()
-  const response = await fetch(`${radio}/p/${slug}.json`, { cache: 'no-store' })
+  const response = await fetch(withReveal(`${radio}/p/${slug}.json`), { cache: 'no-store' })
   if (!response.ok) return { found: false }
   const data = await response.json()
   const items = Array.isArray(data?.songs) ? data.songs : []
