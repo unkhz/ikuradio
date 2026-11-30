@@ -13,9 +13,10 @@ export const sampleRate = 48000
 
 /**
  * Opens a throat. `engine` is the compiled module (or its bytes), and
- * `dictionary` the text of the CMU dictionary it reads words with.
+ * `dictionary` is the optional CMU dictionary text for English words
+ * (omitted or empty for languages like Finnish that use Chimera's built-in G2P).
  */
-export async function openThroat(engine, dictionary) {
+export async function openThroat(engine, dictionary = '') {
   const module = engine instanceof WebAssembly.Module ? engine : await WebAssembly.compile(engine)
   const instance = await WebAssembly.instantiate(module, {})
   const x = instance.exports
@@ -35,9 +36,17 @@ export async function openThroat(engine, dictionary) {
     return answer
   }
 
-  call({ fn: 'g2pLoad', text: dictionary })
+  let hasDict = false
+  const loadDictionary = (text) => {
+    if (!text || hasDict) return
+    call({ fn: 'g2pLoad', text })
+    hasDict = true
+  }
+  if (dictionary) loadDictionary(dictionary)
 
   return {
+    /** Loads the English CMU dictionary lazily if the throat was opened without it. */
+    loadDictionary,
     /** Sings a take with a body (`male`, `female` or `child`): its samples, a copy of the throat's own. */
     sing(take, body) {
       call({ fn: 'sing', score: take, body, sampleRate })

@@ -167,6 +167,21 @@
         color: #9aaaa4;
         font-weight: 600;
       }
+      p.loading {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35em;
+        white-space: pre;
+      }
+      p.loading .loading-art {
+        color: var(--glow);
+        letter-spacing: 0.08em;
+      }
+      p.loading .loading-label {
+        font-size: 0.72em;
+        color: var(--weather);
+        white-space: normal;
+      }
       /* the edge of the page: the Song, and the iteration as a side note */
       /* a DJ, while a Song's intro plays: drawn in the same dots as the page */
       #rezzy {

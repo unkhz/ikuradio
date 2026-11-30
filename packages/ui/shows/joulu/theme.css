@@ -177,6 +177,25 @@ p.weather {
   font-weight: 600;
 }
 
+p.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  font-family: var(--font-matrix);
+  font-variation-settings: 'ROND' 100;
+  white-space: pre;
+}
+p.loading .loading-art {
+  color: var(--glow);
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 14px rgba(245, 196, 105, 0.35), 0 1px 8px rgba(7, 20, 18, 0.9);
+}
+p.loading .loading-label {
+  font-size: 0.72em;
+  color: var(--weather);
+  white-space: normal;
+}
+
 #rezzy {
   position: fixed;
   right: 1.5rem;

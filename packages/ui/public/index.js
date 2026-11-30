@@ -242,22 +242,52 @@ const singingAhead = 90
 /** How many throats sing at once: a few, and never all of the machine. */
 const throatCount = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))
 
-const choir = { throats: undefined, idle: [], takes: [], jobs: new Map(), next: 0, failed: false }
+const choir = { throats: undefined, dict: undefined, dictText: undefined, idle: [], takes: [], jobs: new Map(), next: 0, failed: false }
 
-/** Opens the throats, once: the engine and its dictionary are fetched and given to each. */
-function openThroats() {
+/** Whether a take needs the English CMU dictionary (Finnish uses Chimera's built-in G2P). */
+const needsCmudict = (take) => !take?.lang || take.lang === 'en'
+
+/** Compiles Chimera WASM once on the main thread so all Workers instantiate instantly. */
+async function compileThroat() {
+  const response = await fetch('/throat/chimera.wasm')
+  if (!response.ok) throw new Error(`the throat: ${response.status}`)
+  if (typeof WebAssembly.compileStreaming === 'function') {
+    try {
+      return await WebAssembly.compileStreaming(response.clone())
+    } catch {}
+  }
+  return WebAssembly.compile(await response.arrayBuffer())
+}
+
+/** Fetches and decompresses the English CMU dictionary lazily, at most once. */
+function loadCmudict() {
+  choir.dict ??= fetch('/throat/cmudict.txt.gz')
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`the dictionary: ${r.status}`)
+      const text = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text()
+      choir.dictText = text
+      return text
+    })
+    .then((text) => {
+      singSoon()
+      return text
+    })
+  return choir.dict
+}
+
+/**
+ * Opens the throats, once: the WASM engine is compiled once and instantiated in
+ * parallel Workers; each Worker joins `choir.idle` the instant it is ready so
+ * the first take begins immediately without waiting for the slowest Worker.
+ * The English CMU dictionary is loaded only when an English take is needed.
+ */
+function openThroats({ wantDict = false } = {}) {
+  if (wantDict) void loadCmudict()
   choir.throats ??= (async () => {
-    const [engine, dictionary] = await Promise.all([
-      fetch('/throat/chimera.wasm').then((r) => {
-        if (!r.ok) throw new Error(`the throat: ${r.status}`)
-        return r.arrayBuffer()
-      }),
-      fetch('/throat/cmudict.txt.gz').then(async (r) => {
-        if (!r.ok) throw new Error(`the dictionary: ${r.status}`)
-        return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text()
-      }),
-    ])
-    const opened = await Promise.all(
+    const engine = await compileThroat()
+    const dictionary = wantDict ? await loadCmudict() : (choir.dictText ?? '')
+    let openedAny = false
+    await Promise.all(
       Array.from({ length: throatCount }, async () => {
         const worker = new Worker('/throat-worker.js', { type: 'module' })
         const answer = await new Promise((resolve) => {
@@ -267,17 +297,16 @@ function openThroats() {
         })
         if (!answer.opened) {
           worker.terminate()
-          return undefined
+          return
         }
+        openedAny = true
+        worker.hasDict = Boolean(answer.hasDict)
         worker.onmessage = ({ data }) => sung(worker, data)
-        return worker
+        choir.idle.push(worker)
+        singSoon()
       }),
     )
-    choir.idle = opened.filter(Boolean)
-    if (!choir.idle.length) throw new Error('no throat would open')
-    // takes may already be waiting, and a Song played from its beginning waits
-    // for its first ones before its clock starts: the throats begin at once
-    singSoon()
+    if (!openedAny) throw new Error('no throat would open')
   })().catch((error) => {
     // a page that cannot sing still plays the Music and types the words
     console.warn(`the page cannot sing: ${error}`)
@@ -304,12 +333,13 @@ function lose({ song, id }) {
 /** Asks for a take to be sung, for the first moment it is heard in its Song. */
 function wantSung(song, recording) {
   const body = recording.body ?? song.session.singers?.[recording.voice ?? 0]?.body ?? 'female'
-  choir.takes.push({ song, id: recording.id, take: recording.take, body, at: recording.at, seconds: recording.seconds ?? 0 })
+  const wantDict = needsCmudict(recording.take)
+  choir.takes.push({ song, id: recording.id, take: recording.take, body, at: recording.at, seconds: recording.seconds ?? 0, wantDict })
   if (choir.failed) lose(choir.takes.pop())
-  else openThroats()
+  else openThroats({ wantDict })
 }
 
-/** Gives every idle throat the take due soonest, if it is due soon enough. */
+/** Gives every idle throat the take due soonest, prioritizing opening-stretch takes before playback starts. */
 function singSoon() {
   if (!choir.idle.length || !choir.takes.length) return
   const moment = now()
@@ -317,12 +347,27 @@ function singSoon() {
   choir.takes = choir.takes.filter(
     (t) => songs.get(t.song.place) === t.song && dueOf(t) + t.seconds * 1000 > moment,
   )
-  choir.takes.sort((a, b) => dueOf(a) - dueOf(b))
-  while (choir.idle.length && choir.takes.length && dueOf(choir.takes[0]) - moment < singingAhead * 1000) {
-    const take = choir.takes.shift()
+  const isUrgent = (t) => !t.song.startable && Boolean(t.song.firstIds?.has(t.id))
+  choir.takes.sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || dueOf(a) - dueOf(b))
+  const hasUrgent = choir.takes.some(isUrgent)
+  while (choir.idle.length && choir.takes.length) {
+    const idx = choir.takes.findIndex((t) => {
+      if (hasUrgent && !isUrgent(t)) return false
+      if (!isUrgent(t) && dueOf(t) - moment >= singingAhead * 1000) return false
+      if (t.wantDict && !choir.dictText) return false
+      return true
+    })
+    if (idx < 0) break
+    const [take] = choir.takes.splice(idx, 1)
+    const worker = choir.idle.pop()
     const job = choir.next++
     choir.jobs.set(job, take)
-    choir.idle.pop().postMessage({ job, take: take.take, body: take.body })
+    const msg = { job, take: take.take, body: take.body }
+    if (take.wantDict && !worker.hasDict && choir.dictText) {
+      msg.dictionary = choir.dictText
+      worker.hasDict = true
+    }
+    worker.postMessage(msg)
   }
 }
 
@@ -439,20 +484,20 @@ async function introOf(song, airing) {
   return recordings
 }
 
-/** How many Recordings are fetched at once. */
-const fetching = 6
-/** How much of a Song, in seconds from where it is joined, must be here before it begins. */
-const startingStretch = 20
+/** How many background Recordings are fetched in parallel once the opening stretch is here. */
+const fetching = 3
+/** How much of a Song, in seconds from where it is joined, must be here before it begins (> `ahead`). */
+const startingStretch = 10
 
 function prepare(airing) {
   if (songs.has(placeOf(airing))) return songs.get(placeOf(airing))
   const place = placeOf(airing)
-  const song = { place, airing, session: undefined, files: new Map(), voices: new Map(), uses: new Map(), gone: new Set(), ready: false, startable: false, fetched: 0, needed: 0, missing: 0 }
+  const song = { place, airing, session: undefined, files: new Map(), voices: new Map(), uses: new Map(), gone: new Set(), ready: false, startable: false, fetched: 0, needed: 0, missing: 0, first: 0, firstReady: 0, firstIds: new Set() }
   songs.set(place, song)
   let started
   song.starting = new Promise((resolve) => (started = resolve))
   song.preparing = (async () => {
-    song.session = await fetch(airing.session).then((r) => r.json())
+    song.session = await fetch(airing.session, { priority: 'high' }).then((r) => r.json())
     // a visit to the Song's page hears its intro first, before its moment 0. It is made ready
     // alongside the Song, not before it: the intro's speech takes the throats' time, and the
     // takes are sung meanwhile. The Song may begin once both are ready.
@@ -483,14 +528,18 @@ function prepare(airing) {
       }
     }
     const first = new Set(heard.filter(({ at }) => at < from + startingStretch).map(({ id }) => id))
+    if (!first.size && heard[0]) first.add(heard[0].id)
     song.needed = ids.length + takes.size + speeches.size + synths.size
     song.first = first.size
+    song.firstIds = first
     const here = (id) => song.files.has(id) || song.voices.has(id) || song.gone.has(id)
     song.done = () => {
+      song.firstReady = [...first].filter(here).length
       if (song.startable || !introduced) return
-      if (![...first].every(here)) return
+      if (song.firstReady < first.size) return
       song.startable = true
       started()
+      singSoon()
     }
     for (const recording of takes.values()) wantSung(song, recording)
     for (const recording of speeches.values()) {
@@ -529,11 +578,11 @@ function prepare(airing) {
     }
     // throats opened already, while the Session was fetched, are idle and are given the first takes now
     singSoon()
-    const fetchOne = async (id) => {
+    const fetchOne = async (id, priority = 'auto') => {
       for (let attempt = 0; ; attempt++) {
         try {
           const url = new URL(`recordings/${id}`, airing.archive)
-          const response = await fetch(url)
+          const response = await fetch(url, { priority })
           // a Song whose voices were lost before the Archive kept everything;
           // its words remain, and the rest of it is not asked for
           if ((response.status === 403 || response.status === 404) && attempt >= 1) return false
@@ -547,16 +596,25 @@ function prepare(airing) {
         }
       }
     }
-    const queue = [...ids]
-    const worker = async () => {
-      while (queue.length) {
-        const id = queue.shift()
-        if (!(await fetchOne(id))) {
-          for (const lost of [id, ...queue.splice(0)]) song.gone.add(lost)
-          song.missing = song.gone.size
+    // Two-phase priority fetch: focus 100% of network bandwidth on the opening stretch first,
+    // then stream the remaining beds in chronological order once the Song can begin.
+    const urgentIds = ids.filter((id) => first.has(id))
+    const laterIds = ids.filter((id) => !first.has(id))
+    const fetchQueue = async (queue, concurrency, priority) => {
+      let aborted = false
+      const worker = async () => {
+        while (queue.length && !aborted) {
+          const id = queue.shift()
+          if (!(await fetchOne(id, priority))) {
+            aborted = true
+            for (const lost of [id, ...queue.splice(0)]) song.gone.add(lost)
+            song.missing = song.gone.size
+          }
+          song.done()
         }
-        song.done()
       }
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, queue.length)) }, worker))
+      return !aborted
     }
     // the intro joins the Song when it is ready: its recordings are heard like any other
     const joining = introducing.then(async (recordings) => {
@@ -570,11 +628,19 @@ function prepare(airing) {
       for (const recording of recordings) {
         if (isLocal(recording)) continue
         song.needed++
-        if (!(await fetchOne(recording.id))) song.gone.add(recording.id)
+        if (!(await fetchOne(recording.id, 'high'))) song.gone.add(recording.id)
         song.done()
       }
     })
-    await Promise.all([...Array.from({ length: fetching }, worker), joining])
+    const urgentOk = urgentIds.length ? await fetchQueue(urgentIds, 2, 'high') : true
+    await joining
+    if (urgentOk && laterIds.length) {
+      await fetchQueue(laterIds, fetching, 'low')
+    } else if (!urgentOk) {
+      for (const lost of laterIds) song.gone.add(lost)
+      song.missing = song.gone.size
+      song.done()
+    }
     song.ready = true
   })().catch(() => {
     // a Session that cannot be read is forgotten, and asked for again
@@ -1784,6 +1850,90 @@ function bridgeEnds() {
   motion = undefined
 }
 
+// ASCII loading animation while waiting for a Song's opening assets to load.
+// Lives in `#output` and disappears seamlessly the instant playback begins.
+const showId = document.querySelector('meta[name="show-id"]')?.content || 'main'
+const loadingFrames =
+  showId === 'joulu'
+    ? [
+        '[❄:......]  ·   *     ·',
+        '[:❄:.....]    ·   *    ',
+        '[.:❄:....]  *   ·   *  ',
+        '[..:❄:...]    *   ·   ·',
+        '[...:❄:..]  ·   *   ·  ',
+        '[....:❄:.]    ·   ·   *',
+        '[.....:❄:]  *   ·   ·  ',
+        '[......:❄]    ·   *    ',
+        '[.....:❄:]  ·   *   ·  ',
+        '[....:❄:.]    *   ·   *',
+        '[...:❄:..]  ·   ·   *  ',
+        '[..:❄:...]    ·   *   ·',
+        '[.:❄:....]  *   ·   ·  ',
+        '[:❄:.....]    ·   ·   *',
+      ]
+    : [
+        '[~:......]  ·   :     ·',
+        '[:~:.....]    ·   :    ',
+        '[.:~:....]  :   ·   :  ',
+        '[..:~:...]    :   ·   ·',
+        '[...:~:..]  ·   :   ·  ',
+        '[....:~:.]    ·   ·   :',
+        '[.....:~:]  :   ·   ·  ',
+        '[......:~]    ·   :    ',
+        '[.....:~:]  ·   :   ·  ',
+        '[....:~:.]    :   ·   :',
+        '[...:~:..]  ·   ·   :  ',
+        '[..:~:...]    ·   :   ·',
+        '[.:~:....]  :   ·   ·  ',
+        '[:~:.....]    ·   ·   :',
+      ]
+let loader
+function loadingBegins(output, label) {
+  if (!output) return
+  if (loader && loader.node.isConnected) {
+    loadingUpdate(label)
+    return
+  }
+  loadingEnds()
+  const node = document.createElement('p')
+  node.className = 'loading'
+  node.setAttribute('role', 'status')
+  node.setAttribute('aria-live', 'polite')
+  const art = document.createElement('span')
+  art.className = 'loading-art'
+  art.setAttribute('aria-hidden', 'true')
+  const caption = document.createElement('span')
+  caption.className = 'loading-label'
+  caption.textContent = label || 'tuning in'
+  node.append(art, caption)
+  output.appendChild(node)
+  if (stillness.matches) {
+    art.textContent = loadingFrames[3]
+    loader = { node, art, caption, timer: undefined }
+    return
+  }
+  let frameIdx = 0
+  art.textContent = loadingFrames[0]
+  loader = {
+    node,
+    art,
+    caption,
+    timer: setInterval(() => {
+      frameIdx = (frameIdx + 1) % loadingFrames.length
+      art.textContent = loadingFrames[frameIdx]
+    }, 120),
+  }
+}
+function loadingUpdate(label) {
+  if (loader && label) loader.caption.textContent = label
+}
+function loadingEnds() {
+  if (!loader) return
+  clearInterval(loader.timer)
+  loader.node.remove()
+  loader = undefined
+}
+
 // The Songs. Every Song received is in the Archive, with its words; anyone
 // may leaf back through them, newest first, and tune to any one of them from
 // its beginning, at the link its name makes. The Radio hands them out a page at a
@@ -2211,6 +2361,7 @@ function stopListening() {
   for (const loop of loops.splice(0)) clearInterval(loop)
   generation++
   bridgeEnds()
+  loadingEnds()
   rezzy.away()
   document.querySelectorAll('#output .dj').forEach((node) => node.remove())
   // abandon any preloads still in flight so they never leak into `songs` after switching modes
@@ -2539,6 +2690,7 @@ async function listenAgain(output, audioContext) {
   const song = String(index)
   const visit = entry
   entry = false
+  loadingBegins(output, `readying ${doorLabel} ${named}`)
   // what was readied before the click, if it is this Song; any other is let go
   const early = preloading
   preloading = undefined
@@ -2548,27 +2700,34 @@ async function listenAgain(output, audioContext) {
   ready ??= await readyReplay(index, visit).catch(() => undefined)
   if (mine !== generation) return
   if (!ready) {
+    loadingEnds()
     weather(output, 'the radio is quiet')
     return
   }
   if (!ready.aired) {
+    loadingEnds()
     weather(output, calendarMode ? `${doorLabel} ${named} has not opened yet` : `Song ${named} has not been received yet`)
     waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
     return
   }
   const { tactus, airing, prepared } = ready
-  every(200, () => {
+  every(160, () => {
     // throats already open from a Song before are idle, and are asked to sing this one's first takes
     singSoon()
     // a DJ with something to say walks on while the Song is still readying
     if (prepared.intro?.coming) rezzy.comeIn()
-    if (!prepared.startable) waiting(`readying Song ${named}: ${prepared.fetched} of ${prepared.first || '…'} to begin with`)
+    if (!prepared.startable) {
+      const progress = `readying ${doorLabel} ${named} · ${prepared.firstReady} / ${prepared.first || '…'}`
+      loadingBegins(output, progress)
+      waiting(progress)
+    }
   })
   await prepared.starting
   if (mine !== generation) return
   for (const loop of loops.splice(0)) clearInterval(loop)
   if (!prepared.startable) {
-    weather(output, `Song ${named} cannot be found in the Archive`)
+    loadingEnds()
+    weather(output, `${doorLabel} ${named} cannot be found in the Archive`)
     offerToCarryOn(song)
     return
   }
@@ -2578,7 +2737,8 @@ async function listenAgain(output, audioContext) {
   // a visit hears the Song's intro first, which lies before its moment 0, and begins
   // when the DJ, if there is one, is in position
   const arrives = prepared.intro?.speech ? rezzy.comeIn() : 0
-  airing.begins = Math.max(now() + 1500, arrives + 500) + (prepared.intro?.seconds ?? 0) * 1000
+  const leadMs = prepared.intro?.speech ? 1200 : 600
+  airing.begins = Math.max(now() + leadMs, arrives + 500) + (prepared.intro?.seconds ?? 0) * 1000
   // heard again, the page still asks, so it learns when it is out of date
   if (!capturing) every(5000, () => askRadio().catch(() => {}))
   let ended = false
@@ -2588,7 +2748,12 @@ async function listenAgain(output, audioContext) {
     const t = (now() - airing.begins) / 1000
     if (shortened && promoStep(audioContext, t >= airing.seconds)) return
     const said = tellIntro(prepared, t)
-    if (t < 0) return waiting(said ?? `Song ${named} begins in ${Math.ceil(-t)}s`)
+    if (t < 0) {
+      if (said) loadingEnds()
+      else loadingUpdate(`${doorLabel} ${named} begins in ${Math.ceil(-t)}s`)
+      return waiting(said ?? `${doorLabel} ${named} begins in ${Math.ceil(-t)}s`)
+    }
+    loadingEnds()
     if (t < airing.seconds) {
       writeUpTo(output, prepared, t)
       if (prepared.missing && t < 6) waiting('its voices were lost; only its words remain')
@@ -2672,10 +2837,12 @@ async function listenPlaylist(output, audioContext) {
   // find the first playable Song in the playlist
   while (current < items.length) {
     const slot = prepareSlot(current, Infinity)
-    every(200, () => {
+    every(160, () => {
       singSoon()
       if (!slot.startable) {
-        waiting(`readying Song ${number(itemOf(current).song)} (${posOf(current) + 1} of ${items.length}): ${slot.fetched} of ${slot.first || '…'}`)
+        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${posOf(current) + 1} / ${items.length}) · ${slot.firstReady} / ${slot.first || '…'}`
+        loadingBegins(output, progress)
+        waiting(progress)
       }
     })
     await slot.starting
@@ -2685,8 +2852,9 @@ async function listenPlaylist(output, audioContext) {
     current++
   }
   if (current >= items.length) {
+    loadingEnds()
     weather(output, 'none of the Songs in this playlist could be found')
-    waiting('tune to live from the knob')
+    waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
     return
   }
 
@@ -2745,7 +2913,9 @@ async function listenPlaylist(output, audioContext) {
       if (!active.startable) {
         // active track (after a skip) is still loading: wait without placing sounds or dropping takes
         if (Number.isFinite(active.airing.begins) && !(active.placed?.size > 0)) active.airing.begins = Infinity
-        waiting(`readying Song ${number(itemOf(current).song)} (${posOf(current) + 1} of ${items.length}): ${active.fetched} of ${active.first || '…'}`)
+        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${posOf(current) + 1} / ${items.length}) · ${active.firstReady} / ${active.first || '…'}`
+        loadingBegins(output, progress)
+        waiting(progress)
         singSoon()
         forgetPastSlots(moment)
         return
@@ -2802,7 +2972,9 @@ async function listenPlaylist(output, audioContext) {
       }
       // still buffering past endsAt: hold begins at Infinity so singSoon prioritizes takes without dropping them
       if (Number.isFinite(next.airing.begins) && !(next.placed?.size > 0)) next.airing.begins = Infinity
-      waiting(`readying Song ${number(itemOf(nextIdx).song)} (${posOf(nextIdx) + 1} of ${items.length}): ${next.fetched} of ${next.first || '…'}`)
+      const progress = `readying ${doorLabel} ${number(itemOf(nextIdx).song)} (${posOf(nextIdx) + 1} / ${items.length}) · ${next.firstReady} / ${next.first || '…'}`
+      loadingBegins(output, progress)
+      waiting(progress)
       singSoon()
       forgetPastSlots(moment)
       return
@@ -2815,7 +2987,8 @@ async function listenPlaylist(output, audioContext) {
     const active = slots.get(current)
     if (!active?.session) return
     const t = (now() - active.airing.begins) / 1000
-    if (t < 0) return waiting(`Song ${number(active.airing.song)} (${posOf(current) + 1} of ${items.length}) begins in ${Math.ceil(-t)}s`)
+    if (t < 0) return waiting(`${doorLabel} ${number(active.airing.song)} (${posOf(current) + 1} of ${items.length}) begins in ${Math.ceil(-t)}s`)
+    loadingEnds()
     writeUpTo(output, active, t)
     if (active.missing && t < 6) waiting('its voices were lost; only its words remain')
   })
@@ -2859,6 +3032,7 @@ async function listenLive(output, audioContext) {
   const mine = generation
   let said // the last thing said into the quiet, so it is said only once
   let heard = false
+  loadingBegins(output, 'tuning in')
 
   const ask = async () => {
     try {
@@ -2868,6 +3042,7 @@ async function listenLive(output, audioContext) {
       for (const airing of [tactus.playing, tactus.next]) if (airing) prepare(airing)
       forget()
     } catch {
+      loadingEnds()
       if (said !== quiet) weather(output, quiet.slice(2, -2))
       said = quiet
     }
@@ -2887,21 +3062,26 @@ async function listenLive(output, audioContext) {
     )
     if (playing?.startable) {
       said = undefined
+      loadingEnds()
       writeUpTo(output, playing, (moment - playing.airing.begins) / 1000)
     } else if (playing) {
       // arrived in the middle of a Song that is not yet fetched: it is joined when it is
-      waiting(`readying the Song being sung: ${playing.fetched} of ${playing.first || '…'} to begin with`)
+      const progress = `readying the Song being sung · ${playing.firstReady} / ${playing.first || '…'}`
+      loadingBegins(output, progress)
+      waiting(progress)
     } else if (heard) {
       bridgeEnds()
       const coming = [...songs.values()].find(({ airing }) => airing.begins > moment)
       if (coming) {
         const inSeconds = Math.ceil((coming.airing.begins - moment) / 1000)
-        waiting(
-          coming.startable
-            ? `the next Song begins in ${inSeconds}s`
-            : `readying the next Song: ${coming.fetched} of ${coming.first || '…'} to begin with`,
-        )
+        const progress = coming.startable
+          ? `the next Song begins in ${inSeconds}s`
+          : `readying the next Song · ${coming.firstReady} / ${coming.first || '…'}`
+        if (!coming.startable) loadingBegins(output, progress)
+        else loadingEnds()
+        waiting(progress)
       } else if (said !== breath) {
+        loadingEnds()
         weather(output, breath.slice(2, -2))
         said = breath
         waiting('waiting for the next Song')
