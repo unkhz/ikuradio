@@ -2,8 +2,6 @@
 #
 # Uses the SAME `ghcr.io/unkhz/ikuradio/radio` image as ikurad.io — only `SHOW=joulu`
 # and the isolated Archive prefix (`shows/joulu/`) change.
-# Kept at `replicas: 0` while pre-warming Cloudflare DNS (external-dns) and
-# Let's Encrypt TLS (cert-manager); flip `replicas: 1` when ready to go live.
 #
 # Populate the Joulu Archive from the Studio machine with:
 #
@@ -16,7 +14,7 @@ metadata:
     app: ikuradio-joulu
     show: joulu
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
