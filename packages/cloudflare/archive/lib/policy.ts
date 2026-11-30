@@ -3,17 +3,15 @@
 
 export type CachePolicy = {
   kind: 'recording' | 'session' | 'manifest'
-  /** Browser + shared-cache Cache-Control header applied to 2xx responses. */
+  /** Browser + Cloudflare `caches.default` Cache-Control header applied to 2xx/304 responses. */
   cacheControl: string
-  /** Cloudflare edge `cf.cacheTtlByStatus` map for the upstream fetch. */
-  edgeTtlByStatus: Record<string, number>
 }
 
 export const corsHeaders: Readonly<Record<string, string>> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
   'Access-Control-Allow-Headers': 'Range, If-None-Match, If-Modified-Since',
-  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, ETag',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, ETag, X-Archive-Cache',
   'Access-Control-Max-Age': '86400',
 }
 
@@ -53,20 +51,17 @@ export function policyFor(key: string): CachePolicy {
     return {
       kind: 'recording',
       cacheControl: 'public, max-age=31536000, immutable',
-      edgeTtlByStatus: { '200-299': 31536000, '404': 5, '500-599': 0 },
     }
   }
   if (sessionPath.test(key)) {
     return {
       kind: 'session',
       cacheControl: 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
-      edgeTtlByStatus: { '200-299': 300, '404': 5, '500-599': 0 },
     }
   }
   return {
     kind: 'manifest',
     cacheControl: 'no-store',
-    edgeTtlByStatus: { '200-299': 5, '404': 0, '500-599': 0 },
   }
 }
 

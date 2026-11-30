@@ -4,13 +4,15 @@ Cloudflare Workers and edge infrastructure for `ikuradio`, version-controlled al
 
 ## `archive/` — `https://archive.ikurad.io/`
 
-Streaming CDN proxy in front of Hetzner Object Storage (`https://hel1.your-objectstorage.com/ikuradio/`):
+Streaming CDN proxy in front of Hetzner Object Storage (`https://hel1.your-objectstorage.com/ikuradio/`), using Cloudflare's Workers Cache API (`caches.default`) so third-party S3 responses are actually cached in Cloudflare PoPs under the `archive.ikurad.io` zone:
 
-- **Immutable audio beds** (`recordings/*`, `shows/<show>/recordings/*`): edge + browser cached for 1 year (`public, max-age=31536000, immutable`), `Range` header support, zero-buffer streaming.
-- **Sessions** (`sessions/*.json`, `shows/<show>/sessions/*.json`): 5-minute edge cache (`s-maxage=300`) + automatic Cloudflare Brotli compression.
-- **Manifests** (`index.json`, `names.json`, `version.json`): `Cache-Control: no-store` in browsers, 5s edge TTL.
+- **Immutable audio beds** (`recordings/*`, `shows/<show>/recordings/*`): PoP + browser cached for 1 year (`public, max-age=31536000, immutable`), `Range` header support, zero-buffer streaming.
+- **Sessions** (`sessions/*.json`, `shows/<show>/sessions/*.json`): 5-minute PoP cache (`s-maxage=300`) + automatic Cloudflare Brotli compression.
+- **Manifests** (`index.json`, `names.json`, `version.json`): always `BYPASS` (`Cache-Control: no-store`).
+- **Observability header:** every response includes `X-Archive-Cache: HIT | MISS | BYPASS`.
 - **Strict allowlist:** internal `diary/*`, `thoughts/*`, bucket listings, and path traversal return `404`.
 - **CORS:** `Access-Control-Allow-Origin: *` for cross-origin browser `fetch()` from `ikurad.io` and `joulu.ikurad.io`.
+- **Zone setting (Cloudflare Dashboard):** enable **Smart Tiered Cache** under `ikurad.io` → **Caching** → **Tiered Cache** so PoP misses share an upper-tier cache near Hetzner `hel1` instead of hitting S3 per PoP.
 
 ### Deploying `archive.ikurad.io`
 
