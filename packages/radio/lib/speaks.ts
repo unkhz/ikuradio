@@ -153,31 +153,36 @@ const minutes = (seconds: number) => {
   return `${m} minute${m === 1 ? '' : 's'}`
 }
 
-/** The panel's rows, as the page's tellDetails() writes them: a name and what it says. */
+/** Formats a Song's numeric identity: `1,232 (4,532 - 4,553)`, `1,232 (4,532)`, or just `3` when song === iteration. */
+export function songLabelOf(song: string, firstIteration?: string, lastIteration?: string): string {
+  const id = number(song)
+  if (!firstIteration) return id
+  const last = lastIteration ?? firstIteration
+  if (firstIteration === last) {
+    return firstIteration === song ? id : `${id} (${number(firstIteration)})`
+  }
+  return `${id} (${number(firstIteration)} - ${number(last)})`
+}
+
+const compactRows = new Set(['name', 'song', 'arrangement', 'key'])
+
+/** The panel's rows, as the page's tellDetails() writes them: short table fields first, then full-width fields. */
 export function rowsOf(card: Card): [string, string][] {
   const { iterations } = card
   const key = [card.mode, paceOf(card)].filter(Boolean).join(', ')
   return [
     ...(card.name ? [['name', card.name] as [string, string]] : []),
-    ['song', number(card.song)],
+    ['song', songLabelOf(card.song, iterations?.first, iterations?.last)],
     ['arrangement', card.arrangement],
-    ...(card.mood.length ? [['weather', card.mood.join(' + ')] as [string, string]] : []),
     ...(key ? [['key', key] as [string, string]] : []),
+    ...(card.mood.length ? [['weather', card.mood.join(' + ')] as [string, string]] : []),
     ...(card.choir ? [['choir', card.choir] as [string, string]] : []),
     ...(card.sound ? [['band', card.sound] as [string, string]] : []),
     ...(card.tracks?.length ? [['tracks', card.tracks.join(', ')] as [string, string]] : []),
     ...(card.perspectives.length
       ? [['heard', card.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', ')] as [string, string]]
       : []),
-    [
-      'length',
-      minutes(card.seconds) +
-        (iterations
-          ? iterations.first === iterations.last
-            ? `, iteration ${number(iterations.first)}`
-            : `, iterations ${number(iterations.first)} to ${number(iterations.last)}`
-          : ''),
-    ],
+    ['length', minutes(card.seconds)],
   ]
 }
 
@@ -247,7 +252,10 @@ export function speak(
 ): string {
   if (!card) return page
   const rows = rowsOf(card)
-    .map(([name, value]) => `<dt>${escaped(name)}</dt><dd>${escaped(value)}</dd>`)
+    .map(([name, value]) => {
+      const cls = compactRows.has(name) ? '' : ' class="wide"'
+      return `<dt${cls}>${escaped(name)}</dt><dd${cls}>${escaped(value)}</dd>`
+    })
     .join('')
   // replaced by functions, so that a `$` in a Song's words is only a `$`
   let told = page

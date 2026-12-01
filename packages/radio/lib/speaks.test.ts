@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { Session } from 'archive'
-import { aboutOf, arrangementName, cardOf, excerptOf, headlineOf, paceOf, partsOf, playlistExcerptOf, rowsOf, speak, speakPlaylist, structured } from './speaks.js'
+import { aboutOf, arrangementName, cardOf, excerptOf, headlineOf, paceOf, partsOf, playlistExcerptOf, rowsOf, songLabelOf, speak, speakPlaylist, structured } from './speaks.js'
 
 const page = `<html><head>
     <title>ikuradio</title>
@@ -40,14 +40,14 @@ describe('a Song page that speaks', () => {
   it('serves the panel rows as the page writes them, marked as served, everything escaped', () => {
     const details = /<dl id="details" data-served>([\s\S]*?)<\/dl>/.exec(told)![1]!
     expect(details).toContain('<dt>name</dt><dd>Hollow death, by boredom</dd>')
-    expect(details).toContain('<dt>song</dt><dd>1,234</dd>')
+    expect(details).toContain('<dt>song</dt><dd>1,234 (1,000 - 1,001)</dd>')
     expect(details).toContain('<dt>arrangement</dt><dd>The Song as it always was</dd>')
-    expect(details).toContain('<dt>weather</dt><dd>&lt;script&gt;alert(&quot;rain&quot;)&lt;/script&gt; + gears &amp; cogs</dd>')
     expect(details).toContain('<dt>key</dt><dd>dorian, 80 bpm</dd>')
-    expect(details).toContain('<dt>choir</dt><dd>a woman&#39;s voice, with a &quot;child&quot;</dd>')
-    expect(details).toContain('<dt>band</dt><dd>oud &lt;/script&gt;&lt;!-- &amp; $&amp; darbuka</dd>')
-    expect(details).toContain('<dt>heard</dt><dd>A chorus coming home, Walking verses: ii-V-I</dd>')
-    expect(details).toContain('<dt>length</dt><dd>8 minutes, iterations 1,000 to 1,001</dd>')
+    expect(details).toContain('<dt class="wide">weather</dt><dd class="wide">&lt;script&gt;alert(&quot;rain&quot;)&lt;/script&gt; + gears &amp; cogs</dd>')
+    expect(details).toContain('<dt class="wide">choir</dt><dd class="wide">a woman&#39;s voice, with a &quot;child&quot;</dd>')
+    expect(details).toContain('<dt class="wide">band</dt><dd class="wide">oud &lt;/script&gt;&lt;!-- &amp; $&amp; darbuka</dd>')
+    expect(details).toContain('<dt class="wide">heard</dt><dd class="wide">A chorus coming home, Walking verses: ii-V-I</dd>')
+    expect(details).toContain('<dt class="wide">length</dt><dd class="wide">8 minutes</dd>')
     expect(details).not.toContain('<script>')
   })
 
@@ -87,8 +87,12 @@ describe('a Song page that speaks', () => {
 
   it('leaves out what a Session does not have', () => {
     const plain = cardOf({ ...session, sound: undefined, perspectives: undefined, thought: undefined, name: undefined, choir: '', iterations: [{ iteration: '7' }] } as unknown as Session)
-    expect(rowsOf(plain).map(([name]) => name)).toEqual(['song', 'arrangement', 'weather', 'key', 'length'])
-    expect(rowsOf(plain).at(-1)![1]).toBe('8 minutes, iteration 7')
+    expect(rowsOf(plain).map(([name]) => name)).toEqual(['song', 'arrangement', 'key', 'weather', 'length'])
+    expect(rowsOf(plain)[0]![1]).toBe('1,234 (7)')
+    expect(rowsOf(plain).at(-1)![1]).toBe('8 minutes')
+    expect(songLabelOf('3', '3', '3')).toBe('3')
+    expect(songLabelOf('1232', '4532', '4553')).toBe('1,232 (4,532 - 4,553)')
+    expect(songLabelOf('1232', '4532', '4532')).toBe('1,232 (4,532)')
     const told = speak(page, plain, url)
     expect(told).toContain('<figure id="thought" hidden>')
     expect(told).toContain('<p id="offered" data-served>Song 1,234</p>')

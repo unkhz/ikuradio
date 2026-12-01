@@ -884,15 +884,22 @@
           font-size: 1.08rem;
         }
         #details {
-          grid-template-columns: 1fr;
-          gap: 0.1rem;
+          grid-template-columns: auto 1fr;
+          gap: 0.25rem 0.75rem;
         }
-        #details dt {
+        #details dt.wide,
+        #details dd.wide {
+          grid-column: 1 / -1;
+        }
+        #details dt.wide {
           font-size: 0.8em;
           margin-top: 0.45rem;
         }
-        #details dt:first-child {
+        #details dt.wide:first-child {
           margin-top: 0;
+        }
+        #details dd.wide {
+          margin-top: -0.15rem;
         }
         #elsewhere .show-link {
           font-size: 0.9rem;

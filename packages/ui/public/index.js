@@ -1672,13 +1672,27 @@ function tellIntro(song, t) {
   return undefined
 }
 
+const compactRows = new Set(['name', 'song', 'arrangement', 'key'])
+
 function row(name, value) {
+  const wide = !compactRows.has(name)
   const both = document.createDocumentFragment()
   both.append(
-    Object.assign(document.createElement('dt'), { textContent: name }),
-    Object.assign(document.createElement('dd'), { textContent: value }),
+    Object.assign(document.createElement('dt'), { textContent: name, ...(wide ? { className: 'wide' } : {}) }),
+    Object.assign(document.createElement('dd'), { textContent: value, ...(wide ? { className: 'wide' } : {}) }),
   )
   return both
+}
+
+/** Formats a Song's numeric identity: `1,232 (4,532 - 4,553)`, `1,232 (4,532)`, or just `3` when song === iteration. */
+function songLabelOf(song, firstIteration, lastIteration) {
+  const id = number(song)
+  if (!firstIteration) return id
+  const last = lastIteration ?? firstIteration
+  if (firstIteration === last) {
+    return firstIteration === song ? id : `${id} (${number(firstIteration)})`
+  }
+  return `${id} (${number(firstIteration)} - ${number(last)})`
 }
 
 /** What the mind thought of the Song being shown, beneath what is known of it: nothing, if it kept no thought. */
@@ -1764,22 +1778,21 @@ function tellDetails() {
   const pace = partTempo === null ? 'free time' : `${partTempo} bpm`
   const mode = part?.mode ?? session.mode
   const key = [mode, pace].filter(Boolean).join(', ')
-  const passCount = iteration?.of?.of ?? 1
-  const iterationLabel = iteration
-    ? passCount > 1
-      ? `${number(iteration.iteration)}, ${iteration.of.at} of ${passCount}`
-      : number(iteration.iteration)
-    : undefined
+  const firstIteration = session.iterations?.[0]?.iteration ?? iteration?.iteration
+  const lastIteration = session.iterations?.at(-1)?.iteration ?? firstIteration
+  const baseSong = songLabelOf(session.song, firstIteration, lastIteration)
   const songLabel =
     playlist && playlist.items?.length && playlist.at !== undefined
-      ? `${number(session.song)}, ${playlist.at + 1} of ${playlist.items.length} in playlist`
-      : `${number(session.song)}${replay || calendarMode ? ', from its beginning' : ', live'}`
+      ? `${baseSong} · ${playlist.at + 1}/${playlist.items.length}`
+      : !replay && !calendarMode
+        ? `${baseSong} · live`
+        : baseSong
   details.replaceChildren(
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
     row('arrangement', arrangementName(session.arrangement, session.arrangementTitle)),
-    ...(session.mood?.length ? [row('weather', session.mood.join(' + '))] : []),
     ...(key ? [row('key', key)] : []),
+    ...(session.mood?.length ? [row('weather', session.mood.join(' + '))] : []),
     ...(session.choir ? [row('choir', session.choir)] : []),
     ...(session.sound ? [row('band', session.sound)] : []),
     ...(session.tracks?.length ? [row('tracks', session.tracks.join(', '))] : []),
@@ -1787,7 +1800,6 @@ function tellDetails() {
     ...(session.perspectives?.length
       ? [row('heard', session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', '))]
       : []),
-    ...(iterationLabel ? [row('iteration', iterationLabel)] : []),
   )
   tellParts(session, part)
   tellThought(session.thought)
