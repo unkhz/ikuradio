@@ -29,7 +29,10 @@ import {
   jouluShow,
   jouluWorld,
   mainShow,
+  memoryDirForShow,
+  radioUrlForShow,
   resolveShow,
+  resolveShowOption,
   showById,
   showForHost,
   shows,
@@ -70,10 +73,21 @@ describe('themed shows registry & routing', () => {
     expect(fallback).toBe(jouluShow)
   })
 
-  it('resolves SHOW env var and refuses unknown slugs cleanly', () => {
+  it('resolves SHOW env var and --show CLI flag cleanly', () => {
     expect(activeShow({})).toBe(mainShow)
     expect(activeShow({ SHOW: 'joulu' })).toBe(jouluShow)
     expect(() => activeShow({ SHOW: 'nonexistent' })).toThrow(/unknown SHOW/)
+
+    expect(resolveShowOption(undefined, {})).toBe(mainShow)
+    expect(resolveShowOption(undefined, { SHOW: 'joulu' })).toBe(jouluShow)
+    expect(resolveShowOption('joulu', {})).toBe(jouluShow)
+    expect(resolveShowOption('main', { SHOW: 'joulu' })).toBe(mainShow)
+    expect(() => resolveShowOption('bogus', {})).toThrow(/unknown --show/)
+
+    expect(radioUrlForShow(mainShow)).toBe('https://ikurad.io')
+    expect(radioUrlForShow(jouluShow)).toBe('https://joulu.ikurad.io')
+    expect(memoryDirForShow(mainShow)).toBe('memory')
+    expect(memoryDirForShow(jouluShow)).toBe('memory/shows/joulu')
   })
 
   it('prefixes archive URLs for themed shows without double-appending', () => {

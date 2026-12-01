@@ -5,19 +5,30 @@
 // does), and then plays it: the voices and the Music through ffplay, each at
 // its moment, and the words typed as they are sung.
 //
-//   bun run listen
+//   bun run listen [--show main|joulu] [--radio <url>]
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseArgs } from 'node:util'
 import { play, speakInto, synthInto } from 'vocals'
 import { getEnv } from 'tools'
+import { radioUrlForShow, resolveShowOption } from 'shows'
 import { isSynthesized, levelOf, paths, type Session, type SessionTake } from 'archive'
 import { placements } from './lib/time.js'
 
-// the live Radio, wherever it is: RADIO_URL
-const { RADIO_URL: radio } = getEnv()
+const { values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    show: { type: 'string' },
+    radio: { type: 'string' },
+  },
+})
+
+// the live Radio, wherever it is: --radio, --show/SHOW, or RADIO_URL
+const { RADIO_URL } = getEnv()
+const radio = values.radio ?? (values.show || process.env.SHOW ? radioUrlForShow(resolveShowOption(values.show)) : RADIO_URL)
 
 type Airing = { song: string; session: string; archive: string; begins: number; seconds: number }
 

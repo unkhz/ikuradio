@@ -29,7 +29,9 @@ export async function cover({ address, out, size, scale, text = '' }: Cover): Pr
     if (text) await context.addInitScript(`const style = document.createElement('style'); style.textContent = ${JSON.stringify(text)}; document.documentElement.appendChild(style)`)
     const page = await context.newPage()
     const frontPage = new URL(address)
+    const reveal = frontPage.searchParams.get('reveal')
     frontPage.search = '?time=0'
+    if (reveal) frontPage.searchParams.set('reveal', reveal)
     await page.goto(frontPage.href)
     await page.addStyleTag({ content: '#tune { opacity: 0 }' })
     await page.waitForTimeout(2500)

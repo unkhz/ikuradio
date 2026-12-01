@@ -5,12 +5,20 @@
 // reads only what it must; the check reads everything, and is made once,
 // when the naming is done.
 //
-//   bun run names          name, and tell of what is left
-//   bun run names --check  verify, that every Song wears a name, and no slug is worn by two
+//   bun run names [--show main|joulu]          name, and tell of what is left
+//   bun run names [--show main|joulu] --check  verify, that every Song wears a name, and no slug is worn by two
 
 import { openArchive } from 'archive'
+import { archiveUrlForShow, resolveShowOption } from 'shows'
+import { getEnv } from 'tools'
 import { holdStudioFree } from './lib/lock.js'
 import { nameKept, verifyNamed } from './lib/names.js'
+
+const args = process.argv.slice(2)
+const showFlag =
+  args.find((a) => a.startsWith('--show='))?.slice('--show='.length) ??
+  (args.includes('--show') ? args[args.indexOf('--show') + 1] : undefined)
+const show = resolveShowOption(showFlag)
 
 // the Studio at work is let finish, and the lock is asked for again until
 // it is free: this run writes the Archive as a Studio does, and the two
@@ -22,7 +30,11 @@ try {
   process.exit(1)
 }
 
-const { store, where } = openArchive()
+const env = getEnv()
+const { store, where } = openArchive({
+  ...env,
+  ...(env.ARCHIVE_PUBLIC_URL ? { ARCHIVE_PUBLIC_URL: archiveUrlForShow(env.ARCHIVE_PUBLIC_URL, show) } : {}),
+})
 console.log(`the Archive is ${where}`)
 
 if (process.argv.includes('--check')) {

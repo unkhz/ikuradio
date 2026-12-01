@@ -36,11 +36,13 @@ export type Capture = {
   audioOnly?: boolean
   /** Chrome without a window on screen: it captures its own tab, and needs no permission to watch the screen. */
   headless?: boolean
+  /** Show/site name written to the artist tag and stripped from the page title (defaults to `ikuradio`). */
+  artist?: string
   /** Seconds to wait for the page to download, and, after it is played, for it to finish, at the most. */
   patience: { ready: number; finish: number }
 }
 
-export async function capture({ address, out, size, scale, hold, cover, patience, headless = true, audioOnly = false, thumbnail, artSize = 4000 }: Capture): Promise<void> {
+export async function capture({ address, out, size, scale, hold, cover, patience, headless = true, audioOnly = false, thumbnail, artSize = 4000, artist = 'ikuradio' }: Capture): Promise<void> {
   await mkdir(dirname(out), { recursive: true })
   const raw = `${out}.raw.webm`
   await writeFile(raw, '')
@@ -128,7 +130,9 @@ export async function capture({ address, out, size, scale, hold, cover, patience
       if (!audioOnly) await artContext.addInitScript(styling(textOf(size, scale)))
       const art = await artContext.newPage()
       const frontPage = new URL(address)
+      const reveal = frontPage.searchParams.get('reveal')
       frontPage.search = '?time=0'
+      if (reveal) frontPage.searchParams.set('reveal', reveal)
       await art.goto(frontPage.href)
       await art.addStyleTag({ content: '#tune { opacity: 0 }' })
       await art.waitForTimeout(2500)
@@ -146,7 +150,10 @@ export async function capture({ address, out, size, scale, hold, cover, patience
       finished,
       new Promise<never>((_, reject) => (giveUp = setTimeout(() => reject(new Error(`the page did not finish in ${patience.finish}s`)), patience.finish * 1000))),
     ]).finally(() => clearTimeout(giveUp))
-    const keeping: Keeping = { thumbnail: still, title: (await page.title()).replace(/ · ikuradio$/, ''), comment: address.replace(/\?.*$/, '') }
+    const rawTitle = await page.title()
+    const suffix = ` · ${artist}`
+    const title = rawTitle.endsWith(suffix) ? rawTitle.slice(0, -suffix.length) : rawTitle.replace(/ · ikuradio(?: · .*)?$/, '')
+    const keeping: Keeping = { thumbnail: still, title, artist, comment: address.replace(/\?.*$/, '') }
     const start = Math.max(0, from - cover)
     console.log(`finished; cutting from ${start.toFixed(2)}s`)
     await browser.close()

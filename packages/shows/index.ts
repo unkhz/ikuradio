@@ -75,6 +75,33 @@ export function resolveShow(request: Request, url: URL, fallback: Show = default
   return fallback
 }
 
+/**
+ * Resolves a CLI `--show <id>` flag, falling back to the `SHOW` env var and then `main`.
+ * Throws a clear error if an unknown Show slug is requested.
+ */
+export function resolveShowOption(flag: string | undefined, env: Readonly<Record<string, string | undefined>> = process.env): Show {
+  const raw = flag?.trim()
+  if (raw) {
+    const found = showById(raw)
+    if (!found) {
+      const known = shows.map((s) => s.id).join(', ')
+      throw new Error(`unknown --show "${raw}"; registered shows: ${known}`)
+    }
+    return found
+  }
+  return activeShow(env)
+}
+
+/** Public HTTPS origin for a Show's Radio (`https://ikurad.io`, `https://joulu.ikurad.io`, ...). */
+export function radioUrlForShow(show: Show): string {
+  return `https://${show.host}`
+}
+
+/** Studio local memory directory for a Show (`memory` for main, `memory/shows/<id>` for themed shows). */
+export function memoryDirForShow(show: Show): string {
+  return show.id === 'main' ? 'memory' : `memory/shows/${show.id}`
+}
+
 /** Applies a Show's `archivePrefix` cleanly to a base Archive URL (`''` leaves it untouched). */
 export function archiveUrlForShow(baseUrl: string, show: Show): string {
   const root = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`

@@ -25,17 +25,18 @@
 //       --file <path>                   Queue file path (default memory/queue.jsonl)
 
 import type { Breath, ModeName, Singer } from 'melody'
+import { memoryDirForShow, resolveShowOption } from 'shows'
 import { describeQueued, SongQueue, validateQueuedSong, type QueuedSongSpec } from './lib/queue.js'
 
 const help = () => {
   console.log(
     [
       'Usage:',
-      '  queue [list]                        Show queued Songs (FIFO)',
-      '  queue add [options]                 Validate and enqueue a Song',
-      '  queue pop                           Remove the first queued Song',
-      '  queue remove <id>                   Remove a queued Song by id or prefix',
-      '  queue clear                         Empty the queue',
+      '  queue [--show main|joulu] [list]    Show queued Songs (FIFO)',
+      '  queue [--show main|joulu] add [...] Validate and enqueue a Song',
+      '  queue [--show main|joulu] pop       Remove the first queued Song',
+      '  queue [--show main|joulu] remove <id> Remove a queued Song by id or prefix',
+      '  queue [--show main|joulu] clear     Empty the queue',
       '',
       'Options for add:',
       '  -a, --arrangement <id>              Active makeable Arrangement (e.g. the-ascent, tempo-turns)',
@@ -57,7 +58,8 @@ const help = () => {
 
 export async function runQueueCli(argv: readonly string[]): Promise<number> {
   const args = [...argv]
-  let file = 'memory/queue.jsonl'
+  let file: string | undefined
+  let showFlag: string | undefined
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--file') {
       const next = args[i + 1]
@@ -68,10 +70,32 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
       file = next
       args.splice(i, 2)
       i--
+    } else if (args[i] === '--show') {
+      const next = args[i + 1]
+      if (!next) {
+        console.error('--show requires a show id')
+        return 2
+      }
+      showFlag = next
+      args.splice(i, 2)
+      i--
+    } else if (args[i]?.startsWith('--show=')) {
+      showFlag = args[i]!.slice('--show='.length)
+      args.splice(i, 1)
+      i--
     }
   }
 
-  const queue = new SongQueue(file)
+  let resolvedFile = file
+  if (!resolvedFile) {
+    try {
+      resolvedFile = `${memoryDirForShow(resolveShowOption(showFlag))}/queue.jsonl`
+    } catch (error) {
+      console.error((error as Error).message)
+      return 2
+    }
+  }
+  const queue = new SongQueue(resolvedFile)
   const cmd = args[0] ?? 'list'
 
   if (cmd === '-h' || cmd === '--help' || cmd === 'help') {

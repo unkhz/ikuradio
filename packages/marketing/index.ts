@@ -36,6 +36,7 @@
 
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { archiveUrlForShow, radioUrlForShow, resolveShowOption } from 'shows'
 import { capture } from './lib/capture.js'
 import { cover } from './lib/cover.js'
 import { assets, print, urlOf, type Asset, type Song } from './lib/print.js'
@@ -43,12 +44,19 @@ import { presentOf } from './lib/present.js'
 import { readMemories } from 'song'
 import { addressOf, coverOf, nameOf, placeOf, sizeOf, textOf } from './lib/options.js'
 
-const usage = 'bun marketing cover <song number | --url ...> [--screen 4000x4000]\n       bun marketing print <song number> <asset: ' + assets.join('|') + '>\n       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--screen 1280x720] [--promo <seconds>]'
+const usage =
+  'bun marketing cover <song number | --url ...> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 4000x4000]\n' +
+  '       bun marketing print <song number> <asset: ' +
+  assets.join('|') +
+  '> [--show main|joulu]\n' +
+  '       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 1280x720] [--promo <seconds>]'
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    show: { type: 'string' },
+    reveal: { type: 'string' },
     url: { type: 'string' },
-    radio: { type: 'string', default: 'https://ikurad.io' },
+    radio: { type: 'string' },
     archive: { type: 'string' },
     screen: { type: 'string' },
     promo: { type: 'string' },
@@ -67,7 +75,11 @@ const { values, positionals } = parseArgs({
 })
 const [command, id, asset] = positionals
 
-const archive = (values.archive ?? process.env.ARCHIVE_URL ?? process.env.ARCHIVE_PUBLIC_URL ?? 'https://hel1.your-objectstorage.com/ikuradio').replace(/\/?$/, '/')
+const show = resolveShowOption(values.show)
+const radio = values.radio ?? radioUrlForShow(show)
+const archive = values.archive
+  ? values.archive.replace(/\/?$/, '/')
+  : archiveUrlForShow(process.env.ARCHIVE_URL ?? process.env.ARCHIVE_PUBLIC_URL ?? 'https://hel1.your-objectstorage.com/ikuradio', show)
 const get = async (path: string) => {
   const response = await fetch(new URL(path, archive))
   return response.ok ? response.json() : undefined
@@ -84,9 +96,20 @@ if (command === 'print') {
     console.error(`Song ${id} is not in the Archive at ${archive}`)
     process.exit(1)
   }
-  const song: Song = { session, dj: await get(`sessions/dj-rezzy-${id}.json`), radio: values.radio }
+  const song: Song = { session, dj: await get(`sessions/dj-rezzy-${id}.json`), radio }
   try {
-    const text = print(song, asset as Asset, asset === 'prompt' ? await presentOf({ sessions: [session], own: session.thought ? [session.thought] : [], heard: await readMemories(), mood: session.mood }) : undefined)
+    const text = print(
+      song,
+      asset as Asset,
+      asset === 'prompt'
+        ? await presentOf({
+            sessions: [session],
+            own: session.thought ? [session.thought] : [],
+            heard: await readMemories(show.world?.memoriesPath),
+            mood: session.mood,
+          })
+        : undefined,
+    )
     console.log(text)
   } catch (error) {
     console.error((error as Error).message)
@@ -109,7 +132,7 @@ if (!url) {
     process.exit(1)
   }
   try {
-    url = urlOf({ session, radio: values.radio })
+    url = urlOf({ session, radio })
   } catch (error) {
     console.error((error as Error).message)
     process.exit(1)
@@ -118,23 +141,25 @@ if (!url) {
 if (command === 'cover') {
   // a square of 4000 pixels, as a sound's cover is, unless --screen says another; laid out at 800 unless --scale says
   const size = sizeOf(values.screen ?? '4000x4000')
-  const place = placeOf({ file: values.out, dir: values.dir, name: nameOf(url, 0, false, 'png'), fallback: join(import.meta.dir, 'out'), from: process.cwd() })
-  await cover({ address: addressOf(url), out: place, size, scale: Number(values.scale ?? Math.max(1, size.width / 800)), text: values.scale ? textOf(size, Number(values.scale)) : '' })
+  const place = placeOf({ file: values.out, dir: values.dir, name: nameOf(url, 0, false, 'png', show.id), fallback: join(import.meta.dir, 'out'), from: process.cwd() })
+  await cover({ address: addressOf(url, 0, { reveal: values.reveal }), out: place, size, scale: Number(values.scale ?? Math.max(1, size.width / 800)), text: values.scale ? textOf(size, Number(values.scale)) : '' })
   console.log(`kept as ${place}`)
   process.exit(0)
 }
 const promo = values.promo === undefined ? undefined : Number(values.promo)
 // Rezzy's introduction is made to be seen: a sound alone has none, unless --intro 1 asks for it, and --intro 0 leaves it out of a video
 const intro = values.intro === undefined ? !values['audio-only'] : values.intro !== '0'
-const address = addressOf(url, promo, { intro })
+const address = addressOf(url, promo, { intro, reveal: values.reveal })
 // the Radio answers 404 for a Song it has not received: say so now, instead of waiting for a page that will never be ready
-const asked = await fetch(url).catch(() => undefined)
+const checkUrl = new URL(url)
+if (values.reveal) checkUrl.searchParams.set('reveal', values.reveal)
+const asked = await fetch(checkUrl).catch(() => undefined)
 if (asked && asked.status === 404) {
-  console.error(`the Radio has not received that Song yet: ${url}. It takes a little while after the Song is made; try again soon.`)
+  console.error(`the Radio has not received that Song yet: ${checkUrl.href}. It takes a little while after the Song is made; try again soon.`)
   process.exit(1)
 }
 // a relative --dir or --out is from where it is run: the repository's root, for `bun marketing`
-const out = placeOf({ file: values.out, dir: values.dir, name: nameOf(url, promo, values['audio-only']), fallback: join(import.meta.dir, 'out'), from: process.cwd() })
+const out = placeOf({ file: values.out, dir: values.dir, name: nameOf(url, promo, values['audio-only'], undefined, show.id), fallback: join(import.meta.dir, 'out'), from: process.cwd() })
 // a promo ends by its own length; a whole Song (no promo, or `--promo 0`), when it has ended
 const finish = promo ? promo + 120 : 60 * 30
 
@@ -148,6 +173,7 @@ await capture({
   audioOnly: values['audio-only'],
   thumbnail: values.thumbnail && resolve(process.cwd(), values.thumbnail),
   artSize: Number(values['art-size']),
+  artist: show.site,
   headless: !values.window,
   patience: { ready: Number(values.patience), finish },
 })

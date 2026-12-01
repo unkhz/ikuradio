@@ -21,6 +21,7 @@
       "version": "1.0.0",
       "dependencies": {
         "archive": "workspace:*",
+        "shows": "workspace:*",
         "tools": "workspace:*",
         "vocals": "workspace:*",
       },
@@ -63,6 +64,7 @@
       "dependencies": {
         "archive": "workspace:*",
         "playwright-core": "1.65.1",
+        "shows": "workspace:*",
         "song": "workspace:*",
       },
     },

@@ -12,6 +12,7 @@ test('a promo is asked for with its length in the Song\'s own address, a whole S
   expect(addressOf(song)).toBe(`${song}?promo=0`)
   expect(addressOf(song, 0, { intro: false })).toBe(`${song}?promo=0&intro=0`)
   expect(addressOf(song, 30, { intro: false })).toBe(`${song}?promo=30&intro=0`)
+  expect(addressOf(song, 0, { reveal: '2026-12-05' })).toBe(`${song}?promo=0&reveal=2026-12-05`)
   expect(() => addressOf(song, 5)).toThrow()
   expect(() => addressOf('http://localhost:3101/')).toThrow()
 })
@@ -24,6 +25,11 @@ test('a capture is named by its Song, and by the length of its promo if it is on
   expect(nameOf(song, 0)).toBe('ikuradio-1192-whispers-of-twilight.mp4')
   // a whole Song is named the same with or without its intro
   expect(nameOf(song, 0, true)).toBe('ikuradio-1192-whispers-of-twilight.mp3')
+  // a themed Show namespaces its output files so Song 1 never collides with main ikuradio
+  expect(nameOf('https://joulu.ikurad.io/s/1/luminen-joulu', 0, false, 'mp4', 'joulu')).toBe('ikuradio-joulu-1-luminen-joulu.mp4')
+  expect(nameOf('https://joulu.ikurad.io/s/1/luminen-joulu', 30, false, 'mp4', 'joulu')).toBe('ikuradio-joulu-1-luminen-joulu-30s.mp4')
+  expect(nameOf('https://joulu.ikurad.io/s/1/luminen-joulu', 0, false, 'png', 'joulu')).toBe('ikuradio-joulu-1-luminen-joulu.png')
+  expect(nameOf(song, 0, false, 'mp4', 'main')).toBe('ikuradio-1192-whispers-of-twilight.mp4')
 })
 
 test('the capture is cut from the moment the front page went', () => {
@@ -58,6 +64,9 @@ test('a thumbnail is kept in the file as its attached picture, and the cut is of
   expect(args).toContain('still.png')
   expect(args.join(' ')).toContain('-disposition:v:1 attached_pic')
   expect(args).toContain('title=Whispers')
+  expect(args).toContain('artist=ikuradio')
+  const jouluArgs = cutArgs('raw.webm', 1, 'out.mp4', { width: 1280, height: 720 }, false, { title: 'Luminen Joulu', artist: 'ikuradio · joulu' })
+  expect(jouluArgs).toContain('artist=ikuradio · joulu')
 })
 
 test('a sound has the thumbnail as its cover', () => {

@@ -15,6 +15,7 @@
 import { openArchive, paths } from 'archive'
 import { rezzy } from 'dj'
 import { restBand, wakeBand } from 'music'
+import { archiveUrlForShow, radioUrlForShow, resolveShowOption } from 'shows'
 import { syllableCount, writeSpeech } from 'song'
 import { getEnv, Sleeper } from 'tools'
 import { loudnessOf } from 'vocals'
@@ -22,9 +23,16 @@ import { growIntro } from './lib/intro.js'
 import { introduce, unintroduced, type Introducing } from './lib/introducing.js'
 import { holdStudioFree, StudioBusy } from './lib/lock.js'
 
-const { RADIO_URL, SONGS_AHEAD } = getEnv()
+const env = getEnv()
+const { SONGS_AHEAD } = env
 const args = process.argv.slice(2)
-const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const option = (name: string) => {
+  const inline = args.find((a) => a.startsWith(`${name}=`))
+  if (inline) return inline.slice(name.length + 1)
+  return args.includes(name) ? args[args.indexOf(name) + 1] : undefined
+}
+const show = resolveShowOption(option('--show'))
+const radioUrl = option('--radio') ?? (show.id === 'main' ? env.RADIO_URL : radioUrlForShow(show))
 const most = option('--most') ? Number(option('--most')) : (option('--song')?.split(',').length ?? 3)
 
 // the Studio at work is let finish: this run keeps the mind and the band as a Studio does,
@@ -36,7 +44,10 @@ try {
   process.exit(error instanceof StudioBusy ? 75 : 1)
 }
 
-const { store, where } = openArchive()
+const { store, where } = openArchive({
+  ...env,
+  ...(env.ARCHIVE_PUBLIC_URL ? { ARCHIVE_PUBLIC_URL: archiveUrlForShow(env.ARCHIVE_PUBLIC_URL, show) } : {}),
+})
 const read = async <T>(url: URL): Promise<T | undefined> => {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
@@ -45,12 +56,12 @@ const read = async <T>(url: URL): Promise<T | undefined> => {
     return undefined
   }
 }
-const tactus = await read<{ playing: { song: string } | null; next: { song: string } | null }>(new URL('tactus', RADIO_URL))
+const tactus = await read<{ playing: { song: string } | null; next: { song: string } | null; today?: { song: string } | null }>(new URL('tactus', radioUrl))
 if (!tactus) {
-  console.error(`the Radio cannot be heard at ${RADIO_URL}`)
+  console.error(`the Radio cannot be heard at ${radioUrl}`)
   process.exit(1)
 }
-const playing = tactus.playing?.song
+const playing = tactus.playing?.song ?? tactus.today?.song
 if (playing === undefined) {
   console.log('nothing has aired yet, so nothing needs an intro')
   process.exit(3)
@@ -68,9 +79,9 @@ const keepWaiting = Number(option('--waiting') ?? SONGS_AHEAD)
 
 /** Whether a Studio is wanted: fewer Songs wait than the Heart wants, counted after the one the Radio has reached. */
 async function yields() {
-  const [index, now] = await Promise.all([read<{ songs: string[] }>(new URL(paths.index, where.endsWith('/') ? where : `${where}/`)), read<typeof tactus>(new URL('tactus', RADIO_URL))])
+  const [index, now] = await Promise.all([read<{ songs: string[] }>(new URL(paths.index, where.endsWith('/') ? where : `${where}/`)), read<typeof tactus>(new URL('tactus', radioUrl))])
   if (!index || !now) return false
-  const reached = now.next?.song ?? now.playing?.song
+  const reached = now.next?.song ?? now.playing?.song ?? now.today?.song
   const waiting = reached === undefined ? index.songs.length : index.songs.filter((song) => BigInt(song) > BigInt(reached)).length
   return waiting < keepWaiting
 }
