@@ -6,26 +6,35 @@
 //   bun run verses
 
 import { clearCache, layoutNextLineRange, prepareWithSegments, type LayoutCursor } from '@chenglou/pretext'
-import { flow, type Measured } from './lib/flow.js'
+import { flow, needsComma, type Measured } from './lib/flow.js'
+
+function measureRows(prepared: ReturnType<typeof prepareWithSegments>, first: number, width: number) {
+  let count = 0
+  let last = 0
+  let cursor: LayoutCursor | undefined
+  for (let room = first; ; room = width) {
+    const range = layoutNextLineRange(prepared, room, cursor)
+    if (!range) break
+    count++
+    last = range.width
+    cursor = range.end
+  }
+  return { count, last }
+}
 
 function measure(text: string, font: string): Measured {
   const prepared = prepareWithSegments(text, font)
+  let commaPrepared: ReturnType<typeof prepareWithSegments> | undefined
   let firstWord = 0
   for (let i = 0; i < prepared.segments.length && prepared.kinds[i] === 'text'; i++) firstWord += prepared.widths[i]!
   return {
     firstWord,
-    rows(first, width) {
-      let count = 0
-      let last = 0
-      let cursor: LayoutCursor | undefined
-      for (let room = first; ; room = width) {
-        const range = layoutNextLineRange(prepared, room, cursor)
-        if (!range) break
-        count++
-        last = range.width
-        cursor = range.end
+    rows(first, width, runOn = false) {
+      if (runOn && needsComma(text)) {
+        commaPrepared ??= prepareWithSegments(`${text.trimEnd()},`, font)
+        return measureRows(commaPrepared, first, width)
       }
-      return { count, last }
+      return measureRows(prepared, first, width)
     },
   }
 }
@@ -48,6 +57,7 @@ const verses = {
       width,
       space(font) + extra,
     ),
+  needsComma,
   /** Forget every width measured: the page's letters have changed. */
   forget: clearCache,
 }

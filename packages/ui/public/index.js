@@ -1221,14 +1221,16 @@ function breakLine() {
   setSeam(el, el.querySelectorAll('.seam').length - 1, seam)
 }
 function setSeam(paragraph, index, seam) {
-  seam.classList.toggle('run', paragraph.breaks?.[index] === false)
+  const run = paragraph.breaks?.[index] === false
+  seam.classList.toggle('run', run)
+  seam.textContent = run && globalThis.verses?.needsComma(paragraph.lines?.[index] ?? '') ? ', ' : ' '
 }
 
 // Where each line of a paragraph ends its row, measured in the page's own
 // letters (verses.js) rather than by laying the page out to see. Without the
 // measure every line is a row of its own, as it always was.
 /** The extra room a line running on is set after the one before, in em; as `.seam.run` sets it. */
-const runOn = 0.6
+const runOn = 0
 function setLines(paragraph) {
   if (!paragraph.lines || !globalThis.verses) return
   const style = getComputedStyle(paragraph)
