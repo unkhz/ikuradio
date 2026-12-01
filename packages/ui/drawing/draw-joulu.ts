@@ -380,15 +380,15 @@ try {
   const cardImage = [
     `<rect width="1200" height="630" fill="${night}"/>`,
     circles(sample(card, { ...grid(1200, 630, 10), smallest: 0.05 })),
-    `<g font-family="Doto" font-weight="700" font-size="25" fill="#e8dfd0">`,
-    `<text x="580" y="362">a Nordic winter advent calendar</text>`,
-    `<text x="580" y="406">24 original Finnish Christmas songs</text>`,
-    `<text x="580" y="450">one revealed each midnight</text>`,
+    `<g font-family="Doto" font-weight="700" font-size="27" fill="#e8dfd0">`,
+    `<text x="580" y="362">himmeä joulusignaali lumisesta</text>`,
+    `<text x="580" y="406">tuvasta, jossa vanhat koneet</text>`,
+    `<text x="580" y="450">avaavat 24 luukkua keskiyöhön</text>`,
     `</g>`,
   ].join('\n')
   writeFileSync(
     join(outDir, 'card.png'),
-    await renderPng('card', svg(1200, 630, cardImage, 'ikuradio · joulu — a Nordic winter advent calendar.'), 1200, 630),
+    await renderPng('card', svg(1200, 630, cardImage, 'ikuradio · joulu — himmeä joulusignaali lumisesta tuvasta, jossa vanhat koneet avaavat 24 luukkua keskiyöhön.'), 1200, 630),
   )
 
   // 5. App & touch icons (512, 192, 180)

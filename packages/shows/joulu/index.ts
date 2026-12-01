@@ -15,7 +15,7 @@ export const jouluShow: Show = {
   site: 'ikuradio · joulu',
   host: 'joulu.ikurad.io',
   hosts: ['joulu.ikurad.io', 'joulu.localhost', 'joulu.127.0.0.1'],
-  tagline: 'A Nordic winter advent calendar: 24 original Finnish Christmas songs, one revealed each midnight Finland time.',
+  tagline: 'Himmeä joulusignaali lumisesta tuvasta, jossa vanhat koneet avaavat 24 luukkua keskiyöhön.',
   address: 'joulu.ikurad.io',
   lang: 'fi',
   themeColor: '#071412',
