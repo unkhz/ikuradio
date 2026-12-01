@@ -26,7 +26,11 @@ export async function cover({ address, out, size, scale, text = '' }: Cover): Pr
   try {
     const viewport = { width: Math.round(size.width / scale), height: Math.round(size.height / scale) }
     const context = await browser.newContext({ viewport, deviceScaleFactor: scale })
-    if (text) await context.addInitScript(`const style = document.createElement('style'); style.textContent = ${JSON.stringify(text)}; document.documentElement.appendChild(style)`)
+    if (text) {
+      await context.addInitScript(
+        `{ const apply = () => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(text)}; (document.head || document.documentElement).appendChild(style) }; if (document.head || document.documentElement) apply(); else document.addEventListener('DOMContentLoaded', apply, { once: true }) }`,
+      )
+    }
     const page = await context.newPage()
     const frontPage = new URL(address)
     const reveal = frontPage.searchParams.get('reveal')

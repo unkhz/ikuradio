@@ -14,9 +14,9 @@ import { chromium } from 'playwright-core'
 import { cutArgs, textOf, type Keeping, type Size } from './options.js'
 import { tagSrgb } from './png.js'
 
-/** A script that puts a style on a page as it is made, before it is laid out. */
+/** A script that puts a style on a page once the document exists, before it is filmed. */
 const styling = (css: string) =>
-  `if (${JSON.stringify(css)}) { const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; document.documentElement.appendChild(style) }`
+  `if (${JSON.stringify(css)}) { const apply = () => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(css)}; (document.head || document.documentElement).appendChild(style) }; if (document.head || document.documentElement) apply(); else document.addEventListener('DOMContentLoaded', apply, { once: true }) }`
 
 export type Capture = {
   address: string
