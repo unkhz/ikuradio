@@ -354,7 +354,7 @@
         position: fixed;
         top: 0.7rem;
         right: 0.9rem;
-        z-index: 3;
+        z-index: 5;
         width: 2.6rem;
         height: 2.6rem;
         padding: 0;
@@ -384,6 +384,8 @@
         max-height: calc(100dvh - 4.5rem);
         overflow-y: auto;
         overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--seam) transparent;
         box-sizing: border-box;
         padding: 1rem 1.1rem;
         background:
@@ -393,6 +395,16 @@
         border-radius: 0.8rem 0.2rem 0.8rem 0.8rem;
         font-size: 0.9rem;
         color: var(--weather);
+      }
+      #panel::-webkit-scrollbar {
+        width: 2px;
+      }
+      #panel::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      #panel::-webkit-scrollbar-thumb {
+        background: var(--seam);
+        border-radius: 999px;
       }
       #panel[hidden] {
         display: none;
@@ -880,26 +892,36 @@
         #preparing {
           font-size: 1.05em;
         }
+        #knob[aria-expanded='true'] {
+          top: 1.35rem;
+          right: 1.35rem;
+          background: radial-gradient(circle, var(--hull) 58%, transparent 74%);
+          border-radius: 50%;
+        }
         #panel {
+          top: 0.9rem;
+          left: 0.9rem;
+          right: 0.9rem;
+          bottom: calc(0.9rem + env(safe-area-inset-bottom));
+          width: auto;
+          max-height: none;
+          border-radius: 0.8rem;
           font-size: 1.08rem;
         }
         #details {
-          grid-template-columns: auto 1fr;
-          gap: 0.25rem 0.75rem;
+          grid-template-columns: 1fr;
+          gap: 0.1rem;
         }
-        #details dt.wide,
-        #details dd.wide {
-          grid-column: 1 / -1;
-        }
-        #details dt.wide {
+        #details dt {
           font-size: 0.8em;
           margin-top: 0.45rem;
         }
-        #details dt.wide:first-child {
+        #details dt:first-child {
           margin-top: 0;
+          padding-right: 2.8rem;
         }
-        #details dd.wide {
-          margin-top: -0.15rem;
+        #details dd:first-of-type {
+          padding-right: 2.8rem;
         }
         #elsewhere .show-link {
           font-size: 0.9rem;
