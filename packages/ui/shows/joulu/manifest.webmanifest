@@ -1,7 +1,7 @@
 {
   "name": "ikuradio · joulu",
   "short_name": "joulu",
-  "description": "A winter receiver tuned to endless Nordic Christmas songs, drifting through candlelight, northern lights, and snow.",
+  "description": "A Nordic winter advent calendar: 24 original Finnish Christmas songs, one revealed each midnight Finland time.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#071412",

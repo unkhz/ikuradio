@@ -211,5 +211,17 @@ describe('a playlist page (/p/<slug>)', () => {
     expect(ld['@type']).toBe('MusicPlaylist')
     expect(ld.numTracks).toBe(4)
     expect(ld.track).toHaveLength(4)
+
+    const jouluSong = speak(page, cardOf(session), 'https://joulu.ikurad.io/s/1/luminen-joulu', 'Luukku', {
+      site: 'ikuradio · joulu',
+      lang: 'fi',
+    })
+    const songLd = JSON.parse(jouluSong.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]!)
+    expect(songLd.inLanguage).toBe('fi')
+    expect(songLd.byArtist.name).toBe('ikuradio · joulu')
+
+    const jouluPlaylist = speakPlaylist(page, entries, 'https://joulu.ikurad.io/p/testslug', 'ikuradio · joulu')
+    const plLd = JSON.parse(jouluPlaylist.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]!)
+    expect(plLd.track[0].byArtist.name).toBe('ikuradio · joulu')
   })
 })

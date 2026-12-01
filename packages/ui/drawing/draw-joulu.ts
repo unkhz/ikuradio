@@ -2,11 +2,14 @@
 //   - `receiver.svg`: the lost receiver wearing a crimson & snow-white tonttulakki (Santa hat)
 //     with a glowing candle-gold pom-pom, spruce-tinted hull, and holly accent
 //   - `wordmark.svg`: `ikuradio · joulu` in frosted snow, cranberry, and antique gold dots
-//   - `favicon.svg`: festive evergreen & gold receiver badge for browser tabs
+//   - `card.png`: 1200x630 OpenGraph / social preview card on the unified 10px winter dot matrix
+//   - `icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon.ico`, `favicon.svg`
 //
-// Run with: `bun packages/ui/drawing/draw-joulu.ts`
+// Run with: `bun run draw:joulu`
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -18,17 +21,31 @@ import {
   hash,
   hex,
   mix,
+  noise,
+  smoothstep,
   turn,
   type Color,
   type Field,
   type Light,
   type Point,
 } from './lib/field.js'
+import { ico } from './lib/ico.js'
 import { spell } from './lib/letters.js'
 import { circles, sample, svg } from './lib/matrix.js'
 
 const outDir = fileURLToPath(new URL('../shows/joulu/', import.meta.url))
 mkdirSync(outDir, { recursive: true })
+const scratch = mkdtempSync(join(tmpdir(), 'drawing-joulu-'))
+const fontsDir = fileURLToPath(new URL('./fonts/', import.meta.url))
+const dotoB64 = readFileSync(join(fontsDir, 'doto-round-bold.ttf')).toString('base64')
+const fontconfig = join(scratch, 'fonts.conf')
+writeFileSync(
+  fontconfig,
+  `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>` +
+    `<include ignore_missing="yes">/etc/fonts/fonts.conf</include><dir>${fontsDir}</dir>` +
+    `<cachedir>${join(scratch, 'fontcache')}</cachedir></fontconfig>`,
+)
+const night = '#071412'
 
 // Nordic Christmas palette
 const snow = hex('#fbf5e8')
@@ -172,9 +189,70 @@ function jouluReceiver(lean = -8): Field {
 }
 
 const whole = { from: [-10, -10], across: 224 } as const
-const placed = (field: Field, at: readonly [number, number], pitch: number, cells: number): Field => {
-  const scale = whole.across / (cells * pitch)
-  return (x, y) => field(whole.from[0] + (x - at[0]) * scale, whole.from[1] + (y - at[1]) * scale)
+const close = { from: [12, -4], across: 192 } as const
+const placed = (
+  field: Field,
+  at: readonly [number, number],
+  pitch: number,
+  cells: number,
+  { from, across }: { from: readonly [number, number]; across: number } = whole,
+): Field => {
+  const scale = across / (cells * pitch)
+  return (x, y) => field(from[0]! + (x - at[0]) * scale, from[1]! + (y - at[1]) * scale)
+}
+
+const over =
+  (...fields: Field[]): Field =>
+  (x, y) => {
+    for (const field of fields) {
+      const light = field(x, y)
+      if (light) return light
+    }
+    return undefined
+  }
+
+/** Quiet Nordic winter aurora + drifting snowfall behind the social preview card. */
+const winterSky: Field = (x, y) => {
+  const [qx, qy] = [x * 0.0024 + 1.9, y * 0.0024 + 0.8]
+  const ribbon = smoothstep(0.38, 0.74, fbm(qx * 1.15, qy * 0.65 + Math.sin(qx * 2.2) * 0.3))
+  const veil = (0.38 + 0.34 * ribbon) * (0.62 + 0.55 * noise(qx * 28, qy * 28))
+  const warmth = smoothstep(0.48, 0.78, fbm(qx * 0.9 - 1.4, qy * 1.1 + 2.3))
+  const star = hash(Math.floor(x / 10), Math.floor(y / 10))
+  if (star > 0.992) return { color: snow, energy: 0.72 }
+  if (star > 0.985) return { color: warmGold, energy: 0.45 }
+  const color = mix(hex('#266d5a'), hex('#c89c52'), warmth * 0.65)
+  return { color: [color[0] * 0.5, color[1] * 0.5, color[2] * 0.5], energy: veil * 0.5 }
+}
+
+const hushed =
+  (field: Field, [left, top, right, bottom]: readonly number[]): Field =>
+  (x, y) => {
+    const light = field(x, y)
+    if (!light) return light
+    const inside = Math.min(x - left!, right! - x, y - top!, bottom! - y)
+    const fade = 1 - smoothstep(-15, 25, inside)
+    return fade <= 0.02 ? undefined : { ...light, energy: light.energy * fade }
+  }
+
+/** Single-word dot-matrix display for stacked layouts on the 10px social card grid. */
+function cardWord(word: string, at: readonly [number, number], pitch: number, style: 'snow' | 'joulu'): Field {
+  const litDots = spell(word)
+  return (x, y) => {
+    const column = Math.floor((x - at[0]) / pitch)
+    const row = Math.floor((y - at[1]) / pitch)
+    if (row < -1 || row > litDots.length || column < -1 || column > litDots[0]!.length) return undefined
+    if (!litDots[row]?.[column]) return unlit
+    const glimmer = 0.86 + 0.14 * hash(column * 1.7, row * 2.3)
+    const tittle = row === 0 && !litDots[1]![column] && !litDots[0]![column + 1] && !litDots[0]![column - 1]
+    if (style === 'joulu') {
+      if (tittle) return { color: berry, energy: 1 }
+      const [r, g, b] = mix(gold, warmGold, glimmer)
+      return { color: [r * glimmer, g * glimmer, b * glimmer], energy: 1 }
+    }
+    if (tittle) return { color: gold, energy: 1 }
+    const [r, g, b] = mix(frostRim, snow, glimmer)
+    return { color: [r * glimmer, g * glimmer, b * glimmer], energy: 1 }
+  }
 }
 
 const grid = (width: number, height: number, pitch: number) => ({
@@ -253,9 +331,92 @@ writeFileSync(
   svg(
     favSize,
     favSize,
-    `<rect width="${favSize}" height="${favSize}" rx="14" fill="#071412"/>\n${circles(favDots)}`,
+    `<rect width="${favSize}" height="${favSize}" rx="14" fill="${night}"/>\n${circles(favDots)}`,
     'ikuradio · joulu tab icon.',
   ),
 )
 
-console.log(`drawn Joulu dot-matrix art into ${outDir}`)
+// Rasterizer: uses rsvg-convert when installed, falling back to headless Chrome (via playwright-core)
+const hasRsvg = spawnSync('which', ['rsvg-convert']).status === 0
+let browser: { newPage: Function; close: Function } | undefined
+
+async function renderPng(name: string, image: string, width: number, height = width): Promise<Buffer> {
+  if (hasRsvg) {
+    const from = join(scratch, `${name}.svg`)
+    const to = join(scratch, `${name}.png`)
+    writeFileSync(from, image)
+    const made = spawnSync('rsvg-convert', ['-w', `${width}`, '-h', `${height}`, from, '-o', to], {
+      env: { ...process.env, FONTCONFIG_FILE: fontconfig },
+    })
+    if (made.status !== 0) throw new Error(`rsvg-convert could not draw ${name}: ${made.stderr}`)
+    return readFileSync(to)
+  }
+  if (!browser) {
+    const pwModule = '../../marketing/node_modules/playwright-core/index.mjs'
+    const { chromium } = (await import(pwModule)) as { chromium: { launch: (opts: unknown) => Promise<{ newPage: Function; close: Function }> } }
+    browser = await chromium.launch({ channel: 'chrome', headless: true })
+  }
+  const page = await browser!.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+  try {
+    await page.setContent(
+      `<!doctype html><html><head><style>@font-face{font-family:'Doto';font-weight:700;src:url('data:font/ttf;base64,${dotoB64}') format('truetype');}html,body{margin:0;padding:0;overflow:hidden;background:transparent;}svg{display:block;width:${width}px;height:${height}px;}</style></head><body>${image}</body></html>`,
+      { waitUntil: 'load' },
+    )
+    await page.evaluate('document.fonts.ready')
+    return Buffer.from(await page.screenshot({ type: 'png', omitBackground: true }))
+  } finally {
+    await page.close()
+  }
+}
+
+try {
+  // 4. OpenGraph / social preview card (1200x630, unified 10px winter dot matrix)
+  const card = over(
+    placed(jouluReceiver(), [55, 70], 10, 48),
+    cardWord('ikuradio', [580, 120], 10, 'snow'),
+    cardWord('joulu', [580, 210], 10, 'joulu'),
+    hushed(winterSky, [550, 100, 1140, 490]),
+  )
+  const cardImage = [
+    `<rect width="1200" height="630" fill="${night}"/>`,
+    circles(sample(card, { ...grid(1200, 630, 10), smallest: 0.05 })),
+    `<g font-family="Doto" font-weight="700" font-size="25" fill="#e8dfd0">`,
+    `<text x="580" y="362">a Nordic winter advent calendar</text>`,
+    `<text x="580" y="406">24 original Finnish Christmas songs</text>`,
+    `<text x="580" y="450">one revealed each midnight</text>`,
+    `</g>`,
+  ].join('\n')
+  writeFileSync(
+    join(outDir, 'card.png'),
+    await renderPng('card', svg(1200, 630, cardImage, 'ikuradio · joulu — a Nordic winter advent calendar.'), 1200, 630),
+  )
+
+  // 5. App & touch icons (512, 192, 180)
+  function iconSvg(size: number) {
+    const pitch = size / 60
+    const dots = sample(placed(jouluReceiver(), [6 * pitch, 5 * pitch], pitch, 48), { ...grid(size, size, pitch), unlit })
+    return svg(size, size, `<rect width="${size}" height="${size}" fill="${night}"/>\n${circles(dots)}`, 'ikuradio · joulu app icon.')
+  }
+  for (const [file, size] of [
+    ['icon-512.png', 512],
+    ['icon-192.png', 192],
+    ['apple-touch-icon.png', 180],
+  ] as const) {
+    writeFileSync(join(outDir, file), await renderPng(file, iconSvg(size), size))
+  }
+
+  // 6. Multi-resolution favicon.ico (16, 32, 48)
+  function tabSvg(size: number) {
+    const cells = size <= 32 ? 18 : 24
+    const pitch = size / cells
+    const dots = sample(placed(jouluReceiver(-6), [0, 0], pitch, cells, close), { ...grid(size, size, pitch), smallest: 0.22, largest: 0.52 })
+    return svg(size, size, `<rect width="${size}" height="${size}" rx="${size * 0.22}" fill="${night}"/>\n${circles(dots)}`, 'ikuradio · joulu tab icon.')
+  }
+  const tabPngs: Buffer[] = []
+  for (const size of [16, 32, 48]) tabPngs.push(await renderPng(`tab-${size}`, tabSvg(size), size))
+  writeFileSync(join(outDir, 'favicon.ico'), ico(tabPngs))
+} finally {
+  if (browser) await browser.close()
+}
+
+console.log(`drawn Joulu dot-matrix art & social assets into ${outDir}`)

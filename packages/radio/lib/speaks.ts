@@ -212,7 +212,7 @@ const duration = (seconds: number) => {
 }
 
 /** The Song as structured data, schema.org's MusicRecording, safe inside a script element. */
-export function structured(card: Card, url: string): string {
+export function structured(card: Card, url: string, { site = 'ikuradio', lang = 'en' }: { site?: string; lang?: string } = {}): string {
   const data = {
     '@context': 'https://schema.org',
     '@type': 'MusicRecording',
@@ -221,8 +221,8 @@ export function structured(card: Card, url: string): string {
     duration: duration(card.seconds),
     keywords: card.mood.join(', '),
     ...(card.intro ? { description: excerptOf(card) } : {}),
-    inLanguage: 'en',
-    byArtist: { '@type': 'MusicGroup', name: 'ikuradio' },
+    inLanguage: lang,
+    byArtist: { '@type': 'MusicGroup', name: site },
   }
   // nothing in it can close the script, or open a comment
   return JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
@@ -238,7 +238,13 @@ const offeredOf = (card: Card, unit = 'Song') => `${unit} ${number(card.song)}${
  * data beside the social tags. A Song not yet aired, `undefined`, is told
  * nothing, and the page is as it was.
  */
-export function speak(page: string, card: Card | undefined, url: string, unit = 'Song'): string {
+export function speak(
+  page: string,
+  card: Card | undefined,
+  url: string,
+  unit = 'Song',
+  meta: { site?: string; lang?: string } = {},
+): string {
   if (!card) return page
   const rows = rowsOf(card)
     .map(([name, value]) => `<dt>${escaped(name)}</dt><dd>${escaped(value)}</dd>`)
@@ -263,7 +269,7 @@ export function speak(page: string, card: Card | undefined, url: string, unit = 
       (_, between: string) => `<figure id="thought">${between}<p>${escaped(card.thought!)}</p>`,
     )
   }
-  return told.replace('</head>', () => `  <script type="application/ld+json">${structured(card, url)}</script>\n  </head>`)
+  return told.replace('</head>', () => `  <script type="application/ld+json">${structured(card, url, meta)}</script>\n  </head>`)
 }
 
 /** One Song summarized for a playlist's SSR page and API payload. */
@@ -291,7 +297,7 @@ export function playlistExcerptOf(entries: readonly PlaylistEntry[]): string {
  * The page, telling what it knows of a playlist at `/p/<slug>`: offered line,
  * knob details with tracklist, and schema.org MusicPlaylist structured data.
  */
-export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], url: string): string {
+export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], url: string, site = 'ikuradio'): string {
   if (!entries.length) return page
   const totalSeconds = entries.reduce((sum, item) => sum + item.seconds, 0)
   const count = `${entries.length} song${entries.length === 1 ? '' : 's'}`
@@ -314,7 +320,7 @@ export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], u
       '@type': 'MusicRecording',
       name: item.name ?? `Song ${number(item.song)}`,
       duration: duration(item.seconds),
-      byArtist: { '@type': 'MusicGroup', name: 'ikuradio' },
+      byArtist: { '@type': 'MusicGroup', name: site },
     })),
   }
   const ld = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')

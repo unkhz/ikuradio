@@ -457,34 +457,41 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   // only a Song that has aired (or been revealed on a calendar Show) is told about: nothing from the future
   let card: Card | undefined
   if (song !== undefined) {
-    card = isSongRevealed(show, `${song}`) ? await cardFor(`${song}`) : undefined
+    const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
+    card = isSongRevealed(show, `${song}`, cal?.now, cal?.overrideDay) ? await cardFor(`${song}`) : undefined
     title = card ? headlineOf(card, site) : `${show.calendar?.doorLabel ?? 'Song'} ${song.toLocaleString('en')} · ${site}`
     // and excerpted by its intro, the words Rezzy says of it, when an intro has been made
     if (card) description = excerptOf(card)
   }
+  const cardImage = `${origin}/${bundle.named['card.png'] ?? names['card.png']}`
+  const ogLocale = show.lang === 'fi' ? 'fi_FI' : 'en_US'
   const meta = [
     `<title>${escaped(title)}</title>`,
     `<meta name="description" content="${escaped(description)}" />`,
     `<meta property="og:type" content="website" />`,
+    `<meta property="og:locale" content="${ogLocale}" />`,
     `<meta property="og:site_name" content="${escaped(site)}" />`,
     `<meta property="og:title" content="${escaped(title)}" />`,
     `<meta property="og:description" content="${escaped(description)}" />`,
     // one address for a page, whatever ?promo= or ?intro= a capture put after it
     `<link rel="canonical" href="${escaped(origin + url.pathname)}" />`,
     `<meta property="og:url" content="${escaped(origin + url.pathname)}" />`,
-    `<meta property="og:image" content="${escaped(`${origin}/${bundle.named['card.png'] ?? names['card.png']}`)}" />`,
+    `<meta property="og:image" content="${escaped(cardImage)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${escaped(show.tagline)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escaped(title)}" />`,
     `<meta name="twitter:description" content="${escaped(description)}" />`,
+    `<meta name="twitter:image" content="${escaped(cardImage)}" />`,
+    `<meta name="twitter:image:alt" content="${escaped(show.tagline)}" />`,
   ].join('\n    ')
   const told = speak(
     aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
     card,
     origin + url.pathname,
     show.calendar?.doorLabel ?? 'Song',
+    { site: show.site, lang: show.lang },
   )
   const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
   if (show.calendar && parseRevealDate(url.searchParams.get('reveal'), show.calendar) !== undefined) {
@@ -541,27 +548,33 @@ async function playlistPage(request: Request, url: URL, show: Show, entries: rea
   const count = `${entries.length} Song${entries.length === 1 ? '' : 's'}`
   const title = `Playlist · ${count} · ${site}`
   const description = playlistExcerptOf(entries)
+  const cardImage = `${origin}/${bundle.named['card.png'] ?? names['card.png']}`
+  const ogLocale = show.lang === 'fi' ? 'fi_FI' : 'en_US'
   const meta = [
     `<title>${escaped(title)}</title>`,
     `<meta name="description" content="${escaped(description)}" />`,
     `<meta property="og:type" content="website" />`,
+    `<meta property="og:locale" content="${ogLocale}" />`,
     `<meta property="og:site_name" content="${escaped(site)}" />`,
     `<meta property="og:title" content="${escaped(title)}" />`,
     `<meta property="og:description" content="${escaped(description)}" />`,
     `<link rel="canonical" href="${escaped(origin + url.pathname)}" />`,
     `<meta property="og:url" content="${escaped(origin + url.pathname)}" />`,
-    `<meta property="og:image" content="${escaped(`${origin}/${bundle.named['card.png'] ?? names['card.png']}`)}" />`,
+    `<meta property="og:image" content="${escaped(cardImage)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${escaped(show.tagline)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escaped(title)}" />`,
     `<meta name="twitter:description" content="${escaped(description)}" />`,
+    `<meta name="twitter:image" content="${escaped(cardImage)}" />`,
+    `<meta name="twitter:image:alt" content="${escaped(show.tagline)}" />`,
   ].join('\n    ')
   const told = speakPlaylist(
     aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
     entries,
     origin + url.pathname,
+    show.site,
   )
   const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
   if (show.calendar && parseRevealDate(url.searchParams.get('reveal'), show.calendar) !== undefined) {
