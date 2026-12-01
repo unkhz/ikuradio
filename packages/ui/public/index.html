@@ -848,11 +848,39 @@
         text-align: center;
       }
       @media (max-width: 600px) {
+        body {
+          font-size: clamp(1.38rem, 5.6vw, 1.75rem);
+          line-height: 1.45;
+        }
         #output {
-          padding: 3.5rem 1em 0.5em;
+          padding: 3.5rem 0.85em 0.5em;
+        }
+        p.chorus,
+        p.refrain,
+        p.outro,
+        p.dj {
+          padding-left: 1em;
         }
         #status {
-          padding: 0.5rem 1rem calc(0.6rem + env(safe-area-inset-bottom));
+          font-size: clamp(1.05rem, 4.2vw, 1.25rem);
+          padding: 0.55rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+        }
+        #offered {
+          font-size: 0.95em;
+        }
+        #play,
+        #preparing {
+          font-size: 1.05em;
+        }
+        #panel {
+          font-size: 1.08rem;
+        }
+        #songs {
+          font-size: 1.08rem;
+        }
+        #song-list a {
+          padding: 0.22rem 2.6rem 0.22rem 0.2rem;
+          line-height: 1.25;
         }
       }
     </style>
