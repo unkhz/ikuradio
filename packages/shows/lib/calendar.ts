@@ -116,6 +116,18 @@ export function parseRevealDate(raw: string | null | undefined, calendar: ShowCa
 }
 
 /**
+ * Parses a `?reveal=<songId>` preview query parameter for live (`n + 1`) Shows.
+ * Accepts a positive integer song number (commas ignored, e.g. `3765` or `3,765`).
+ * Returns `undefined` when absent or malformed.
+ */
+export function parseRevealSong(raw: string | null | undefined): bigint | undefined {
+  if (!raw) return undefined
+  const cleaned = raw.trim().replace(/,/g, '')
+  if (!/^[1-9]\d{0,399}$/.test(cleaned)) return undefined
+  return BigInt(cleaned)
+}
+
+/**
  * Builds a clock function `() => epochMs` for calendar reveals.
  * When `startIso` (e.g. `CALENDAR_START=2026-11-30T21:59:50Z`) is provided for
  * local midnight-rollover testing, the clock begins at that instant and ticks

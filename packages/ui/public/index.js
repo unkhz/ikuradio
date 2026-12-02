@@ -12,7 +12,7 @@
 // The Radio serves this page itself, so it is found where the page came from.
 const radio = ''
 
-/** Optional `?reveal=YYYY-MM-DD` preview parameter carried across Radio API requests & navigation. */
+/** Optional `?reveal=YYYY-MM-DD` (calendar) or `?reveal=<songId>` (live) preview parameter carried across Radio API requests & navigation. */
 const revealParam = new URLSearchParams(location.search).get('reveal')?.trim() || ''
 const withReveal = (path) => {
   if (!revealParam) return path
@@ -31,9 +31,10 @@ const now = () => here() + offset
 const calendarMode = document.querySelector('meta[name="show-mode"]')?.content === 'calendar'
 const doorLabel = document.querySelector('meta[name="show-door-label"]')?.content || (calendarMode ? 'Day' : 'Song')
 let calendarInfo
+let liveRevealedSong
 let stateSyncTimer
 
-/** Applies state changes from `/tactus` (calendar reveals, updated songs, front-page reloads). */
+/** Applies state changes from `/tactus` (calendar reveals, live n + 1 reveals, updated songs, front-page reloads). */
 function applyTactusState(tactus) {
   if (tactus.mode === 'calendar') {
     const prev = calendarInfo
@@ -67,6 +68,14 @@ function applyTactusState(tactus) {
         }
       }
     }
+  } else {
+    // Live `n + 1` reveal: when a song ends and the next begins airing, refresh the songs list immediately
+    const current = tactus.revealed ?? tactus.playing?.song
+    if (liveRevealedSong !== undefined && current !== undefined && current !== liveRevealedSong) {
+      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+      if (typeof songsDialog !== 'undefined' && songsDialog?.open) loadOptions()
+    }
+    if (current !== undefined) liveRevealedSong = current
   }
   scheduleStateSync(tactus)
 }
@@ -2142,7 +2151,7 @@ function songRow(song, index) {
   // Only the Radio knows which is on; when the song holds its breath, none is,
   // and the newest is a Song like any other, to be played from its beginning
   const latest = !calendarMode && index === 0 && song.on === true && !search.q
-  const about = song.mood ? `${song.mood.join(' + ')} · ${Math.round(song.seconds / 60)} min${song.on && search.q ? ' · live' : ''}` : '…'
+  const about = song.mood ? `${song.mood.join(' + ')} · ${Math.round(song.seconds / 60)} min${song.on && !latest ? ' · live' : ''}` : '…'
   // a Song is linked by the name it was given; a Song with no name is not linked
   const link = Object.assign(
     document.createElement('a'),

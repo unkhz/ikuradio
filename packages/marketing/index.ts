@@ -46,11 +46,11 @@ import { readMemories } from 'song'
 import { addressOf, coverOf, nameOf, placeOf, sizeOf, textOf } from './lib/options.js'
 
 const usage =
-  'bun marketing cover <song number | --url ...> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 4000x4000] [--title 0|1]\n' +
+  'bun marketing cover <song number | --url ...> [--show main|joulu] [--reveal <YYYY-MM-DD|songId>] [--screen 4000x4000] [--title 0|1]\n' +
   '       bun marketing print <song number> <asset: ' +
   assets.join('|') +
   '> [--show main|joulu]\n' +
-  '       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 1280x720] [--promo <seconds>] [--title 0|1]'
+  '       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--show main|joulu] [--reveal <YYYY-MM-DD|songId>] [--screen 1280x720] [--promo <seconds>] [--title 0|1]'
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {

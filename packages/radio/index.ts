@@ -43,7 +43,8 @@ import {
 import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
 import { endOf, Tactus, type Airing } from './lib/tactus.js'
-import { SongCache } from './lib/cache.js'
+import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
+import { SongCache, type Search } from './lib/cache.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
 import { Introduced, sitemapOf } from './lib/sitemap.js'
@@ -96,9 +97,68 @@ function calendarRevealed(calendar: ShowCalendar, nowMs = calendarNow(), overrid
   return calendarAll().filter((a) => BigInt(a.song) <= limit)
 }
 
+/** Lightweight cache of prepared-ahead Archive Sessions for live `?reveal=<songId>` previews (never exposed publicly). */
+const aheadCatalog = new Map<string, { airing: Airing; session: Session }>()
+
+async function preparedAhead(maxSong: bigint, liveCeiling: bigint, nowMs: number): Promise<{ airing: Airing; session: Session }[]> {
+  if (maxSong <= liveCeiling) return []
+  for (const song of aheadCatalog.keys()) {
+    if (BigInt(song) <= liveCeiling) aheadCatalog.delete(song)
+  }
+  const index = await read<ArchiveIndex>(paths.index)
+  const ids = aheadSongIds(index?.songs ?? [], liveCeiling, maxSong)
+  const out: { airing: Airing; session: Session }[] = []
+  for (const song of ids) {
+    let entry = aheadCatalog.get(song)
+    if (!entry) {
+      const session = await read<Session>(paths.session(song))
+      if (!session || session.version !== sessionVersion) continue
+      entry = { airing: { song, begins: nowMs, seconds: session.seconds }, session }
+      aheadCatalog.set(song, entry)
+      summaries.set(song, {
+        mood: session.mood,
+        ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
+      })
+    }
+    out.push(entry)
+  }
+  return out
+}
+
+function matchesPreparedSearch(session: Session, search: Search): boolean {
+  if (search.mode && session.mode !== search.mode) return false
+  if (search.heard === 'plainly' && (session.perspectives?.length ?? 0) > 0) return false
+  if (search.heard && search.heard !== 'plainly' && !(session.perspectives ?? []).some((p) => p.slug === search.heard)) return false
+  if (search.q) {
+    const needle = search.q.toLowerCase()
+    const haystack = [
+      session.song,
+      session.name ?? '',
+      ...(session.mood ?? []),
+      session.sound ?? '',
+      session.arrangement ?? '',
+      session.arrangementTitle ?? '',
+      session.mode,
+      session.choir ?? '',
+      session.thought ?? '',
+      ...(session.perspectives ?? []).flatMap((p) => [p.title, p.variant ?? '', p.slug]),
+    ]
+      .join(' ')
+      .toLowerCase()
+    if (!haystack.includes(needle)) return false
+  }
+  return true
+}
+
+function isPreviewRequest(url: URL, show: Show): boolean {
+  if (show.calendar) return parseRevealDate(url.searchParams.get('reveal'), show.calendar) !== undefined
+  return liveRevealOf(tactus.history, Date.now(), url.searchParams.get('reveal')).preview
+}
+
 function isSongRevealed(
   show: Show,
   song: string,
+  url?: URL,
   nowMs = show.calendar ? calendarNow() : Date.now(),
   overrideDay: number | undefined = calendarDay,
 ): boolean {
@@ -106,7 +166,8 @@ function isSongRevealed(
   if (show.calendar) {
     return BigInt(song) <= BigInt(revealedDoors(show.calendar, nowMs, overrideDay))
   }
-  return tactus.history.some((a) => a.song === song && a.begins <= nowMs)
+  const live = liveRevealOf(tactus.history, nowMs, url?.searchParams.get('reveal'))
+  return isLiveSongRevealed(song, live.ceiling)
 }
 
 async function read<T>(path: string): Promise<T | undefined> {
@@ -458,7 +519,7 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   let card: Card | undefined
   if (song !== undefined) {
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
-    card = isSongRevealed(show, `${song}`, cal?.now, cal?.overrideDay) ? await cardFor(`${song}`) : undefined
+    card = isSongRevealed(show, `${song}`, url, cal?.now, cal?.overrideDay) ? await cardFor(`${song}`) : undefined
     title = card ? headlineOf(card, site) : `${show.calendar?.doorLabel ?? 'Song'} ${song.toLocaleString('en')} · ${site}`
     // and excerpted by its intro, the words Rezzy says of it, when an intro has been made
     if (card) description = excerptOf(card)
@@ -494,7 +555,7 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
     { site: show.site, lang: show.lang },
   )
   const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
-  if (show.calendar && parseRevealDate(url.searchParams.get('reveal'), show.calendar) !== undefined) {
+  if (isPreviewRequest(url, show)) {
     headers['X-Robots-Tag'] = 'noindex, nofollow'
   }
   return new Response(told, { headers })
@@ -504,13 +565,14 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
 async function resolvePlaylist(
   slug: string,
   show: Show,
+  url: URL,
   nowMs?: number,
   overrideDay?: number,
 ): Promise<{ entries: PlaylistEntry[] } | 'missing' | 'unknown'> {
   const ids = decodePlaylist(slug)
   if (!ids) return 'missing'
   for (const song of ids) {
-    if (!isSongRevealed(show, song, nowMs, overrideDay)) return 'missing'
+    if (!isSongRevealed(show, song, url, nowMs, overrideDay)) return 'missing'
   }
   const unique = [...new Set(ids)]
   const loaded = new Map<string, Card>()
@@ -577,7 +639,7 @@ async function playlistPage(request: Request, url: URL, show: Show, entries: rea
     show.site,
   )
   const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
-  if (show.calendar && parseRevealDate(url.searchParams.get('reveal'), show.calendar) !== undefined) {
+  if (isPreviewRequest(url, show)) {
     headers['X-Robots-Tag'] = 'noindex, nofollow'
   }
   return new Response(told, { headers })
@@ -634,27 +696,54 @@ async function answer(request: Request): Promise<Response> {
         next: null,
       })
     }
+    const now = Date.now()
+    const live = liveRevealOf(tactus.history, now, url.searchParams.get('reveal'))
     return json({
-      now: Date.now(),
+      now,
       show: show.id,
       archive,
       // the versions a Receiver compares with what it holds
       release: releaseOf,
       archiveVersion,
+      revealed: String(live.ceiling),
       playing: told(tactus.playing, archive) ?? null,
       next: told(tactus.next, archive) ?? null,
     })
   }
 
   if (url.pathname === '/songs') {
-    // Songs that have aired (or been revealed on a calendar Show), newest first: nothing before its time
+    // Songs that have aired (or been revealed on a calendar Show / live ?reveal=<songId>), newest first: nothing before its time
     const before = url.searchParams.get('before')
     const count = Math.min(30, Math.max(1, Number(url.searchParams.get('count')) || 12))
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
     const now = cal ? cal.now : Date.now()
-    const source = show.calendar
-      ? calendarRevealed(show.calendar, now, cal!.overrideDay)
-      : tactus.history.filter((a) => endOf(a) <= now)
+    let source: Airing[]
+    if (show.calendar) {
+      source = calendarRevealed(show.calendar, now, cal!.overrideDay)
+    } else {
+      const live = liveRevealOf(tactus.history, now, url.searchParams.get('reveal'))
+      if (live.preview) {
+        const ahead = (await preparedAhead(live.ceiling, live.liveCeiling, now)).map((e) => e.airing)
+        const seen = new Set<string>()
+        const combined: Airing[] = []
+        for (const a of tactus.history) {
+          if (a.begins <= now && BigInt(a.song) <= live.ceiling && !seen.has(a.song)) {
+            seen.add(a.song)
+            combined.push(a)
+          }
+        }
+        for (const a of ahead) {
+          if (!seen.has(a.song)) {
+            seen.add(a.song)
+            combined.push(a)
+          }
+        }
+        combined.sort((a, b) => (BigInt(a.song) < BigInt(b.song) ? -1 : BigInt(a.song) > BigInt(b.song) ? 1 : 0))
+        source = combined
+      } else {
+        source = tactus.history.filter((a) => endOf(a) <= now)
+      }
+    }
     const aired = source
       .filter((a) => !before || !/^\d{1,400}$/.test(before) || BigInt(a.song) < BigInt(before))
       .slice(-count)
@@ -674,7 +763,17 @@ async function answer(request: Request): Promise<Response> {
       if (!held?.slug) return json({ done: true })
       return json({ song: next.song, name: held.name, slug: held.slug })
     }
-    const next = tactus.after(song)
+    const now = Date.now()
+    const live = liveRevealOf(tactus.history, now, url.searchParams.get('reveal'))
+    const next = live.preview
+      ? afterInReveal(
+          song,
+          tactus.history,
+          (await preparedAhead(live.ceiling, live.liveCeiling, now)).map((e) => e.airing.song),
+          live.ceiling,
+          now,
+        )
+      : tactus.after(song)
     // a Song is asked for by its number, and answered with its link: without
     // a name it cannot be, and it is not aired then
     if ('song' in next) {
@@ -690,7 +789,12 @@ async function answer(request: Request): Promise<Response> {
       try {
         const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
         const now = cal ? cal.now : Date.now()
-        const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) } : undefined
+        const live = !show.calendar ? liveRevealOf(tactus.history, now, url.searchParams.get('reveal')) : undefined
+        const scope = show.calendar
+          ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) }
+          : live?.preview && live.ceiling <= live.liveCeiling
+            ? { maxSong: live.ceiling, live: true }
+            : undefined
         return json(await cache.options(searchOf(url), now, scope))
       } catch (error) {
         console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
@@ -702,16 +806,42 @@ async function answer(request: Request): Promise<Response> {
   }
 
   if (url.pathname === '/songs/page') {
-    // every Song received (or time-revealed on a calendar Show) so far, newest first,
-    // found in the cache by what was asked; without it, from memory, all of them
+    // every Song received (or time-revealed on a calendar Show, or unlocked via ?reveal=<songId>) so far,
+    // newest first, found in the cache by what was asked; without it, from memory, all of them
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
     const now = cal ? cal.now : Date.now()
+    const search = searchOf(url)
     const requested = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
     const count = Math.min(50, Math.max(1, Math.floor(Number(url.searchParams.get('count')) || 12)))
-    const scope = show.calendar ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) } : undefined
+    const live = !show.calendar ? liveRevealOf(tactus.history, now, url.searchParams.get('reveal')) : undefined
+    const aheadRows =
+      live?.preview && live.ceiling > live.liveCeiling
+        ? (await preparedAhead(live.ceiling, live.liveCeiling, now))
+            .filter(({ session }) => matchesPreparedSearch(session, search))
+            .reverse()
+            .map(({ airing, session }) => ({
+              song: airing.song,
+              begins: airing.begins,
+              seconds: airing.seconds,
+              on: false,
+              mood: session.mood ?? [],
+              ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
+            }))
+        : []
+    const scope = show.calendar
+      ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) }
+      : live?.preview && live.ceiling <= live.liveCeiling
+        ? { maxSong: live.ceiling, live: true }
+        : undefined
     if (cache && cached) {
       try {
-        return json({ ...(await cache.page(searchOf(url), requested, count, now, scope)), searched: true })
+        if (!aheadRows.length) {
+          return json({ ...(await cache.page(search, requested, count, now, scope)), searched: true })
+        }
+        const probe = await cache.page(search, 0, 0, now, scope)
+        const merged = mergeAheadIntoPage(aheadRows, probe.total, requested, count)
+        const tail = merged.baseCount > 0 ? (await cache.page(search, merged.baseOffset, merged.baseCount, now, scope)).songs : []
+        return json({ total: merged.total, offset: merged.offset, songs: [...merged.aheadSlice, ...tail], searched: true })
       } catch (error) {
         console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
         cached = false
@@ -719,7 +849,22 @@ async function answer(request: Request): Promise<Response> {
     }
     const received = show.calendar
       ? [...calendarRevealed(show.calendar, now, cal!.overrideDay)].reverse()
-      : tactus.history.filter((a) => a.begins <= now).reverse()
+      : tactus.history
+          .filter((a) => a.begins <= now && (!live?.preview || BigInt(a.song) <= live.ceiling))
+          .reverse()
+    if (aheadRows.length) {
+      const merged = mergeAheadIntoPage(aheadRows, received.length, requested, count)
+      const tail = await Promise.all(
+        received.slice(merged.baseOffset, merged.baseOffset + merged.baseCount).map(async (a) => ({
+          song: a.song,
+          begins: a.begins,
+          seconds: a.seconds,
+          on: endOf(a) > now,
+          ...(await summary(a.song)),
+        })),
+      )
+      return json({ total: merged.total, offset: merged.offset, songs: [...merged.aheadSlice, ...tail] })
+    }
     const total = received.length
     const offset = Math.min(total, requested)
     const songs = await Promise.all(
@@ -789,7 +934,7 @@ async function answer(request: Request): Promise<Response> {
   const askedPlaylistJson = playlistJsonAsked(url.pathname)
   if (askedPlaylistJson) {
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
-    const got = await resolvePlaylist(askedPlaylistJson, show, cal?.now, cal?.overrideDay)
+    const got = await resolvePlaylist(askedPlaylistJson, show, url, cal?.now, cal?.overrideDay)
     if (got === 'unknown') return json({ error: 'the Archive did not answer' }, 503)
     if (got === 'missing') return json({ error: 'playlist not found' }, 404)
     return json({
@@ -804,20 +949,18 @@ async function answer(request: Request): Promise<Response> {
   const askedPlaylist = playlistAsked(url.pathname)
   if (askedPlaylist) {
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
-    const got = await resolvePlaylist(askedPlaylist, show, cal?.now, cal?.overrideDay)
+    const got = await resolvePlaylist(askedPlaylist, show, url, cal?.now, cal?.overrideDay)
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
     if (got === 'missing') return new Response(null, { status: 404 })
     return playlistPage(request, url, show, got.entries)
   }
   // A Song's only address: its number, and the slug its name makes. A wrong
-  // slug is not found, like any path that is not the link: the Radio says
-  // nothing of a Song it does not link.
+  // slug or an unrevealed future Song is not found, like any path that is not
+  // the link: the Radio says nothing of a Song it does not link yet.
   const asked = addressAsked(url.pathname)
   if (asked) {
-    if (show.calendar) {
-      const { now, overrideDay } = calendarTimeFor(url, show.calendar)
-      if (!isSongRevealed(show, asked.song, now, overrideDay)) return new Response(null, { status: 404 })
-    }
+    const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
+    if (!isSongRevealed(show, asked.song, url, cal?.now, cal?.overrideDay)) return new Response(null, { status: 404 })
     const got = asked.song !== '0' ? await sessionOf(asked.song) : 'missing'
     // the Archive did not answer: the Song may well be there, so say "later", not "never"
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })

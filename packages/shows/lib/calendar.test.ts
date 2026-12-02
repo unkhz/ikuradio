@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { calendarClock, nextRevealAt, parseCalendarDay, parseRevealDate, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
+import { calendarClock, nextRevealAt, parseCalendarDay, parseRevealDate, parseRevealSong, revealedDoors, revealTimeOf, zonedMidnightMs } from './calendar.js'
 import type { ShowCalendar } from './types.js'
 
 const jouluCalendar: ShowCalendar = {
@@ -92,5 +92,18 @@ describe('calendar time-based reveal (Europe/Helsinki midnight)', () => {
     expect(parseRevealDate('2026-02-31', jouluCalendar)).toBeUndefined()
     expect(parseRevealDate('2026-13-01', jouluCalendar)).toBeUndefined()
     expect(parseRevealDate('tomorrow', jouluCalendar)).toBeUndefined()
+  })
+
+  it('parses ?reveal=<songId> positive integer preview IDs for live Shows', () => {
+    expect(parseRevealSong('3765')).toBe(3765n)
+    expect(parseRevealSong(' 3,765 ')).toBe(3765n)
+    expect(parseRevealSong('1')).toBe(1n)
+    expect(parseRevealSong('999999999999999999999999')).toBe(999999999999999999999999n)
+    expect(parseRevealSong(null)).toBeUndefined()
+    expect(parseRevealSong('')).toBeUndefined()
+    expect(parseRevealSong('0')).toBeUndefined()
+    expect(parseRevealSong('-5')).toBeUndefined()
+    expect(parseRevealSong('2026-12-05')).toBeUndefined()
+    expect(parseRevealSong('abc')).toBeUndefined()
   })
 })

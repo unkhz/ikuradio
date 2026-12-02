@@ -13,6 +13,7 @@ test('a promo is asked for with its length in the Song\'s own address, a whole S
   expect(addressOf(song, 0, { intro: false })).toBe(`${song}?promo=0&intro=0`)
   expect(addressOf(song, 30, { intro: false })).toBe(`${song}?promo=30&intro=0`)
   expect(addressOf(song, 0, { reveal: '2026-12-05' })).toBe(`${song}?promo=0&reveal=2026-12-05`)
+  expect(addressOf(song, 0, { reveal: '3765' })).toBe(`${song}?promo=0&reveal=3765`)
   expect(() => addressOf(song, 5)).toThrow()
   expect(() => addressOf('http://localhost:3101/')).toThrow()
 })

@@ -14,7 +14,7 @@ export function sizeOf(text: string): Size {
 /**
  * The address to capture: a Song's own, with `?promo=<seconds>` for a promo and `?promo=0` for
  * the whole Song as it is (a page that does not ask the Radio again, and rests when it has ended),
- * `?intro=0` when its intro is to be left out, and optional `?reveal=<date>` for calendar previews.
+ * `?intro=0` when its intro is to be left out, and optional `?reveal=<date|songId>` for reveal previews.
  */
 export function addressOf(url: string, promo = 0, { intro = true, reveal }: { intro?: boolean; reveal?: string } = {}): string {
   const address = new URL(url)

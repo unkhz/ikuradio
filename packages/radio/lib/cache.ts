@@ -47,8 +47,8 @@ export type CachedSong = {
 /** What the search asks for: free-text metadata query `q`, a mode, and how it was heard (`plainly` or a Perspective's slug). */
 export type Search = { q?: string; mode?: string; heard?: string }
 
-/** Optional calendar visibility scope: when `maxSong` is set, only Songs `1..maxSong` are visible (and none is live). */
-export type CacheScope = { maxSong?: bigint }
+/** Optional visibility scope: when `maxSong` is set, only Songs `1..maxSong` are visible (`live: true` keeps `on` status for live Shows). */
+export type CacheScope = { maxSong?: bigint; live?: boolean }
 
 /**
  * Column relevance weights for SQLite FTS5 `bm25(songs_fts, ...)` across Song metadata
@@ -410,7 +410,7 @@ export class SongCache {
     const rows = this.db
       .query(`select s.song, s.begins, s.seconds, s.mood, s.name, s.slug from ${from} where ${where} order by ${order} limit ? offset ?`)
       .all(...values, ...orderValues, count, offset) as { song: string; begins: number; seconds: number; mood: string; name: string | null; slug: string | null }[]
-    const isCalendar = scope?.maxSong !== undefined
+    const markLive = scope?.live ?? scope?.maxSong === undefined
     return {
       total: this.count(search, now, scope),
       offset,
@@ -418,7 +418,7 @@ export class SongCache {
         const airing = { song: row.song, begins: row.begins, seconds: row.seconds }
         return {
           ...airing,
-          on: isCalendar ? false : endOf(airing) > now,
+          on: markLive ? airing.begins <= now && endOf(airing) > now : false,
           mood: JSON.parse(row.mood) as string[],
           ...(row.slug ? { name: row.name ?? undefined, slug: row.slug } : {}),
         }
