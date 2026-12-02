@@ -58,6 +58,9 @@ export function textOf(size: Size, scale: number): string {
   return `html body { font-size: ${pixels}px !important }`
 }
 
+/** CSS hiding the play/preparing controls on a cover frame, and optionally the offered Song/door title too. */
+export const coverStyle = (title = true): string => (title ? '#play, #preparing { opacity: 0 }' : '#tune { opacity: 0 }')
+
 /** What is kept in a capture besides its picture and sound. */
 export type Keeping = {
   /** An image kept in the file as its thumbnail: what a player or a service shows before it plays. */

@@ -6,14 +6,15 @@
 // prints a text about a Song, from what its Archive says of it. `prompt` makes a chat the Song's mind, to be talked with:
 // the Song's name, weather and words, its thought, two of the robot's thoughts drawn at random, and how the mind speaks. `tweet` is the intro, signed by the DJ, and the address, and nothing else.
 //
-//   bun marketing cover 1192 [--screen 4000x4000] [--scale 5] [--dir <folder>] [--out <file.png>]
+//   bun marketing cover 1192 [--screen 4000x4000] [--scale 5] [--title 0|1] [--dir <folder>] [--out <file.png>]
 //
 // keeps a Song's cover, its front page held still, as a PNG (sRGB, 24 bits), for where a sound's
 // cover cannot be read from the mp3 (SoundCloud). --screen is its pixels; --scale lays the page out smaller.
+// --title 0 leaves the Song's offered number and name off the cover (for a nameless generic promo).
 //
 //   bun marketing capture 1192 [--screen 1280x720]
 //   bun marketing capture --url https://ikurad.io/s/1192/whispers-of-twilight
-//                        [--promo <seconds>] [--hold 1] [--cover <seconds>] [--scale 1] [--audio-only] [--intro 0|1]
+//                        [--promo <seconds>] [--hold 1] [--cover <seconds>] [--scale 1] [--audio-only] [--intro 0|1] [--title 0|1]
 //                        [--dir <folder>] [--out <file.mp4>] [--thumbnail <image>] [--art-size 4000] [--window] [--patience 180]
 //
 // --screen is the pixels of the video, 1280x720 by default; --scale (1 by default) makes the page that many times larger in it:
@@ -45,11 +46,11 @@ import { readMemories } from 'song'
 import { addressOf, coverOf, nameOf, placeOf, sizeOf, textOf } from './lib/options.js'
 
 const usage =
-  'bun marketing cover <song number | --url ...> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 4000x4000]\n' +
+  'bun marketing cover <song number | --url ...> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 4000x4000] [--title 0|1]\n' +
   '       bun marketing print <song number> <asset: ' +
   assets.join('|') +
   '> [--show main|joulu]\n' +
-  '       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 1280x720] [--promo <seconds>]'
+  '       bun marketing capture <song number | --url https://ikurad.io/s/<number>/<name>> [--show main|joulu] [--reveal YYYY-MM-DD] [--screen 1280x720] [--promo <seconds>] [--title 0|1]'
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -65,6 +66,7 @@ const { values, positionals } = parseArgs({
     cover: { type: 'string' },
     'audio-only': { type: 'boolean', default: false },
     intro: { type: 'string' },
+    title: { type: 'string' },
     thumbnail: { type: 'string' },
     'art-size': { type: 'string', default: '4000' },
     dir: { type: 'string' },
@@ -138,11 +140,12 @@ if (!url) {
     process.exit(1)
   }
 }
+const title = values.title === undefined ? true : values.title !== '0'
 if (command === 'cover') {
   // a square of 4000 pixels, as a sound's cover is, unless --screen says another; laid out at 800 unless --scale says
   const size = sizeOf(values.screen ?? '4000x4000')
   const place = placeOf({ file: values.out, dir: values.dir, name: nameOf(url, 0, false, 'png', show.id), fallback: join(import.meta.dir, 'out'), from: process.cwd() })
-  await cover({ address: addressOf(url, 0, { reveal: values.reveal }), out: place, size, scale: Number(values.scale ?? Math.max(1, size.width / 800)), text: values.scale ? textOf(size, Number(values.scale)) : '' })
+  await cover({ address: addressOf(url, 0, { reveal: values.reveal }), out: place, size, scale: Number(values.scale ?? Math.max(1, size.width / 800)), text: values.scale ? textOf(size, Number(values.scale)) : '', title })
   console.log(`kept as ${place}`)
   process.exit(0)
 }
@@ -174,6 +177,7 @@ await capture({
   thumbnail: values.thumbnail && resolve(process.cwd(), values.thumbnail),
   artSize: Number(values['art-size']),
   artist: show.site,
+  title,
   headless: !values.window,
   patience: { ready: Number(values.patience), finish },
 })

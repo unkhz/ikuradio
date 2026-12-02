@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { chromium } from 'playwright-core'
-import { cutArgs, textOf, type Keeping, type Size } from './options.js'
+import { coverStyle, cutArgs, textOf, type Keeping, type Size } from './options.js'
 import { tagSrgb } from './png.js'
 
 /** A script that puts a style on a page once the document exists, before it is filmed. */
@@ -38,11 +38,13 @@ export type Capture = {
   headless?: boolean
   /** Show/site name written to the artist tag and stripped from the page title (defaults to `ikuradio`). */
   artist?: string
+  /** Whether to keep the Song's offered title/door label visible on the opening cover and thumbnail (true by default). */
+  title?: boolean
   /** Seconds to wait for the page to download, and, after it is played, for it to finish, at the most. */
   patience: { ready: number; finish: number }
 }
 
-export async function capture({ address, out, size, scale, hold, cover, patience, headless = true, audioOnly = false, thumbnail, artSize = 4000, artist = 'ikuradio' }: Capture): Promise<void> {
+export async function capture({ address, out, size, scale, hold, cover, patience, headless = true, audioOnly = false, thumbnail, artSize = 4000, artist = 'ikuradio', title: showTitle = true }: Capture): Promise<void> {
   await mkdir(dirname(out), { recursive: true })
   const raw = `${out}.raw.webm`
   await writeFile(raw, '')
@@ -118,7 +120,7 @@ export async function capture({ address, out, size, scale, hold, cover, patience
     )
     console.log('filming the page; playing the Song')
     // the front page without its button: the video's first seconds
-    const withoutButton = await page.addStyleTag({ content: '#tune { opacity: 0 }' })
+    const withoutButton = await page.addStyleTag({ content: coverStyle(showTitle) })
     // and the thumbnail kept in the file: the Song's own front page, held still at its moment 0, so that
     // the same Song always has the same one. A sound's cover is a square of its own, 8 bits of red, green
     // and blue to a pixel, said to be sRGB, and drawn at that size, not a picture made larger
@@ -134,7 +136,7 @@ export async function capture({ address, out, size, scale, hold, cover, patience
       frontPage.search = '?time=0'
       if (reveal) frontPage.searchParams.set('reveal', reveal)
       await art.goto(frontPage.href)
-      await art.addStyleTag({ content: '#tune { opacity: 0 }' })
+      await art.addStyleTag({ content: coverStyle(showTitle) })
       await art.waitForTimeout(2500)
       await writeFile(still, tagSrgb(await art.screenshot({ type: 'png' })))
       await art.context().close()

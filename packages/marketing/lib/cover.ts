@@ -5,7 +5,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { chromium } from 'playwright-core'
-import type { Size } from './options.js'
+import { coverStyle, type Size } from './options.js'
 import { tagSrgb } from './png.js'
 
 export type Cover = {
@@ -18,9 +18,11 @@ export type Cover = {
   scale: number
   /** Style for the page's text, if it is not to be as the page makes it. */
   text?: string
+  /** Whether to keep the Song's offered title/door label visible (true by default; false for a nameless cover). */
+  title?: boolean
 }
 
-export async function cover({ address, out, size, scale, text = '' }: Cover): Promise<void> {
+export async function cover({ address, out, size, scale, text = '', title = true }: Cover): Promise<void> {
   await mkdir(dirname(out), { recursive: true })
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   try {
@@ -37,7 +39,7 @@ export async function cover({ address, out, size, scale, text = '' }: Cover): Pr
     frontPage.search = '?time=0'
     if (reveal) frontPage.searchParams.set('reveal', reveal)
     await page.goto(frontPage.href)
-    await page.addStyleTag({ content: '#tune { opacity: 0 }' })
+    await page.addStyleTag({ content: coverStyle(title) })
     await page.waitForTimeout(2500)
     await writeFile(out, tagSrgb(await page.screenshot({ type: 'png' })))
   } finally {

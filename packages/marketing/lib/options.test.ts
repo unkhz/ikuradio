@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { addressOf, coverOf, cutArgs, nameOf, placeOf, sizeOf, textOf } from './options.js'
+import { addressOf, coverOf, coverStyle, cutArgs, nameOf, placeOf, sizeOf, textOf } from './options.js'
 
 test('a size is width and height', () => {
   expect(sizeOf('1080x1920')).toEqual({ width: 1080, height: 1920 })
@@ -79,4 +79,10 @@ test('textOf leaves the page its own text at scale 1, and keeps what the whole s
   expect(textOf({ width: 1080, height: 1920 }, 1)).toBe('')
   expect(textOf({ width: 1080, height: 1920 }, 2)).toContain('font-size: 28px')
   expect(textOf({ width: 400, height: 800 }, 2)).toContain('font-size: 16px')
+})
+
+test('coverStyle keeps #offered visible by default and hides #tune when title is false', () => {
+  expect(coverStyle()).toBe('#play, #preparing { opacity: 0 }')
+  expect(coverStyle(true)).toBe('#play, #preparing { opacity: 0 }')
+  expect(coverStyle(false)).toBe('#tune { opacity: 0 }')
 })
