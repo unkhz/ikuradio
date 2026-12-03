@@ -273,9 +273,13 @@ export function createSpaceRenderer({
   nightBg = [0.0, 0.0, 0.0],
   dotGain = 0.55,
   initialSeed = 0.37,
+  initialZoom = 1.0,
+  initialPan = [0, 0],
   frostForScene = () => 0,
   starsForScene = () => 1,
   sceneForSong,
+  zoomForSong,
+  panForSong,
   onSceneChange,
 }) {
   const gl = canvas?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' })
@@ -288,10 +292,16 @@ export function createSpaceRenderer({
     params.has('frost') && Number.isFinite(Number(params.get('frost')))
       ? Math.max(0, Math.min(1, Number(params.get('frost'))))
       : undefined
+  let zoomOverride =
+    params.has('zoom') && Number.isFinite(Number(params.get('zoom')))
+      ? Math.max(0.45, Math.min(4.0, Number(params.get('zoom'))))
+      : undefined
 
   let scene = pinned ?? 0
   let seed = initialSeed
   let place = [0, 0]
+  let zoom = zoomOverride ?? initialZoom
+  let pan = [initialPan[0] ?? 0, initialPan[1] ?? 0]
   let dpr = 1
   let frame
   let last = 0
@@ -325,7 +335,7 @@ export function createSpaceRenderer({
     presentProg = linkProgram(gl, quadVertex, presentFragment)
 
     sceneLoc = Object.fromEntries(
-      ['resolution', 'time', 'dpr', 'scene', 'seed', 'place', 'frost'].map((n) => [n, gl.getUniformLocation(sceneProg, `u_${n}`)]),
+      ['resolution', 'time', 'dpr', 'scene', 'seed', 'place', 'frost', 'zoom', 'pan'].map((n) => [n, gl.getUniformLocation(sceneProg, `u_${n}`)]),
     )
     blurLoc = Object.fromEntries(['tex', 'texel', 'dir'].map((n) => [n, gl.getUniformLocation(blurProg, `u_${n}`)]))
     presentLoc = Object.fromEntries(
@@ -402,6 +412,8 @@ export function createSpaceRenderer({
     gl.uniform1f(sceneLoc.seed, seed)
     gl.uniform2f(sceneLoc.place, place[0], place[1])
     if (sceneLoc.frost) gl.uniform1f(sceneLoc.frost, frost)
+    if (sceneLoc.zoom) gl.uniform1f(sceneLoc.zoom, zoomOverride ?? zoom)
+    if (sceneLoc.pan) gl.uniform2f(sceneLoc.pan, pan[0], pan[1])
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
     // Pass 2: 2-iteration separable Gaussian bokeh blur when frosted glass is active
@@ -474,8 +486,19 @@ export function createSpaceRenderer({
     frost() {
       return activeFrost()
     },
+    zoom() {
+      return zoomOverride ?? zoom
+    },
+    pan() {
+      return [pan[0], pan[1]]
+    },
     setFrost(amount) {
       frostOverride = amount === undefined || amount === null ? undefined : Math.max(0, Math.min(1, Number(amount)))
+      draw()
+    },
+    setZoom(amount, nextPan) {
+      zoomOverride = amount === undefined || amount === null ? undefined : Math.max(0.45, Math.min(4.0, Number(amount)))
+      if (Array.isArray(nextPan) && nextPan.length >= 2) pan = [Number(nextPan[0]) || 0, Number(nextPan[1]) || 0]
       draw()
     },
     setScene(name) {
@@ -489,13 +512,28 @@ export function createSpaceRenderer({
     tune(song) {
       if (!sceneProg) return
       const n = Number(BigInt(song) % 4294967291n) >>> 0
-      const [a, b, c, d] = [mixHash(n + 1), mixHash(n + 0x9e3779b9), mixHash(n ^ 0x7f4a7c15), mixHash(n * 31 + 7)]
+      const [a, b, c, d, e, f, g] = [
+        mixHash(n + 1),
+        mixHash(n + 0x9e3779b9),
+        mixHash(n ^ 0x7f4a7c15),
+        mixHash(n * 31 + 7),
+        mixHash(n * 37 + 13),
+        mixHash(n * 53 + 29),
+        mixHash(n * 71 + 47),
+      ]
       seed = (a % 100000) / 100000
       place = [((b % 100000) / 100000 - 0.5) * 60, ((c % 100000) / 100000 - 0.5) * 60]
       if (pinned === undefined) {
         const picked = sceneForSong ? sceneForSong(song, scenes) : d % scenes.length
         scene = ((picked % scenes.length) + scenes.length) % scenes.length
       }
+      const sceneName = scenes[scene] ?? scenes[0]
+      const uz = (e % 100000) / 100000
+      const ux = (f % 100000) / 100000
+      const uy = (g % 100000) / 100000
+      zoom = zoomForSong ? zoomForSong(song, uz, sceneName) : initialZoom
+      const effZoom = zoomOverride ?? zoom
+      pan = panForSong ? panForSong(song, ux, uy, effZoom, sceneName) : [0, 0]
       draw()
       notify()
     },

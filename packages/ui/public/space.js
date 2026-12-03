@@ -1,10 +1,12 @@
 // Space, as the receiver hears it: what lies around a lost radio adrift
 // online, powered by the shared multi-pass WebGL engine (`/shaders.js`).
 //
-// Each Song tunes to one of twenty-three cosmic scenes and a place within it
-// by its number alone. `?scene=<name>` pins a scene, `?time=<seconds>` freezes
-// time, and `?frost=<0..1>` (or `window.space.setFrost(amount)`) overlays the
-// shared optical frosted-glass shader over any cosmic scene.
+// Each Song tunes to one of twenty-three cosmic scenes, a deterministic camera
+// zoom & position within it, and a place in deep space by its number alone.
+// Most Songs frame intimate close-ups or dramatic medium views; pulling all the
+// way out to see the whole phenomenon suspended in deep starlight is rare (~10%).
+// `?scene=<name>` pins a scene, `?zoom=<0.5..3.5>` pins zoom, `?time=<seconds>`
+// freezes time, and `?frost=<0..1>` overlays the optical frosted-glass shader.
 
 import { createSpaceRenderer } from '/shaders.js'
 
@@ -43,6 +45,8 @@ uniform float u_scene;
 uniform float u_seed;
 uniform vec2 u_place;
 uniform float u_frost;
+uniform float u_zoom;
+uniform vec2 u_pan;
 
 // how much of the far stars show: a planet or black hole in front of them hides them
 float gCover = 1.0;
@@ -762,7 +766,9 @@ vec4 comet(vec2 p, float t) {
 }
 
 void main() {
-  vec2 p = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
+  vec2 screenP = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
+  float zoom = max(u_zoom, 0.45);
+  vec2 p = screenP / zoom + u_pan;
   float t = u_time;
 
   vec4 light;
@@ -790,17 +796,97 @@ void main() {
   else if (u_scene < 21.5) light = quasar(p, t);
   else light = comet(p, t);
 
-  // Far stars occluded by planet limbs & black hole event horizons (gCover)
+  // Far stars occluded by planet limbs & black hole event horizons (gCover).
+  // In the rare fully zoomed-out vista (u_zoom < 0.95), the surrounding deep-field
+  // starscape opens up with richer multi-tinted starlight so the full-frame view feels special.
+  float wideVista = smoothstep(0.96, 0.62, zoom);
   float spacing = 6.0 * u_dpr;
   vec2 cell = floor(gl_FragCoord.xy / spacing);
   vec2 shelf = vec2(floor(u_seed * 100.0));
-  float isStar = step(0.9965, hash(cell + shelf));
+  float starRoll = hash(cell + shelf);
+  float starThresh = mix(0.9965, 0.9918, wideVista);
+  float isStar = step(starThresh, starRoll);
+  float starMag = mix(0.62, 1.0, smoothstep(starThresh, 0.9996, starRoll));
   float waver = 0.5 * sin(t * (0.2 + 0.5 * hash(cell * 5.7 + shelf)) + 6.2832 * hash(cell * 3.1 + shelf + 5.0))
               + 0.5 * sin(t * (0.07 + 0.2 * hash(cell * 8.3 + shelf)) + 6.2832 * hash(cell * 4.9 + shelf + 9.0));
-  float stars = isStar * 0.7 * (0.85 + 0.15 * waver) * gCover;
-  gl_FragColor = vec4(light.rgb + vec3(0.85, 0.9, 1.0) * stars, clamp(light.a + stars, 0.0, 1.0));
+  float stars = isStar * (0.7 + 0.22 * wideVista) * starMag * (0.85 + 0.15 * waver) * gCover;
+  vec3 starTint = mix(vec3(0.85, 0.9, 1.0), mix(vec3(1.0, 0.86, 0.68), vec3(0.72, 0.88, 1.0), hash(cell * 11.3 + shelf)), wideVista * 0.75);
+  gl_FragColor = vec4(light.rgb + starTint * stars, clamp(light.a + stars, 0.0, 1.0));
 }
 `
+
+const HORIZON_SCENES = new Set(['sunrise', 'atmosphere'])
+const PILLAR_SCENES = new Set(['pillars', 'ghost'])
+const FIELD_SCENES = new Set(['cloud', 'early', 'formation', 'nebula', 'supercluster', 'darkmatter'])
+const RING_CENTER_SCENES = new Set(['blackhole', 'lion', 'einstein', 'supernova'])
+
+/**
+ * Deterministic per-Song camera zoom:
+ * - ~10% rare fully zoomed-out grand vista (0.58..0.84) showing the whole object in deep starlight
+ * - ~40% sweeping medium framing (1.15..1.75)
+ * - ~50% intimate close-up (1.75..2.85) immersed inside filaments, rings, or accretion glow
+ */
+function zoomForSong(_song, u, sceneName) {
+  if (u < 0.1) {
+    // Rare wide reveal (slightly gentler floor on infinite fields so features stay legible)
+    const lo = FIELD_SCENES.has(sceneName) ? 0.68 : 0.58
+    const hi = FIELD_SCENES.has(sceneName) ? 0.88 : 0.84
+    return lo + (u / 0.1) * (hi - lo)
+  }
+  if (u < 0.5) {
+    const k = (u - 0.1) / 0.4
+    return 1.15 + k * 0.6
+  }
+  const k = (u - 0.5) / 0.5
+  const hi = HORIZON_SCENES.has(sceneName) ? 2.35 : 2.85
+  return 1.75 + k * (hi - 1.75)
+}
+
+/**
+ * Deterministic per-Song camera position (`u_pan`) tailored to the active zoom
+ * and scene geometry so close-ups always frame glowing structure and rare
+ * zoomed-out vistas sit balanced inside the viewport.
+ */
+function panForSong(_song, ux, uy, zoom, sceneName) {
+  const dx = ux * 2 - 1
+  const dy = uy * 2 - 1
+
+  // Rare zoomed-out vista: keep the whole cosmic object gracefully centered
+  if (zoom < 1.0) {
+    if (sceneName === 'ringed') return [-0.22 + dx * 0.08, -0.22 + dy * 0.08]
+    if (sceneName === 'comet') return [-0.05 + dx * 0.08, -0.04 + dy * 0.08]
+    return [dx * 0.09, dy * 0.09]
+  }
+
+  const reach = Math.min(1, Math.max(0, (zoom - 1.0) / 1.8))
+
+  if (FIELD_SCENES.has(sceneName)) {
+    return [dx * 0.48 * reach, dy * 0.48 * reach]
+  }
+  if (HORIZON_SCENES.has(sceneName)) {
+    return [dx * 0.42 * reach, dy * 0.14 * reach]
+  }
+  if (PILLAR_SCENES.has(sceneName)) {
+    return [dx * 0.34 * reach, -0.05 + dy * 0.26 * reach]
+  }
+  if (sceneName === 'ringed') {
+    // Close-ups graze the sunlit limb and sweeping Cassini rings
+    return [-0.08 + dx * 0.34 * reach, -0.18 + dy * 0.28 * reach]
+  }
+  if (sceneName === 'comet') {
+    // Follow the axis from icy coma out along the twin tails
+    const along = (ux - 0.35) * 0.65 * reach
+    return [-0.18 + along * 0.85, -0.1 + along * 0.35 + dy * 0.14 * reach]
+  }
+  if (RING_CENTER_SCENES.has(sceneName)) {
+    // At deep close-up, gravitate onto the luminous ring/accretion rim rather than dead-center shadow
+    const ang = ux * Math.PI * 2
+    const rad = (0.14 + 0.28 * uy) * reach
+    return [Math.cos(ang) * rad, Math.sin(ang) * rad]
+  }
+  // Galaxies, pulsar, binary, quasar: organic off-center framing around core & arms
+  return [dx * 0.36 * reach, dy * 0.32 * reach]
+}
 
 window.space = createSpaceRenderer({
   canvas: document.getElementById('space'),
@@ -809,6 +895,9 @@ window.space = createSpaceRenderer({
   nightBg: [0.0, 0.0, 0.0],
   dotGain: 0.55,
   initialSeed: 0.37,
+  initialZoom: 1.45,
   frostForScene: () => 0.0,
   starsForScene: () => 0.0,
+  zoomForSong,
+  panForSong,
 })
