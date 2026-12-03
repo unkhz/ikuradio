@@ -273,9 +273,10 @@ export function fittingFor(
   lyrics: Settings['lyrics'] = defaults(1).lyrics,
   overrides?: Partial<Record<keyof Lyrics, FieldOverride>>,
   lang: 'en' | 'fi' = 'en',
+  measure?: (text: string) => Promise<number>,
 ): Fitting {
   const phraseOf = (part: 'verse' | 'chorus', line: number) => (part === 'chorus' ? sung.chorus : sung.verse)[line % 4]!
-  const measureLine = (text: string) => countSyllables(text, lang)
+  const measureLine = measure ?? ((text: string) => countSyllables(text, lang))
   const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number) => {
     const k = spacing(bpm, rate)
     const phrases = part === 'chorus' ? sung.chorus : sung.verse

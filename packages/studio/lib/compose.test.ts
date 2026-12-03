@@ -3,6 +3,7 @@ import { firstMood } from 'mood'
 import { firstLyrics } from 'song'
 import { firstTune } from 'melody'
 import { defaults } from 'perspectives'
+import { resolveAllSyllables } from 'vocals'
 import { blendWordiness, fieldOverrides, fittingFor, placeOf } from './compose.js'
 import type { Arrangement } from 'parts'
 import type { Page, SongPlace } from './diary.js'
@@ -124,8 +125,9 @@ describe('fittingFor, and how wordy the lines are', () => {
       tempo: [{ bpm: 'mood' }],
     }
     const overrides = fieldOverrides(arrangement, 0, 76)
-    const sparseFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.1 }, chorus: { wordiness: 0.5 } }, overrides)
-    const fullFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.8 }, chorus: { wordiness: 0.5 } }, overrides)
+    const measureWasm = async (text: string) => (await resolveAllSyllables(text, 'en'))?.length ?? 0
+    const sparseFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.1 }, chorus: { wordiness: 0.5 } }, overrides, 'en', measureWasm)
+    const fullFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.8 }, chorus: { wordiness: 0.5 } }, overrides, 'en', measureWasm)
     expect(sparseFit.fields!.firstVerse!.counts[0]!.target).toBeLessThanOrEqual(4)
     expect(fullFit.fields!.firstVerse!.counts[0]!.target).toBeGreaterThanOrEqual(10)
     // A 10-syllable dense line is strictly refused on a sparse verse instead of slipping through under grace
