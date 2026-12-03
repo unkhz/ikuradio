@@ -20,13 +20,58 @@ const withReveal = (path) => {
   return `${path}${join}reveal=${encodeURIComponent(revealParam)}`
 }
 
-// The Tactus, as this page knows it. The Radio says what time it is; the
-// page measures how long the asking took, and believes the answer that came
-// back quickest, since it was the least delayed on its way.
-const samples = []
-let offset = 0 // the Radio's clock, less this page's, in milliseconds
+// The Tactus, as this page knows it. Performance continuity comes first:
+// once a Song is playing, the local clock offset stays locked so slow or
+// asymmetric /tactus responses never pull newly scheduled vocals off-beat
+// from playing beds. Clean low-RTT samples refine `targetOffset`, and the
+// active `offset` snaps to `targetOffset` only between Songs.
 const here = () => performance.timeOrigin + performance.now()
-const now = () => here() + offset
+function createClock({ maxCleanRtt = 1500, maxSampleAge = 10 * 60_000, staleRtt = 500 } = {}) {
+  let offset = 0
+  let targetOffset = 0
+  let best
+  return {
+    now: (at = here()) => at + offset,
+    offset: () => offset,
+    targetOffset: () => targetOffset,
+    best: () => best,
+    record(sent, got, serverNow, playing = false) {
+      const rtt = Math.max(0, got - sent)
+      const sample = { rtt, offset: serverNow - (sent + got) / 2, at: got }
+      if (!best) {
+        best = sample
+        targetOffset = sample.offset
+      } else if (rtt <= maxCleanRtt) {
+        const stale = got - best.at > maxSampleAge && rtt <= staleRtt
+        if (best.rtt > maxCleanRtt || rtt <= best.rtt * 1.15 || stale) {
+          best = sample
+          targetOffset = sample.offset
+        }
+      }
+      if (!playing) offset = targetOffset
+      return offset
+    },
+    sync(playing = false) {
+      if (best && !playing && offset !== targetOffset) offset = targetOffset
+      return offset
+    },
+  }
+}
+const clock = createClock()
+const now = () => clock.now()
+let tactusInFlight
+
+/** Whether a Song is currently mid-performance, during which the clock offset stays locked for continuity. */
+function isAudioPlaying() {
+  if (typeof songs === 'undefined') return false
+  const moment = now()
+  for (const song of songs.values()) {
+    if (!song.startable || !(song.placed?.size > 0)) continue
+    const ends = song.airing.begins + song.airing.seconds * 1000
+    if (moment < ends) return true
+  }
+  return false
+}
 
 const calendarMode = document.querySelector('meta[name="show-mode"]')?.content === 'calendar'
 const doorLabel = document.querySelector('meta[name="show-door-label"]')?.content || (calendarMode ? 'Day' : 'Song')
@@ -107,16 +152,25 @@ function scheduleStateSync(tactus) {
 }
 
 async function askRadio() {
-  const sent = here()
-  const response = await fetch(withReveal(`${radio}/tactus`), { cache: 'no-store' })
-  const tactus = await response.json()
-  const got = here()
-  samples.push({ rtt: got - sent, offset: tactus.now - (sent + got) / 2 })
-  if (samples.length > 12) samples.shift()
-  offset = samples.reduce((best, s) => (s.rtt < best.rtt ? s : best)).offset
-  noticeVersions(tactus)
-  applyTactusState(tactus)
-  return tactus
+  if (tactusInFlight) return tactusInFlight
+  const req = (async () => {
+    const sent = here()
+    const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(12_000) : undefined
+    const response = await fetch(withReveal(`${radio}/tactus`), { cache: 'no-store', ...(signal ? { signal } : {}) })
+    if (!response.ok) throw new Error(`tactus: ${response.status}`)
+    const tactus = await response.json()
+    const got = here()
+    clock.record(sent, got, tactus.now, isAudioPlaying())
+    noticeVersions(tactus)
+    applyTactusState(tactus)
+    return tactus
+  })()
+  tactusInFlight = req
+  try {
+    return await req
+  } finally {
+    if (tactusInFlight === req) tactusInFlight = undefined
+  }
 }
 
 // Keeping up (plan "The Receiver updates itself"). The Tactus tells two
@@ -567,6 +621,9 @@ function prepare(airing) {
     }
     const first = new Set(heard.filter(({ at }) => at < from + startingStretch).map((r) => voiceKeyOf(r)))
     if (!first.size && heard[0]) first.add(voiceKeyOf(heard[0]))
+    const localFirst = new Set(heard.filter((r) => isLocal(r) && first.has(voiceKeyOf(r))).map((r) => voiceKeyOf(r)))
+    let bedGrace = false
+    let bedGraceTimer
     song.needed = ids.length + takes.size + speeches.size + synths.size
     song.first = first.size
     song.firstIds = first
@@ -574,10 +631,22 @@ function prepare(airing) {
     song.done = () => {
       song.firstReady = [...first].filter(here).length
       if (song.startable || !introduced) return
-      if (song.firstReady < first.size) return
+      const localReady = [...localFirst].every(here)
+      if (song.firstReady < first.size && !(bedGrace && localReady && localFirst.size > 0)) return
+      clearTimeout(bedGraceTimer)
       song.startable = true
       started()
       singSoon()
+    }
+    // On live broadcasts, if opening remote beds stall over a degraded network for >7s while local
+    // Chimera vocals/synths are already synthesized, start singing rather than staying silent; beds
+    // fade in seamlessly at their exact live offset once they finish downloading.
+    if (Number.isFinite(airing.begins) && localFirst.size > 0 && ids.some((id) => first.has(id))) {
+      bedGraceTimer = setTimeout(() => {
+        if (songs.get(place) !== song || song.startable) return
+        bedGrace = true
+        song.done()
+      }, 7000)
     }
     for (const { key, recording, plan } of takes.values()) wantSung(song, recording, key, plan)
     for (const recording of speeches.values()) {
@@ -3193,17 +3262,23 @@ async function listenLive(output, audioContext) {
   let heard = false
   loadingBegins(output, 'tuning in')
 
+  let quietStrikes = 0
   const ask = async () => {
     try {
       const tactus = await askRadio()
       if (mine !== generation) return
       heard = true
+      quietStrikes = 0
       signalClearNotice()
       for (const airing of [tactus.playing, tactus.next]) if (airing) prepare(airing)
       forget()
     } catch {
-      loadingEnds()
-      signalNotice('the radio is quiet')
+      quietStrikes++
+      // If a Song is already playing smoothly, ignore a single transient /tactus blip
+      if (!heard || !isAudioPlaying() || quietStrikes >= 2) {
+        loadingEnds()
+        signalNotice('the radio is quiet')
+      }
     }
   }
   await ask()
@@ -3211,6 +3286,7 @@ async function listenLive(output, audioContext) {
   every(5000, ask)
 
   every(50, () => {
+    clock.sync(isAudioPlaying())
     placeSounds(audioContext)
     singSoon()
     // an update queued is taken when the Song has stopped, and nothing new is begun until it is
