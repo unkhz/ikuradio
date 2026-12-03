@@ -1744,6 +1744,56 @@ function arrangementName(slug, title) {
     .join(' ')
 }
 
+function tellSingers(session, activePart) {
+  const box = document.getElementById('singers')
+  if (!box) return
+  if (!session) {
+    if (box.hasAttribute('data-served')) return
+    box.hidden = true
+    return
+  }
+  const singers = session.singers ?? []
+  if (!singers.length) {
+    box.hidden = true
+    return
+  }
+  const activeVoices = new Set()
+  if (activePart) {
+    const pStart = activePart.at ?? 0
+    const pEnd = pStart + (activePart.seconds ?? 0)
+    for (const rec of session.recordings ?? []) {
+      if (rec.kind !== 'voice' || rec.voice === undefined) continue
+      const rStart = rec.at ?? 0
+      const rEnd = rStart + (rec.seconds ?? 0)
+      if (rStart < pEnd - 0.05 && rEnd > pStart + 0.05) activeVoices.add(rec.voice)
+    }
+  }
+  const summary = box.querySelector('summary')
+  const list = box.querySelector('ol')
+  summary.textContent = `singers · ${singers.length} voice${singers.length === 1 ? '' : 's'}`
+  list.replaceChildren(
+    ...singers.map((entry, idx) => {
+      const profile = choirApiRef?.resolveSinger ? choirApiRef.resolveSinger(entry) : undefined
+      const li = document.createElement('li')
+      if (activeVoices.has(idx)) li.setAttribute('aria-current', 'true')
+      const head = document.createElement('span')
+      head.className = 'singer-head'
+      const role = idx === 0 ? 'lead' : 'harmony'
+      const body = entry.body ?? profile?.body
+      const meta = [role, body].filter(Boolean).join(' · ')
+      head.append(span('singer-name', profile?.name ?? entry.name ?? body ?? 'voice'), span('singer-meta', meta))
+      li.append(head)
+      if (profile) {
+        const story = [profile.archetype, profile.backstory].filter(Boolean).join(' — ')
+        if (story) li.append(span('singer-story', story))
+      }
+      return li
+    }),
+  )
+  box.removeAttribute('data-served')
+  box.hidden = false
+}
+
 function tellParts(session, activePart) {
   const box = document.getElementById('parts')
   if (!box) return
@@ -1802,6 +1852,7 @@ function tellDetails() {
             : 'waiting for midnight'
           : 'nothing yet'
     details.replaceChildren(row('receiving', statusText))
+    tellSingers(undefined)
     tellParts(undefined)
     tellThought(undefined)
     return
@@ -1843,6 +1894,7 @@ function tellDetails() {
       ? [row('heard', session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', '))]
       : []),
   )
+  tellSingers(session, part)
   tellParts(session, part)
   tellThought(session.thought)
 }
@@ -2449,6 +2501,7 @@ function stopListening() {
   showing = undefined
   // the details, structure, and offered line the Radio wrote were of the Song it served for
   document.getElementById('details').removeAttribute('data-served')
+  document.getElementById('singers')?.removeAttribute('data-served')
   document.getElementById('parts')?.removeAttribute('data-served')
   document.getElementById('offered').removeAttribute('data-served')
   tellDetails()

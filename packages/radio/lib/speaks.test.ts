@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'bun:test'
 import type { Session } from 'archive'
-import { aboutOf, arrangementName, cardOf, excerptOf, headlineOf, paceOf, partsOf, playlistExcerptOf, rowsOf, songLabelOf, speak, speakPlaylist, structured } from './speaks.js'
+import { aboutOf, arrangementName, cardOf, excerptOf, headlineOf, paceOf, partsOf, playlistExcerptOf, rowsOf, singersOf, songLabelOf, speak, speakPlaylist, structured } from './speaks.js'
 
 const page = `<html><head>
     <title>ikuradio</title>
   </head><body>
       <p id="offered" hidden></p>
       <dl id="details"></dl>
+      <details id="singers" hidden>
+        <summary>singers</summary>
+        <ol></ol>
+      </details>
       <details id="parts" hidden>
         <summary>structure</summary>
         <ol></ol>
@@ -140,6 +144,33 @@ describe('a Song page that speaks', () => {
     expect(html).toContain('<details id="parts" data-served><summary>structure · 3 parts</summary><ol>')
     expect(html).toContain('<li><span class="part-type">bridge</span><span class="part-meta">12s · free time</span></li>')
     expect(html).toContain('<li><span class="part-type">chorus</span><span class="part-meta">28s · 96 bpm · lydian · 1 line</span></li>')
+  })
+
+  it('SSRs the collapsible singers accordion for both named singers and pre-roster Prototypes', () => {
+    const namedCard = cardOf({
+      ...session,
+      singers: [
+        { id: 'maren-19', name: 'Maren-19 Torchlight', body: 'female', harmony: 0 },
+        { id: 'bramwell-07', name: 'Bramwell-07 Rustline', body: 'male', harmony: -4 },
+      ],
+    } as unknown as Session)
+    const drill = singersOf(namedCard)!
+    expect(drill.summary).toBe('singers · 2 voices')
+    expect(drill.items.map((s) => [s.name, s.role, s.body])).toEqual([
+      ['Maren-19 Torchlight', 'lead', 'female'],
+      ['Bramwell-07 Rustline', 'harmony', 'male'],
+    ])
+    const html = speak(page, namedCard, url)
+    expect(html).toContain('<details id="singers" data-served><summary>singers · 2 voices</summary><ol>')
+    expect(html).toContain('<span class="singer-name">Maren-19 Torchlight</span><span class="singer-meta">lead · female</span>')
+    expect(html).toContain('<span class="singer-name">Bramwell-07 Rustline</span><span class="singer-meta">harmony · male</span>')
+
+    const legacyCard = cardOf({
+      ...session,
+      singers: [{ body: 'child', harmony: 0 }],
+    } as unknown as Session)
+    expect(singersOf(legacyCard)!.summary).toBe('singers · 1 voice')
+    expect(singersOf(legacyCard)!.items[0]!.name).toBe('Prototype Gamma')
   })
 })
 

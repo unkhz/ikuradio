@@ -8,6 +8,18 @@
 // nothing from the future.
 
 import type { Session } from 'archive'
+// @ts-expect-error — shared browser ES module in packages/ui/public/roster.js
+import { resolveSinger as resolveRosterSinger } from '../../ui/public/roster.js'
+
+/** One singer in a Song's choir, as the collapsible singers drilldown shows them. */
+export type CardSinger = {
+  id?: string
+  name: string
+  body: 'female' | 'male' | 'child'
+  role: 'lead' | 'harmony'
+  archetype: string
+  backstory: string
+}
 
 /** One part of a Song, as the structure drilldown shows it: its kind, length, and any own pace or mode. */
 export type CardPart = {
@@ -37,6 +49,8 @@ export type Card = {
   seconds: number
   /** Its iterations, first and last, as the page counts them. */
   iterations?: { first: string; last: string; count: number }
+  /** Its choir members resolved with archetype and backstory, for the compact SSR singers drilldown. */
+  singers?: CardSinger[]
   /** Its parts in order, for the compact SSR structure drilldown. */
   parts?: CardPart[]
   /** What Rezzy says to introduce it, once an intro has been made: the Song's excerpt wherever it is quoted. */
@@ -67,6 +81,23 @@ export function cardOf(session: Session, intro?: string): Card {
       iteration: index + 1,
     })),
   )
+  const singers: CardSinger[] = (session.singers ?? []).map((entry, idx) => {
+    const profile = resolveRosterSinger(entry) as {
+      id: string
+      name: string
+      body: 'female' | 'male' | 'child'
+      archetype: string
+      backstory: string
+    }
+    return {
+      ...(entry.id ? { id: entry.id } : {}),
+      name: profile.name,
+      body: entry.body ?? profile.body,
+      role: idx === 0 ? 'lead' : 'harmony',
+      archetype: profile.archetype,
+      backstory: profile.backstory,
+    }
+  })
   return {
     song: session.song,
     arrangement: arrangementName(session.arrangement, session.arrangementTitle),
@@ -81,6 +112,7 @@ export function cardOf(session: Session, intro?: string): Card {
     ...(session.thought ? { thought: session.thought } : {}),
     seconds: session.seconds,
     ...(first && last ? { iterations: { first: first.iteration, last: last.iteration, count: session.iterations.length } } : {}),
+    ...(singers.length ? { singers } : {}),
     ...(parts.length ? { parts } : {}),
     ...(intro?.trim() ? { intro: intro.trim() } : {}),
   }
@@ -186,6 +218,16 @@ export function rowsOf(card: Card): [string, string][] {
   ]
 }
 
+/** The collapsible singers drilldown: summary label and resolved singer entries, SSR'd for crawlers while keeping the panel compact. */
+export function singersOf(card: Card): { summary: string; items: CardSinger[] } | undefined {
+  const singers = card.singers
+  if (!singers?.length) return undefined
+  return {
+    summary: `singers · ${singers.length} voice${singers.length === 1 ? '' : 's'}`,
+    items: singers,
+  }
+}
+
 /** The collapsible structure drilldown: summary label and per-part rows, SSR'd for crawlers while keeping the panel compact. */
 export function partsOf(card: Card): { summary: string; items: { label: string; meta: string }[] } | undefined {
   const parts = card.parts
@@ -261,6 +303,20 @@ export function speak(
   let told = page
     .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offeredOf(card, unit))}</p>`)
     .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${rows}</dl>`)
+  const choirList = singersOf(card)
+  if (choirList) {
+    const list = choirList.items
+      .map((s) => {
+        const meta = `${s.role} · ${s.body}`
+        const story = [s.archetype, s.backstory].filter(Boolean).join(' — ')
+        return `<li><span class="singer-head"><span class="singer-name">${escaped(s.name)}</span><span class="singer-meta">${escaped(meta)}</span></span>${story ? `<span class="singer-story">${escaped(story)}</span>` : ''}</li>`
+      })
+      .join('')
+    told = told.replace(
+      /<details id="singers" hidden>[\s\S]*?<\/details>/,
+      () => `<details id="singers" data-served><summary>${escaped(choirList.summary)}</summary><ol>${list}</ol></details>`,
+    )
+  }
   const structure = partsOf(card)
   if (structure) {
     const list = structure.items
