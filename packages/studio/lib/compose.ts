@@ -141,6 +141,18 @@ export type FieldOverride = { wordiness?: number; tempo?: number }
 const classicFields = new Set<string>(['firstVerse', 'secondVerse', 'thirdVerse', 'chorus', 'finalChorus'])
 
 /**
+ * Combines the Song's wordiness Tide with an Arrangement region's relative
+ * `wordiness` bias (centered at 0.5). Preserves an Arrangement's internal arc
+ * (e.g. a sparser opening verse rising into a denser pre-chorus) while letting
+ * every Arrangement breathe across Songs with the Tide instead of pinning all
+ * Songs to the same middle density.
+ */
+export function blendWordiness(tide: number, regional?: number): number {
+  if (regional === undefined) return tide
+  return Math.min(1, Math.max(0, tide + (regional - 0.5) * 0.8))
+}
+
+/**
  * Builds `ExtraPartAsk` entries for any written or spoken region in `pass` whose
  * root field is not one of the five classic `Lyrics` fields.
  */
@@ -179,7 +191,7 @@ export function extraPartsFor(
     }
     const raw = tempi[i]
     const bpm = typeof raw === 'number' ? raw : moodTempo
-    const wordiness = instance.parameters?.wordiness ?? lyrics.verse.wordiness
+    const wordiness = blendWordiness(lyrics.verse.wordiness, instance.parameters?.wordiness)
     const phrases = part.phrases(sung, { iteration: 1n, last: false })
     const k = spacing(bpm, rate)
     const counts = Array.from({ length: lines }, (_, line) => {
@@ -192,10 +204,17 @@ export function extraPartsFor(
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
       const phrase = phrases[line % phrases.length] ?? sung.verse[line % sung.verse.length]!
+      const cap = counts[line % counts.length]?.most
+      if (cap !== undefined && syllables > cap + 2) return 'refused'
       const words = await stressedLine(text, syllables, { lang })
-      if (!words) return syllables <= mostSyllables(phrase, k) ? 'fits' : 'refused'
+      if (!words) {
+        if (syllables > mostSyllables(phrase, k)) return 'refused'
+        return cap !== undefined && syllables > cap ? 'grace' : 'fits'
+      }
       const fit = fitToCount(phrase, words, k)
-      return !fit ? 'refused' : fit.grown ? 'grace' : 'fits'
+      if (!fit) return 'refused'
+      if (fit.grown) return 'grace'
+      return cap !== undefined && syllables > cap ? 'grace' : 'fits'
     }
     asks.push({
       name: field,
@@ -273,6 +292,8 @@ export function fittingFor(
       if (syllables < 1) return 'refused'
       const phrase = phraseOf(part, line)
       const cap = counts[line % counts.length]?.most
+      // strictly enforce sparse ceilings (> cap + 2 is refused, cap + 1..2 allowed only under grace)
+      if (cap !== undefined && syllables > cap + 2) return 'refused'
       const words = await stressedLine(text, syllables, { lang })
       // a line whose stress cannot be read is counted only
       if (!words) {
@@ -282,8 +303,6 @@ export function fittingFor(
       const fit = fitToCount(phrase, words, k)
       if (!fit) return 'refused'
       if (fit.grown) return 'grace'
-      // sparse lines that overshoot their wordiness ceiling are nudged back on retry,
-      // while still accepted under grace if the mind cannot trim further
       return cap !== undefined && syllables > cap ? 'grace' : 'fits'
     }
   }
@@ -302,7 +321,7 @@ export function fittingFor(
       if (!override) continue
       const part: 'verse' | 'chorus' = field === 'chorus' ? 'chorus' : 'verse'
       const bpm = override.tempo ?? tempo
-      const wordiness = override.wordiness ?? lyrics[part].wordiness
+      const wordiness = blendWordiness(lyrics[part].wordiness, override.wordiness)
       const counts = countsFor(part, bpm, wordiness)
       const note = wordinessWords(wordiness)
       fields[field] = {

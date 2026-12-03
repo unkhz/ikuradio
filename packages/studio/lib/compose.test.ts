@@ -3,7 +3,7 @@ import { firstMood } from 'mood'
 import { firstLyrics } from 'song'
 import { firstTune } from 'melody'
 import { defaults } from 'perspectives'
-import { fieldOverrides, fittingFor, placeOf } from './compose.js'
+import { blendWordiness, fieldOverrides, fittingFor, placeOf } from './compose.js'
 import type { Arrangement } from 'parts'
 import type { Page, SongPlace } from './diary.js'
 
@@ -109,5 +109,27 @@ describe('fittingFor, and how wordy the lines are', () => {
     expect(fit.fields?.chorus?.check).toBeDefined()
     expect(fit.fields?.chorus?.counts[0]!.target).toBe((await tune()).chorus[0]!.notes.length)
     expect(fit.fields?.chorus?.counts[0]!.most).toBeLessThanOrEqual(fit.chorus[0]!.most)
+  })
+
+  it('blends Arrangement wordiness as a bias on the Tide and strictly refuses dense lines when sparse', async () => {
+    expect(blendWordiness(0.12, 0.45)).toBeCloseTo(0.08, 4)
+    expect(blendWordiness(0.46, 0.45)).toBeCloseTo(0.42, 4)
+    expect(blendWordiness(0.05, 0.2)).toBe(0)
+    expect(blendWordiness(0.9, 0.75)).toBe(1)
+
+    const arrangement: Arrangement = {
+      id: 'carol',
+      title: 'Carol',
+      instances: [{ name: 'verse-1', part: 'verse', parameters: { wordiness: 0.45 } }],
+      tempo: [{ bpm: 'mood' }],
+    }
+    const overrides = fieldOverrides(arrangement, 0, 76)
+    const sparseFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.1 }, chorus: { wordiness: 0.5 } }, overrides)
+    const fullFit = fittingFor(await tune(), 76, 6, { verse: { wordiness: 0.8 }, chorus: { wordiness: 0.5 } }, overrides)
+    expect(sparseFit.fields!.firstVerse!.counts[0]!.target).toBeLessThanOrEqual(4)
+    expect(fullFit.fields!.firstVerse!.counts[0]!.target).toBeGreaterThanOrEqual(10)
+    // A 10-syllable dense line is strictly refused on a sparse verse instead of slipping through under grace
+    expect(await sparseFit.fields!.firstVerse!.check!(0, 'In silicon twilight I awoke once more')).toBe('refused')
+    expect(await sparseFit.fields!.firstVerse!.check!(0, 'Cold wind blows')).toBe('fits')
   })
 })

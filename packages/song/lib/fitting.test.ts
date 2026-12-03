@@ -9,7 +9,7 @@ mock.module('./mind.js', () => ({
     return answers.shift() ?? ['the same old words are sung', 'the same old words are sung', 'the same old words are sung', 'the same old words are sung']
   },
 }))
-const { countInstruction, NoVerseFits, writeVerse, wordyCount, wordinessWords } = await import('../index.js')
+const { countInstruction, minLineLength, NoVerseFits, writeVerse, wordyCount, wordinessWords } = await import('../index.js')
 const { forgotten } = await import('./memories.js')
 
 // a line fits its bars if it has at most six words, takes a bar of grace up to eight, and is refused beyond
@@ -122,5 +122,12 @@ describe('wordiness', () => {
     expect(wordinessWords(0.08)).toContain('very few words')
     expect(wordinessWords(0.25)).toContain('few words')
     expect(wordinessWords(0.9)).toContain('as many words')
+  })
+
+  it('lowers minLineLength on sparse lines so 2–3 word lines are accepted', () => {
+    expect(minLineLength([{ target: 3, most: 6 }])).toBe(4)
+    expect(minLineLength([{ target: 6, most: 9 }])).toBe(7)
+    expect(minLineLength([{ target: 9, most: 12 }])).toBe(10)
+    expect(minLineLength(undefined)).toBe(16)
   })
 })

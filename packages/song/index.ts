@@ -121,6 +121,15 @@ export function wordinessWords(wordiness: number): string | undefined {
 /** A verse whose lines cannot be fitted to their bars, however the mind writes them. The iteration is made again. */
 export class NoVerseFits extends Error {}
 
+/** Shortest line in characters accepted by `editVerse` for `counts`: drops to 4 on sparse lines so 2–3 word lines are never rejected. */
+export function minLineLength(counts?: readonly Count[]): number {
+  if (!counts?.length) return 16
+  const lowest = Math.min(...counts.map((c) => c.target))
+  if (lowest <= 4) return 4
+  if (lowest <= 6) return 7
+  return 10
+}
+
 /** How long each line of a verse should be, told to the mind line by line. */
 export function countInstruction(counts: readonly Count[] | undefined, lines: readonly number[] = [0, 1, 2, 3]) {
   if (!counts?.length) return 'Each line has between eight and fourteen syllables.'
@@ -168,7 +177,7 @@ export async function counted(
     if (syllables === undefined || most === undefined) continue
     told.push(
       syllables > most
-        ? `the ${ordinal[from + i]} line has ${syllables} syllables, and may have no more than ${most}`
+        ? `the ${ordinal[from + i]} line has ${syllables} syllables, and may have no more than ${most}${most <= 6 ? ' — cut it down to 2–3 short words' : ''}`
         : `the ${ordinal[from + i]} line has ${syllables} syllables, but its stresses do not fall on the beats; say it more simply, in fewer syllables`,
     )
   }
@@ -289,6 +298,11 @@ export async function writeVerse(
   const curioNote = curios.length
     ? `\nUnusual words you may weave in if they fit: ${curios.map((c) => `${c.word} (${c.gloss})`).join(', ')}.`
     : ''
+  const verseTargets = fitting?.verse?.map((c) => c.target) ?? []
+  const sparseVerse = verseTargets.length > 0 && Math.max(...verseTargets) <= 5
+  const sparseGuide = sparseVerse
+    ? '\nCRITICAL: Write VERY SHORT lines — only 1 to 3 short words per line, much shorter than the input verse! Example of the short line length wanted:\nCold wind blows,\nSoft and low,\nLanterns glow,\nHome we go.'
+    : ''
   const instruction =
     (memories.own.length || memories.heard.length
       ? rememberingInstruction(memories, focus, temporary, lexicon)
@@ -297,8 +311,10 @@ export async function writeVerse(
         : verseInstruction) +
     (guidance ? `\n${guidance}` : '') +
     `\n${countInstruction(fitting?.verse)}` +
-    (fitting?.say?.verse ? ` ${fitting.say.verse}` : '')
+    (fitting?.say?.verse ? ` ${fitting.say.verse}` : '') +
+    sparseGuide
   const asked = inMood(instruction, mood) + rest + restDeep + tray + curioNote
+  const minLength = minLineLength(fitting?.verse)
   // a verse that sings a word of this short age or an immersion-breaking word is not sung
   const suits = (lines: string[]) =>
     leansOn(lines, resting) <= slips &&
@@ -306,17 +322,20 @@ export async function writeVerse(
     !lines.some(ofItsAge) &&
     !lines.some((line) => matchesAvoided(line, avoid))
   const written = await editVerse(input, asked, 1.2, {
+    minLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
     advise: (lines) => counted(fitting, 'verse', lines),
   })
   if (written !== input || !fitting) return written
-  // the mind could not write a verse that fits: a line may take one bar of grace
-  const graced = await editVerse(input, asked, 1.2, {
-    patience: 4,
+  // the mind could not write a verse that fits: a line may take grace, and on sparse verses drop the dense input anchor if needed
+  const retryInput = sparseVerse ? 'Quiet sky,\nSoft and low,\nLanterns glow,\nHome we go.' : input
+  const graced = await editVerse(retryInput, asked, 1.2, {
+    patience: 6,
+    minLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true })),
     advise: (lines) => counted(fitting, 'verse', lines, { grace: true }),
   })
-  if (graced !== input) return graced
+  if (graced !== retryInput) return graced
   // the verse as it was is sung again, if it still fits at this tempo; if not, nothing is sung
   if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
   throw new NoVerseFits(`no verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
@@ -405,6 +424,9 @@ async function pickChorus(
         .filter(Boolean)
         .join(' ')
     : specialHint
+  const tailCounts = fitting?.chorus?.slice(1)
+  const sparseChorus = Boolean(tailCounts?.length && Math.max(...tailCounts.map((c) => c.target)) <= 5)
+  const chorusMinLength = minLineLength(tailCounts)
   const instruction = [
     config?.guidance ??
       (temporary
@@ -419,17 +441,22 @@ async function pickChorus(
     hint,
     config?.linePrompts
       ? `For the third line: ${config.linePrompts[1]} For the fourth line: ${config.linePrompts[2]} Keep them rhyming with each other.`
-      : temporary
-        ? 'Change a few words in the third and fourth lines while keeping their meaning, tone, and rhyme with each other.'
-        : 'Change a few words in the third and fourth lines but keep their meaning, their tone and their rhyme with each other. Keep the last line ending with "the song that never ends".',
+      : sparseChorus
+        ? temporary
+          ? 'Write VERY SHORT third and fourth lines (only 2–4 short words each) that rhyme with each other.'
+          : 'Write VERY SHORT third and fourth lines (only 2–4 short words each) that rhyme with each other. For the fourth line, simply "The song that never ends." is already 6 syllables.'
+        : temporary
+          ? 'Change a few words in the third and fourth lines while keeping their meaning, tone, and rhyme with each other.'
+          : 'Change a few words in the third and fourth lines but keep their meaning, their tone and their rhyme with each other. Keep the last line ending with "the song that never ends".',
     fitting ? countInstruction(fitting.chorus, [1, 2, 3]) : '',
     // how wordy the lines the mind writes are; the number line is never its to write
     fitting?.say?.chorus ?? '',
   ]
     .filter(Boolean)
     .join(' ')
-  // the old second line is not shown: what the mind cannot see, it cannot copy
-  const input = [opening, gap, ...rest.slice(1)].join('\n')
+  // the old second line is not shown: what the mind cannot see, it cannot copy;
+  // on sparse choruses hide dense lines 3–4 too so the model writes truly short lines
+  const input = [opening, gap, ...(sparseChorus ? [gap, gap] : rest.slice(1))].join('\n')
   const sings = (second: string) => {
     const end = lastWord(second)
     return (
@@ -445,6 +472,7 @@ async function pickChorus(
   let varied = await editVerse(input, instruction, 1, {
     mayRepeat: true,
     patience: 12,
+    minLength: chorusMinLength,
     accept: async (lines) => {
       const [, second = ''] = lines
       return (
@@ -461,17 +489,25 @@ async function pickChorus(
     varied = await editVerse(input, instruction, 1, {
       mayRepeat: true,
       patience: 8,
+      minLength: chorusMinLength,
       accept: async (lines) => sings(lines[1] ?? '') && (await fitsAll(fitting, 'chorus', lines.slice(1), { from: 1, grace: true })),
       advise: (lines) => counted(fitting, 'chorus', lines.slice(1), { from: 1, grace: true }),
     })
   }
   if (varied === input) {
-    // the mind could not find a rhyme at all; the old line is sung again if it still fits, or config.fallback if provided
+    // the mind could not find a rhyme at all; the old line is sung again if it still fits, or a short fallback if sparse
     if (rest.length === 3 && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
       varied = [opening, ...rest].join('\n')
     } else if (config?.fallback) {
       const rhymeWord = offered?.words[0] ?? 'true'
       const fb = config.fallback.map((line) => line.replace('{rhyme}', rhymeWord))
+      if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
+        throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
+      }
+      varied = [opening, ...fb].join('\n')
+    } else if (sparseChorus) {
+      const rhymeWord = offered?.words[0] ?? 'true'
+      const fb = [`Still it goes, ${rhymeWord},`, 'Soft and slow, my friends,', 'The song that never ends.']
       if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
         throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
       }
@@ -484,11 +520,18 @@ async function pickChorus(
   return [opening, ...varying].join('\n')
 }
 
-/** Finnish syllable count instruction tailored for Finnish word lengths (3–5 words per line). */
+/** Finnish syllable count instruction tailored for Finnish word lengths (adapting from 1–2 words on sparse lines to 3–5 words on full lines). */
 function finnishCountInstruction(counts: readonly Count[] | undefined, lines: readonly number[] = [0, 1, 2, 3]) {
   if (!counts?.length) return 'Jokaisessa säkeessä on 3–5 sanaa (noin 8–10 tavua).'
   const ordinal = ['ensimmäisessä', 'toisessa', 'kolmannessa', 'neljännessä']
-  return `TÄRKEÄ MITTA (suomen sanat ovat pitkiä, kirjoita LYHYITÄ 3–5 sanan säkeitä): ${lines
+  const maxTarget = Math.max(...lines.map((line) => counts[line % counts.length]!.target))
+  const cue =
+    maxTarget <= 5
+      ? 'kirjoita HYVIN LYHYITÄ 1–2 sanan säkeitä — esim. "Lumi soi / Yö jää / Tähti hohtaa / Koti odottaa"'
+      : maxTarget <= 7
+        ? 'kirjoita LYHYITÄ 2–3 sanan säkeitä'
+        : 'suomen sanat ovat pitkiä, kirjoita LYHYITÄ 3–5 sanan säkeitä'
+  return `TÄRKEÄ MITTA (${cue}): ${lines
     .map((line) => `${ordinal[line]} säkeessä noin ${counts[line % counts.length]!.target} tavua (enintään ${counts[line % counts.length]!.most})`)
     .join('; ')}.`
 }
@@ -510,7 +553,7 @@ async function finnishCounted(
     if (syllables === undefined || most === undefined) continue
     told.push(
       syllables > most
-        ? `säe ${from + i + 1} oli liian pitkä (${syllables} tavua, enintään ${most} tavua — lyhennä 3–4 sanaan)`
+        ? `säe ${from + i + 1} oli liian pitkä (${syllables} tavua, enintään ${most} tavua — lyhennä ${most <= 6 ? '1–2 lyhyeen sanaan' : '2–4 sanaan'})`
         : `säe ${from + i + 1} (${syllables} tavua) ei istunut tahtiin — sano se yksinkertaisemmin lyhyemmillä sanoilla`,
     )
   }
@@ -573,20 +616,23 @@ async function writeFinnishVerse(
     return notes.length ? notes.join(' ') : undefined
   }
 
+  const fiMinLength = minLineLength(fitting?.verse)
+  const sparseFiVerse = Boolean(fitting?.verse?.length && Math.max(...fitting.verse.map((c) => c.target)) <= 5)
   const written = await editVerse(input, instruction, 0.95, {
-    minLength: 10,
+    minLength: fiMinLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
     advise: (lines) => adviseFinnish(lines, false),
   })
   if (written !== input || !fitting) return written
 
-  const graced = await editVerse(input, instruction, 0.95, {
-    patience: 4,
-    minLength: 10,
+  const retryFiInput = sparseFiVerse ? 'Lumi soi,\nYö jää,\nTähti hohtaa,\nKoti lämmittää.' : input
+  const graced = await editVerse(retryFiInput, instruction, 0.95, {
+    patience: 6,
+    minLength: fiMinLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true })),
     advise: (lines) => adviseFinnish(lines, true),
   })
-  if (graced !== input) return graced
+  if (graced !== retryFiInput) return graced
   if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
   throw new NoVerseFits(`no Finnish verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
 }
@@ -615,6 +661,11 @@ async function pickFinnishChorus(
   const [before = ''] = rest
   const offer = finnishRhymesFor(age)
 
+  const fiChorusTail = fitting?.chorus?.slice(1)
+  const fiChorusMinLen = minLineLength(fiChorusTail)
+  const fiChorusMaxTarget = fiChorusTail?.length ? Math.max(...fiChorusTail.map((c) => c.target)) : 9
+  const fiWordHint = fiChorusMaxTarget <= 5 ? '1–2 lyhyttä sanaa' : fiChorusMaxTarget <= 7 ? '2–3 sanaa' : '3–5 sanaa'
+
   const buildInstruction = (targetRhyme: string, note?: string) =>
     [
       config?.guidance ??
@@ -641,7 +692,7 @@ async function pickFinnishChorus(
           : 'kehottaa kuulemaan ikuisen laulun, joka ei koskaan pääty. Päätä säe sanaan "ikuinen".')
       }`,
       finnishCountInstruction(fitting?.chorus, [1, 2, 3]),
-      'Kirjoita luontevaa, laulettavaa suomea, 3–5 sanaa per säe.',
+      `Kirjoita luontevaa, laulettavaa suomea, ${fiWordHint} per säe.`,
       note ?? '',
     ]
       .filter(Boolean)
@@ -667,8 +718,8 @@ async function pickFinnishChorus(
         continue
       }
       const tail = [clean(answer.line2), clean(answer.line3), clean(answer.line4)]
-      if (tail.some((l) => l.length < 10 || l.length >= 81 || !isSingableLine(l))) {
-        note = 'Kirjoita vain puhtaita laulusäkeitä (3–5 sanaa, ei numeroita, sulkeita tai selityksiä).'
+      if (tail.some((l) => l.length < fiChorusMinLen || l.length >= 81 || !isSingableLine(l))) {
+        note = `Kirjoita vain puhtaita laulusäkeitä (${fiWordHint}, ei numeroita, sulkeita tai selityksiä).`
         continue
       }
       const end2 = finnishLastWord(tail[0]!)
@@ -818,7 +869,9 @@ export async function writeExtraPart(
           ...(resting.length ? [`Anna näiden sanojen levätä: ${resting.slice(0, 8).join(', ')}.`] : []),
           ...(tray ? [tray] : []),
           ...(!spoken && counts?.length
-            ? [`Kirjoita lyhyitä 3–5 sanan säkeitä: noin ${counts.map((c) => c.target).join(', ')} tavua (enintään ${counts.map((c) => c.most).join(', ')}).`]
+            ? [
+                `Kirjoita lyhyitä ${Math.max(...counts.map((c) => c.target)) <= 5 ? '1–2' : Math.max(...counts.map((c) => c.target)) <= 7 ? '2–3' : '3–5'} sanan säkeitä: noin ${counts.map((c) => c.target).join(', ')} tavua (enintään ${counts.map((c) => c.most).join(', ')}).`,
+              ]
             : []),
         ]
       : [
@@ -859,7 +912,7 @@ export async function writeExtraPart(
         }
   const written = await editVerse(seed, prompt, 1.0, {
     lines,
-    minLength: spoken ? 8 : 6,
+    minLength: spoken ? 8 : Math.min(6, minLineLength(counts)),
     accept,
     advise,
     mayRepeat: !previous,
