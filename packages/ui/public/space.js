@@ -1,14 +1,38 @@
 // Space, as the receiver hears it: what lies around a lost radio adrift
 // online, powered by the shared multi-pass WebGL engine (`/shaders.js`).
 //
-// Each Song tunes to one of seven cosmic scenes and a place within it by its
-// number alone. `?scene=<name>` pins a scene, `?time=<seconds>` freezes time,
-// and `?frost=<0..1>` (or `window.space.setFrost(amount)`) overlays the shared
-// optical frosted-glass shader over any cosmic scene.
+// Each Song tunes to one of twenty-three cosmic scenes and a place within it
+// by its number alone. `?scene=<name>` pins a scene, `?time=<seconds>` freezes
+// time, and `?frost=<0..1>` (or `window.space.setFrost(amount)`) overlays the
+// shared optical frosted-glass shader over any cosmic scene.
 
 import { createSpaceRenderer } from '/shaders.js'
 
-const scenes = ['cloud', 'pillars', 'sunrise', 'early', 'formation', 'nebula', 'atmosphere']
+const scenes = [
+  'cloud',
+  'pillars',
+  'sunrise',
+  'early',
+  'formation',
+  'nebula',
+  'atmosphere',
+  'blackhole',
+  'pulsar',
+  'supercluster',
+  'embergalaxy',
+  'centaurus',
+  'anomalous',
+  'lion',
+  'beacon',
+  'darkmatter',
+  'ghost',
+  'einstein',
+  'supernova',
+  'ringed',
+  'binary',
+  'quasar',
+  'comet',
+]
 
 const sceneFragment = `
 precision highp float;
@@ -20,10 +44,16 @@ uniform float u_seed;
 uniform vec2 u_place;
 uniform float u_frost;
 
-// how much of the far stars show: a planet in front of them hides them
+// how much of the far stars show: a planet or black hole in front of them hides them
 float gCover = 1.0;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec2 hash2(vec2 p) {
+  return vec2(
+    fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453),
+    fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453)
+  );
+}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
@@ -35,7 +65,32 @@ float fbm(vec2 p) {
   for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
   return v;
 }
+float fbm4(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.04 + 13.7; a *= 0.5; }
+  return v;
+}
 mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+// James Webb 6-point hexagonal + fainter horizontal diffraction spikes around a bright star
+float webbSpike(vec2 d, float len, float sharp) {
+  float r = length(d);
+  float s = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float ang = float(i) * 1.0471975; // 60 deg
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float perp = abs(d.x * dir.y - d.y * dir.x);
+    float along = abs(dot(d, dir));
+    s += exp(-perp * sharp) * exp(-along / len);
+  }
+  // Subtle horizontal strut spike
+  s += 0.42 * exp(-abs(d.y) * sharp * 1.15) * exp(-abs(d.x) / (len * 0.72));
+  return s * smoothstep(len * 2.4, 0.0, r);
+}
+
+// =========================================================================
+// ORIGINAL 7 SCENES
+// =========================================================================
 
 vec4 cloud(vec2 p, float t) {
   vec2 q = turn(0.6 + u_seed * 1.4) * p + vec2(t * 0.0015, 0.0) + u_seed * 7.0 + u_place;
@@ -151,6 +206,561 @@ vec4 atmosphere(vec2 p, float t) {
   return vec4(color, clamp(rim + surface * 0.9 + edge, 0.0, 1.0));
 }
 
+// =========================================================================
+// NEW SCENES: BLACK HOLE, PULSAR, SUPERCLUSTER
+// =========================================================================
+
+// 7: In the glow of a black hole — event horizon shadow, razor photon ring,
+// gravitationally lensed upper/lower accretion arches, Doppler-beamed plasma disk.
+vec4 blackhole(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.35, (hash(vec2(u_seed, 2.1)) - 0.5) * 0.22);
+  vec2 q = turn((u_seed - 0.5) * 0.45 - 0.16) * (p - center);
+  float r = length(q);
+  float R0 = 0.27;
+  float ang = atan(q.y, q.x + 1e-6);
+
+  // Event horizon shadow
+  float shadow = smoothstep(R0 + 0.02, R0 - 0.015, r);
+
+  // Razor-thin glowing photon ring hugging the shadow
+  float photonRing = exp(-abs(r - (R0 + 0.016)) * 42.0) * 1.25;
+  float innerGlow = exp(-max(r - R0, 0.0) * 5.2) * smoothstep(R0 - 0.02, R0 + 0.03, r) * 0.52;
+
+  // Gravitationally lensed upper & lower arches (warped back of the accretion disk)
+  float archR = R0 + 0.14 + 0.045 * sin(ang * 2.0);
+  float archBand = exp(-abs(r - archR) * 10.5) * (0.55 + 0.45 * abs(sin(ang)));
+  float archSwirl = 0.58 + 0.42 * fbm4(vec2(ang * 3.0 - t * 0.14, r * 9.0) + u_seed * 4.0);
+  float lensedArch = archBand * archSwirl * smoothstep(R0 - 0.01, R0 + 0.05, r) * 1.15;
+
+  // Equatorial accretion disk sweeping in front of the shadow across both sides
+  vec2 dq = vec2(q.x * 0.85, q.y * 4.0);
+  float dr = length(dq);
+  float diskMask = smoothstep(R0 * 0.8, R0 * 1.25, dr) * exp(-max(dr - R0 * 1.15, 0.0) * 1.25);
+  float diskThickness = exp(-abs(q.y) * (10.5 + 5.5 * smoothstep(0.35, 1.3, abs(q.x))));
+  float diskSwirl = 0.48 + 0.52 * fbm4(vec2(dr * 7.5 - t * 0.22, atan(dq.y, dq.x + 1e-6) * 2.5 + dr * 3.2) + u_seed * 6.0);
+  // Front disk passes over the shadow on the lower half
+  float frontOver = smoothstep(0.06, -0.05, q.y) * smoothstep(1.25, 0.2, abs(q.x));
+  float disk = diskMask * diskThickness * diskSwirl * 1.55;
+
+  // Relativistic Doppler beaming: brighter white-gold approaching left, rich ember-orange receding right
+  float doppler = clamp(0.88 - 0.34 * (q.x / (r + 0.25)), 0.54, 1.32);
+
+  // Combine front disk over shadow, lensed arches & photon ring around shadow
+  float backLight = (photonRing + innerGlow * 1.3 + lensedArch) * (1.0 - shadow * 0.96);
+  float totalDisk = disk * (1.0 - shadow * (1.0 - frontOver));
+  float energy = clamp((backLight + totalDisk) * doppler, 0.0, 1.35);
+
+  vec3 ember = vec3(0.95, 0.32, 0.06);
+  vec3 gold = vec3(1.0, 0.74, 0.26);
+  vec3 hot = vec3(1.0, 0.96, 0.84);
+  vec3 col = mix(ember, gold, clamp(energy * 0.88 + 0.18 * doppler, 0.0, 1.0));
+  col = mix(col, hot, smoothstep(0.75, 1.28, energy + photonRing * 0.45));
+
+  // Warm ambient relativistic glow around the whole horizon
+  float ambient = exp(-r * 1.35) * 0.34 * (1.0 - shadow);
+  col = col * energy + vec3(0.98, 0.50, 0.16) * ambient;
+
+  gCover = (1.0 - shadow) * (1.0 - clamp(energy * 0.9, 0.0, 0.92));
+  return vec4(col, clamp(energy * 0.92 + ambient, 0.0, 1.0));
+}
+
+// 8: Pulsar — blazing neutron star with sweeping twin lighthouse jets & dipole arcs
+vec4 pulsar(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.35, (hash(vec2(u_seed, 5.2)) - 0.5) * 0.28);
+  vec2 q = p - center;
+  float r = length(q);
+
+  // Slow graceful lighthouse spin
+  float spin = t * 0.28 + u_seed * 6.2832;
+  vec2 rot = turn(-spin) * q;
+  float theta = atan(rot.y, rot.x + 1e-6);
+
+  // Twin relativistic beams along the rotated x-axis
+  float beamAxis = abs(rot.y);
+  float beamWidth = 0.03 + 0.13 * abs(rot.x);
+  float coreBeam = exp(-beamAxis * beamAxis / (beamWidth * beamWidth * 0.38)) * exp(-abs(rot.x) * 0.85);
+  float outerCone = exp(-beamAxis * beamAxis / (beamWidth * beamWidth * 3.2)) * exp(-abs(rot.x) * 0.55) * 0.42;
+  float jetNoise = 0.65 + 0.35 * fbm4(vec2(abs(rot.x) * 6.0 - t * 1.4, rot.y * 8.0) + u_seed * 3.0);
+  float jets = (coreBeam + outerCone) * jetNoise;
+
+  // Curved magnetic dipole field lines (r = L * sin^2(theta))
+  float s2 = sin(theta) * sin(theta);
+  float L = r / max(s2, 0.06);
+  float shells = pow(0.5 + 0.5 * cos(L * 14.0 - t * 0.4), 7.0) * smoothstep(0.14, 0.35, r) * exp(-r * 1.45) * smoothstep(0.15, 0.7, s2);
+
+  // Shimmering pulsar wind nebula (Crab-like turquoise & violet clouds)
+  vec2 w = q * 1.8 + 0.45 * vec2(fbm4(q * 2.0 + t * 0.03), fbm4(q * 2.0 + 4.0));
+  float pwn = smoothstep(0.32, 0.82, fbm4(w * 1.7 + u_seed * 5.0)) * exp(-r * 1.35) * 0.62;
+
+  // Pulsing neutron star core
+  float pulse = 0.88 + 0.12 * sin(t * 3.2);
+  float starCore = (exp(-r * 22.0) * 1.35 + exp(-r * 6.5) * 0.55) * pulse;
+  float spike = webbSpike(q, 0.36, 48.0) * 0.45 * pulse;
+
+  vec3 col = vec3(0.12, 0.55, 0.78) * pwn
+           + vec3(0.45, 0.25, 0.92) * shells * 0.85
+           + mix(vec3(0.18, 0.75, 1.0), vec3(0.88, 0.97, 1.0), clamp(coreBeam, 0.0, 1.0)) * jets * 1.15
+           + vec3(0.85, 0.98, 1.0) * (starCore + spike);
+  float energy = clamp(pwn * 0.65 + shells * 0.7 + jets * 0.95 + starCore + spike * 0.6, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 9: Supercluster "closeup" — luminous cosmic web filaments, dense cluster nodes,
+// countless tiny tilted galaxies & deep dark cosmic voids.
+vec4 supercluster(vec2 p, float t) {
+  vec2 q = p * 1.65 + u_place * 0.25 + vec2(t * 0.0014, -t * 0.0008);
+  vec2 warp = 0.35 * vec2(fbm4(q * 0.9 + u_seed * 3.0), fbm4(q * 0.9 + 5.7));
+  vec2 qw = q + warp;
+
+  // Voronoi cellular web: d1 = distance to nearest cluster node, d2 - d1 = filament ridge
+  vec2 cell = floor(qw);
+  vec2 f = fract(qw);
+  float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 o = 0.15 + 0.7 * hash2(cell + g + floor(u_seed * 37.0));
+      float d = length(g + o - f);
+      if (d < d1) { d2 = d1; d1 = d; }
+      else if (d < d2) { d2 = d; }
+    }
+  }
+  float fil = exp(-(d2 - d1) * 9.5) * (0.45 + 0.55 * fbm4(qw * 3.2 + 2.0));
+  float node = exp(-d1 * 4.4) * 1.15;
+  float bridge = exp(-d1 * 1.9) * 0.32;
+
+  // Tiny resolved member galaxies clustered tightly along nodes & filaments
+  vec2 gq = qw * 12.0;
+  vec2 gi = floor(gq);
+  vec2 gf = fract(gq) - 0.5;
+  vec2 rnd = hash2(gi + 19.3);
+  vec2 goff = (rnd - 0.5) * 0.52;
+  vec2 gd = turn(rnd.x * 6.2832) * (gf - goff);
+  float ell = length(vec2(gd.x, gd.y * (1.4 + 1.8 * rnd.y)));
+  float densityMask = clamp(node * 1.4 + fil * 1.1, 0.0, 1.0);
+  float gal = step(0.68 - 0.38 * densityMask, hash(gi + 7.1)) * smoothstep(0.28, 0.02, ell);
+  vec3 galCol = mix(vec3(1.0, 0.78, 0.45), vec3(0.68, 0.82, 1.0), hash(gi + 23.4));
+
+  vec3 webCol = mix(vec3(0.32, 0.22, 0.72), vec3(1.0, 0.68, 0.36), clamp(node * 1.1 + 0.25 * fil, 0.0, 1.0));
+  vec3 col = webCol * (fil * 0.72 + node * 0.95 + bridge * 0.5) + galCol * gal * 1.05;
+  float energy = clamp(fil * 0.6 + node * 0.85 + bridge * 0.35 + gal * 0.75, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// =========================================================================
+// 7 JAMES WEBB INSPIRATIONS
+// =========================================================================
+
+// 10: Inspired by NGC 1385 (Chandra + Hubble + Webb) — flocculent spiral galaxy:
+// powder-blue stellar clouds interlaced with fiery crimson-orange & bright gold dust knots.
+vec4 embergalaxy(vec2 p, float t) {
+  vec2 q = turn(0.35 + (u_seed - 0.5) * 0.6) * p;
+  vec2 disk = vec2(q.x * 0.82, q.y * 1.05);
+  float r = length(disk);
+  float ang = atan(disk.y, disk.x + 1e-6) - t * 0.015;
+
+  // Loose flocculent spiral swirl
+  vec2 sp = vec2(cos(ang + r * 2.2), sin(ang + r * 2.2)) * r;
+  vec2 w = sp * 2.4 + 0.65 * vec2(fbm4(sp * 2.2 + u_seed * 4.0), fbm4(sp * 2.2 + 8.3));
+  float env = smoothstep(1.18, 0.22, r);
+  float stellar = smoothstep(0.28, 0.78, fbm4(w * 1.6)) * env;
+
+  // Fragmented fiery crimson & gold star-forming filaments curling through the blue haze
+  float ridge = pow(1.0 - abs(2.0 * fbm4(w * 2.4 + 3.1) - 1.0), 3.2) * env;
+  float knots = smoothstep(0.62, 0.84, fbm4(w * 4.8 + 11.7)) * env;
+  float core = exp(-r * 3.1) * (0.72 + 0.28 * fbm4(w * 3.0));
+
+  vec3 blueStars = vec3(0.36, 0.52, 0.88) * stellar * 0.88;
+  vec3 crimsonDust = vec3(0.95, 0.18, 0.10) * ridge * 1.15;
+  vec3 goldKnots = vec3(1.0, 0.78, 0.32) * knots * (0.7 + 0.9 * ridge) * 1.55;
+  vec3 silverCore = vec3(0.88, 0.84, 0.86) * core * 0.95;
+
+  vec3 col = blueStars + crimsonDust + goldKnots + silverCore;
+  float energy = clamp(stellar * 0.58 + ridge * 0.65 + knots * 0.72 + core * 0.8, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 11: Inspired by Centaurus A (Chandra + IXPE + ESO + Webb) — warped dark dust lane
+// glowing electric magenta, blinding white-rose core, ice-blue X-ray jet & giant sapphire lobe.
+vec4 centaurus(vec2 p, float t) {
+  vec2 q = turn(-0.48 + (u_seed - 0.5) * 0.25) * p;
+  float r = length(q);
+
+  // Elliptical galaxy glow
+  float ellGlow = exp(-length(vec2(q.x * 0.85, q.y * 1.15)) * 1.85) * 0.75;
+  float core = exp(-r * 7.2) * 1.35;
+
+  // Warped diagonal dust lane along q.x with electric magenta-violet ionized rims
+  float warp = 0.07 * sin(q.x * 3.2 + u_seed * 4.0) + 0.05 * (fbm4(q * 4.5 + u_seed * 3.0) - 0.5);
+  float laneY = abs(q.y - warp);
+  float laneLen = smoothstep(1.05, 0.35, abs(q.x));
+  float darkLane = smoothstep(0.14, 0.02, laneY) * laneLen * (0.65 + 0.35 * fbm4(q * 8.0));
+  float magentaRim = exp(-abs(laneY - 0.07) * 18.0) * laneLen * (0.45 + 0.55 * fbm4(q * 6.5 + 2.0));
+
+  // Piercing ice-blue relativistic X-ray jet shooting perpendicular (+q.y)
+  float jetWidth = 0.025 + 0.09 * max(q.y, 0.0);
+  float jet = step(0.0, q.y) * exp(-q.x * q.x / (jetWidth * jetWidth)) * exp(-q.y * 1.25)
+            * (0.6 + 0.4 * fbm4(vec2(q.x * 9.0, q.y * 5.0 - t * 0.25)));
+
+  // Giant ghostly sapphire radio lobe bubble in the opposite direction (-q.y, +q.x)
+  vec2 lobeC = vec2(0.12, -0.68);
+  vec2 ld = (q - lobeC) * vec2(0.95, 1.05);
+  float lr = length(ld + 0.08 * (fbm4(q * 3.0 + 9.0) - 0.5));
+  float lobeRim = exp(-abs(lr - 0.38) * 12.0) * smoothstep(-0.22, -0.45, q.y) * 0.65;
+  float lobeFill = smoothstep(0.42, 0.05, lr) * (0.28 + 0.32 * fbm4(q * 4.0)) * 0.55;
+
+  vec3 col = vec3(0.88, 0.72, 0.82) * ellGlow * (1.0 - 0.85 * darkLane)
+           + vec3(0.88, 0.16, 0.94) * magentaRim * 1.25
+           + vec3(0.42, 0.72, 1.0) * jet * 1.15
+           + vec3(0.16, 0.38, 0.95) * (lobeRim + lobeFill)
+           + vec3(1.0, 0.94, 0.98) * core;
+  float energy = clamp(ellGlow * (1.0 - 0.75 * darkLane) + magentaRim * 0.85 + jet * 0.9 + (lobeRim + lobeFill) * 0.7 + core, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 12: Inspired by NGC 4258 (Chandra + Hubble + Webb) — sweeping tilted spiral with
+// blazing warm white-pink core, coral-rose arm pearls & ghostly cobalt-violet anomalous arms.
+vec4 anomalous(vec2 p, float t) {
+  vec2 q = turn(0.55 + (u_seed - 0.5) * 0.3) * p;
+  vec2 disk = vec2(q.x * 0.72, q.y * 1.65);
+  float r = length(disk);
+  float ang = atan(disk.y, disk.x + 1e-6) - t * 0.012;
+
+  // Grand-design two-armed tilted spiral
+  float spiralPhase = ang * 2.0 - log(r + 0.12) * 3.4 + u_seed * 2.0;
+  float arms = pow(0.5 + 0.5 * cos(spiralPhase), 2.4) * smoothstep(1.35, 0.18, r);
+  float dustDetail = fbm4(disk * 5.2 + vec2(cos(ang), sin(ang)) * 1.5);
+  float armLight = arms * (0.45 + 0.75 * dustDetail);
+  float coralPearls = smoothstep(0.68, 0.88, fbm4(disk * 9.0 + 4.0)) * arms * 1.3;
+
+  // Blazing white-pink elongated nucleus
+  float core = exp(-length(vec2(q.x * 1.5, q.y * 2.4)) * 3.6) * 1.35;
+  float halo = exp(-r * 1.7) * 0.42;
+
+  // Ghostly cobalt-violet "anomalous" X-ray gas arms curving out across the disk
+  float anomPhase = ang * 2.0 - r * 1.45 - 1.05;
+  float anom = pow(0.5 + 0.5 * cos(anomPhase), 3.6) * smoothstep(0.12, 0.42, r) * exp(-r * 0.85)
+             * (0.55 + 0.45 * fbm4(q * 3.2 - 3.0));
+
+  vec3 col = vec3(0.76, 0.68, 0.82) * (armLight * 0.85 + halo)
+           + vec3(1.0, 0.24, 0.48) * coralPearls * 1.45
+           + vec3(0.30, 0.36, 1.0) * anom * 1.35
+           + vec3(1.0, 0.9, 0.96) * core;
+  float energy = clamp(armLight * 0.68 + halo * 0.5 + coralPearls * 0.72 + anom * 0.88 + core, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 13: Inspired by Lion Nebula (Webb Mid + Near-IR) — concentric planetary nebula:
+// lacy pink-white braided inner shell, fluffy ice-blue radial outer halo & spiked central star.
+vec4 lion(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.28, (hash(vec2(u_seed, 4.4)) - 0.5) * 0.22);
+  vec2 q = p - center;
+  float r = length(q);
+  float ang = atan(q.y, q.x + 1e-6);
+
+  // Outer radial ice-blue & soft lavender ionization halo with cometary radial streaks
+  float rays = 0.55 + 0.45 * fbm4(vec2(ang * 7.5 + sin(r * 4.0) * 0.3, r * 4.5 - t * 0.04) + u_seed * 5.0);
+  float outerEdge = 0.66 + 0.06 * sin(ang * 5.0 + u_seed * 6.0) + 0.04 * fbm4(vec2(ang * 4.0, 2.0));
+  float outerHalo = smoothstep(outerEdge + 0.14, outerEdge - 0.12, r) * smoothstep(0.18, 0.38, r) * rays * 0.85;
+  float knotRing = exp(-abs(r - 0.42) * 14.0) * smoothstep(0.5, 0.85, fbm4(vec2(ang * 14.0, r * 9.0))) * 0.9;
+
+  // Inner braided pink-white luminous shell
+  float innerR = 0.24 + 0.03 * sin(ang * 3.0 + 1.1) + 0.025 * (fbm4(q * 8.0 + u_seed * 3.0) - 0.5);
+  float innerShell = exp(-abs(r - innerR) * 20.0) * (0.65 + 0.35 * fbm4(q * 14.0));
+  float innerCavity = smoothstep(innerR + 0.05, 0.02, r) * (0.4 + 0.5 * fbm4(q * 9.0 + 7.0)) * 0.65;
+
+  // Central sparkling star with crisp Webb spikes
+  float star = exp(-r * 24.0) * 1.2 + webbSpike(q, 0.22, 65.0) * 0.7;
+
+  vec3 col = mix(vec3(0.28, 0.54, 0.82), vec3(0.68, 0.62, 0.94), clamp(1.0 - r * 1.2, 0.0, 1.0)) * outerHalo
+           + vec3(0.86, 0.84, 1.0) * knotRing
+           + mix(vec3(0.96, 0.54, 0.78), vec3(1.0, 0.92, 0.96), clamp(innerShell, 0.0, 1.0)) * (innerShell * 1.25 + innerCavity * 0.65)
+           + vec3(0.5, 0.62, 0.92) * smoothstep(0.15, 0.0, r) * 0.35
+           + vec3(1.0, 0.95, 1.0) * star;
+  float energy = clamp(outerHalo * 0.7 + knotRing * 0.75 + innerShell * 0.95 + innerCavity * 0.5 + star, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 14: Inspired by MIRI "A beacon of light in swirls of dust" — sapphire spiral dust
+// whirlpool studded with amber protostar knots, pierced by bold 6-point golden Webb spikes.
+vec4 beacon(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.2, (hash(vec2(u_seed, 9.1)) - 0.5) * 0.16);
+  vec2 q = p - center;
+  float r = length(q);
+  float ang = atan(q.y, q.x + 1e-6) - t * 0.014;
+
+  // Swirling multi-arm sapphire dust filaments
+  float swirlAng = ang + log(r + 0.14) * 3.1;
+  vec2 sp = vec2(cos(swirlAng), sin(swirlAng)) * r;
+  float dust = fbm4(sp * 3.4 + u_seed * 4.0);
+  float fil = pow(1.0 - abs(2.0 * fbm4(sp * 5.2 + 2.5) - 1.0), 2.4);
+  float disk = smoothstep(1.38, 0.12, r) * (0.35 + 0.65 * dust + 0.55 * fil);
+
+  // Warm amber protostar knots along the spiral arms
+  float warmKnots = smoothstep(0.62, 0.86, fbm4(sp * 8.5 + 11.0)) * smoothstep(1.2, 0.08, r);
+  float innerGlow = exp(-r * 3.2) * 1.15;
+
+  // Signature MIRI golden-amber 6-point + horizontal diffraction spikes from the central beacon
+  float spikes = webbSpike(turn(0.5236) * q, 1.25, 28.0) * 1.35;
+  float core = exp(-r * 16.0) * 1.45;
+
+  vec3 blueDust = mix(vec3(0.10, 0.30, 0.85), vec3(0.38, 0.68, 1.0), clamp(fil * 0.75 + dust * 0.35, 0.0, 1.0)) * disk * 0.88;
+  vec3 amberGlow = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.78, 0.32), clamp(innerGlow + spikes * 0.45, 0.0, 1.0));
+  vec3 col = blueDust + amberGlow * (warmKnots * 1.25 + innerGlow * 0.95 + spikes * 0.95) + vec3(1.0, 0.95, 0.84) * core;
+  float energy = clamp(disk * 0.66 + warmKnots * 0.72 + innerGlow * 0.78 + spikes * 0.82 + core, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 15: Inspired by NASA Dark Matter Map — ultra-deep star-and-galaxy field veiled by
+// luminous cerulean-cyan dark-matter density halos pooling around unseen mass.
+vec4 darkmatter(vec2 p, float t) {
+  vec2 q = p * 1.4 + u_place * 0.18 + vec2(t * 0.001, 0.0);
+
+  // Soft bioluminescent cerulean dark-matter density pools
+  vec2 cell = floor(q * 1.25);
+  vec2 f = fract(q * 1.25);
+  float dm = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 id = cell + g;
+      vec2 rnd = hash2(id + floor(u_seed * 41.0));
+      float present = step(0.38, hash(id + 3.1));
+      float d = length(g + 0.16 + 0.68 * rnd - f);
+      float rad = 0.46 + 0.36 * rnd.x;
+      dm += present * exp(-(d * d) / (rad * rad * 0.55)) * (0.55 + 0.55 * rnd.y);
+    }
+  }
+  dm *= 0.75 + 0.35 * fbm4(q * 2.2 + u_seed * 3.0);
+  float filamentHaze = smoothstep(0.34, 0.82, fbm4(q * 1.4 - 4.0)) * 0.42;
+
+  // Dense field of tiny distant background galaxies
+  vec2 gq = q * 16.0;
+  vec2 gi = floor(gq);
+  vec2 gf = fract(gq) - 0.5 - (hash2(gi + 5.0) - 0.5) * 0.55;
+  float tiny = step(0.76, hash(gi + 13.7)) * smoothstep(0.28, 0.02, length(gf));
+
+  // Crisp 6-point JWST foreground stars
+  vec2 sq = q * 2.4;
+  vec2 si = floor(sq);
+  vec2 sf = fract(sq) - 0.5 - (hash2(si + 29.1) - 0.5) * 0.45;
+  float hasStar = step(0.72, hash(si + 71.3));
+  float fgStar = hasStar * (exp(-length(sf) * 20.0) * 1.25 + webbSpike(sf, 0.3, 56.0) * 0.9);
+
+  vec3 dmCol = mix(vec3(0.05, 0.40, 0.85), vec3(0.28, 0.86, 1.0), clamp(dm * 0.95, 0.0, 1.0));
+  vec3 col = dmCol * (dm * 1.15 + filamentHaze) + vec3(0.86, 0.92, 1.0) * tiny * 0.85 + vec3(0.92, 0.97, 1.0) * fgStar;
+  float energy = clamp(dm * 0.95 + filamentHaze * 0.72 + tiny * 0.65 + fgStar, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 16: Inspired by "Helpful Cosmic Ghost" (Webb) — towering golden-ochre billowing
+// dust veil with luminous pearl-white crest cavity, deep indigo/teal backdrop & magenta stars.
+vec4 ghost(vec2 p, float t) {
+  vec2 q = p + vec2(t * 0.0015, 0.0);
+  vec2 warp = 0.22 * vec2(fbm4(q * 2.2 + u_seed * 4.0), fbm4(q * 2.2 + 7.1));
+  vec2 qw = q + warp;
+
+  // Ambient cosmic backdrop: burnt sienna upper-left, rich teal right, deep midnight indigo below
+  float bgN = fbm4(qw * 1.4 + u_place * 0.15 + u_seed * 3.0);
+  vec3 bgCol = mix(vec3(0.10, 0.22, 0.46), vec3(0.14, 0.56, 0.62), smoothstep(-0.35, 0.85, p.x + 0.3 * bgN));
+  bgCol = mix(bgCol, vec3(0.84, 0.26, 0.12), smoothstep(0.25, -0.75, p.x) * smoothstep(-0.35, 0.85, p.y) * (0.45 + 0.55 * bgN));
+  float bgEnergy = 0.34 + 0.34 * bgN;
+
+  // Sculpted ghostly golden dust shroud rising from bottom-center
+  float cx = (u_seed - 0.5) * 0.25 - 0.04;
+  float hood = length((qw - vec2(cx, 0.14)) * vec2(1.2, 1.0));
+  float robe = abs(qw.x - cx + 0.12 * sin(qw.y * 2.6)) - mix(0.46, 0.22, clamp((qw.y + 1.0) * 0.7, 0.0, 1.0));
+  float veil = max(smoothstep(0.44, 0.08, hood), smoothstep(0.08, -0.14, robe) * smoothstep(0.32, -0.1, qw.y));
+  // Wispy arm reaching out to the right
+  float arm = exp(-length((qw - vec2(cx + 0.56, 0.08)) * vec2(1.4, 3.2)) * 4.0) * 0.9;
+  float shroud = clamp(max(veil, arm) * (0.58 + 0.55 * fbm4(qw * 4.5 + 3.0)), 0.0, 1.0);
+  float cavity = exp(-length((qw - vec2(cx + 0.02, 0.18)) * vec2(1.3, 1.15)) * 4.8) * shroud;
+
+  vec3 goldDust = mix(vec3(0.90, 0.42, 0.10), vec3(1.0, 0.82, 0.34), clamp(shroud * 0.85 + 0.2 * fbm4(qw * 6.0), 0.0, 1.0));
+  vec3 ghostCol = mix(goldDust, vec3(0.98, 0.96, 1.0), clamp(cavity * 1.45, 0.0, 0.95));
+
+  // Vivid magenta-pink young stars + crisp blue Webb spiked stars
+  vec2 sq = q * 5.8;
+  vec2 si = floor(sq);
+  vec2 sf = fract(sq) - 0.5 - (hash2(si + 14.2) - 0.5) * 0.52;
+  float pinkStar = step(0.84, hash(si + 2.7)) * exp(-length(sf) * 11.5);
+  float blueStar = step(0.9, hash(si + 9.3)) * (exp(-length(sf) * 15.0) + webbSpike(sf, 0.36, 54.0) * 0.85);
+
+  vec3 col = mix(bgCol * bgEnergy * 1.5, ghostCol * (0.72 + 0.52 * shroud), smoothstep(0.12, 0.62, shroud))
+           + vec3(1.0, 0.24, 0.85) * pinkStar * 1.25
+           + vec3(0.58, 0.86, 1.0) * blueStar * 1.15;
+  float energy = clamp(max(bgEnergy, shroud * 0.92) + pinkStar * 0.78 + blueStar * 0.82, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// =========================================================================
+// 6 ADDITIONAL DEEP-SPACE PHENOMENA (23 SCENES TOTAL)
+// =========================================================================
+
+// 17: Gravitational Lens / Einstein Ring
+vec4 einstein(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.26, (hash(vec2(u_seed, 6.6)) - 0.5) * 0.2);
+  vec2 q = p - center;
+  float r = length(q);
+  float ang = atan(q.y, q.x + 1e-6) + t * 0.008;
+
+  // Massive golden foreground elliptical lens galaxy + warm halo
+  vec2 eq = turn(u_seed * 3.14) * q;
+  float lensGal = exp(-length(vec2(eq.x * 1.15, eq.y * 1.5)) * 4.0) * 1.35;
+  float lensHalo = exp(-r * 2.2) * 0.25;
+
+  // Lensed background galaxy stretched into bright cyan-blue Einstein arcs
+  float ringR = 0.48 + 0.03 * cos(ang * 2.0 + u_seed * 5.0);
+  float arcMod = smoothstep(-0.45, 0.5, cos(ang * 2.0 - u_seed * 4.0) + 0.35 * sin(ang * 3.0));
+  float einsteinArc = exp(-abs(r - ringR) * 19.0) * (0.35 + 0.95 * arcMod)
+                    * (0.72 + 0.28 * fbm4(vec2(ang * 5.0, r * 12.0)));
+  float outerArc = exp(-abs(r - (ringR + 0.25)) * 16.0) * smoothstep(0.35, 0.95, sin(ang - u_seed * 6.0)) * 0.72;
+
+  vec3 col = mix(vec3(0.98, 0.64, 0.24), vec3(1.0, 0.94, 0.78), clamp(lensGal, 0.0, 1.0)) * (lensGal + lensHalo)
+           + mix(vec3(0.20, 0.62, 1.0), vec3(0.78, 0.96, 1.0), clamp(einsteinArc, 0.0, 1.0)) * (einsteinArc * 1.45 + outerArc);
+  float energy = clamp(lensGal * 0.9 + lensHalo + einsteinArc * 1.15 + outerArc * 0.85, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 18: Supernova Remnant — limb-brightened shock shell with crimson & electric-cyan lace
+vec4 supernova(vec2 p, float t) {
+  vec2 center = vec2((u_seed - 0.5) * 0.25, (hash(vec2(u_seed, 3.3)) - 0.5) * 0.2);
+  vec2 q = p - center;
+  vec2 w = q + 0.14 * vec2(fbm4(q * 3.0 + u_seed * 5.0 + t * 0.01), fbm4(q * 3.0 + 7.2));
+  float r = length(w);
+  float R = 0.66;
+
+  float shock = exp(-abs(r - R) * 15.0) * (0.55 + 0.45 * fbm4(w * 6.5));
+  float inside = smoothstep(R + 0.06, R - 0.22, r);
+  float lace = pow(1.0 - abs(2.0 * fbm4(w * 4.8 + u_seed * 3.0) - 1.0), 3.4) * inside;
+  float hotFil = pow(1.0 - abs(2.0 * fbm4(w * 7.2 - 4.0) - 1.0), 4.0) * inside;
+
+  vec3 col = vec3(0.16, 0.78, 1.0) * (shock * 1.15 + hotFil * 0.65)
+           + mix(vec3(0.88, 0.16, 0.08), vec3(1.0, 0.66, 0.22), clamp(lace * 1.2, 0.0, 1.0)) * (lace * 1.15 + inside * 0.18);
+  float energy = clamp(shock * 0.9 + lace * 0.85 + hotFil * 0.65 + inside * 0.15, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 19: Ringed Gas Giant Limb — dark banded planet horizon & sweeping tilted icy rings
+vec4 ringed(vec2 p, float t) {
+  vec2 pr = turn((u_seed - 0.5) * 0.45 - 0.26) * p;
+  float R = 1.15;
+  vec2 c = vec2(-0.55 + (u_seed - 0.5) * 0.25, -0.68);
+  vec2 d = pr - c;
+  float r = length(d);
+  float outside = smoothstep(R - 0.015, R + 0.015, r);
+
+  // Tilted ring plane centered on the planet
+  vec2 rq = vec2(d.x, d.y * 4.4);
+  float rr = length(rq);
+  float inRing = smoothstep(R * 1.18, R * 1.28, rr) * smoothstep(R * 2.45, R * 2.28, rr);
+  float bands = 0.55 + 0.45 * sin(rr * 38.0 + u_seed * 4.0) * (0.7 + 0.3 * sin(rr * 85.0));
+  // Cassini-style dark gap
+  float gap = 1.0 - 0.85 * exp(-abs(rr - R * 1.78) * 32.0);
+  // Planet shadow falling across the back-left side of the ring
+  float ringFront = step(d.y, 0.0);
+  float inShadow = (1.0 - ringFront) * smoothstep(0.15, -0.35, d.x);
+  float ring = inRing * bands * gap * (1.0 - 0.88 * inShadow) * (ringFront > 0.5 ? 1.0 : outside);
+
+  // Subtle sunlit crescent limb & banded atmosphere on the planet
+  float lightSide = smoothstep(-0.35, 0.85, d.x / R + 0.35 * d.y / R);
+  float cloudBands = 0.55 + 0.45 * fbm4(vec2(d.x * 1.4 + t * 0.004, d.y * 7.0) + u_seed * 3.0);
+  float planet = (1.0 - outside) * lightSide * (0.28 + 0.52 * cloudBands);
+  float limb = exp(-abs(r - R) * 28.0) * lightSide * 0.85;
+
+  vec3 col = mix(vec3(0.48, 0.38, 0.28), vec3(0.95, 0.82, 0.62), cloudBands) * planet * 0.72
+           + vec3(0.98, 0.88, 0.68) * limb
+           + mix(vec3(0.68, 0.72, 0.82), vec3(0.98, 0.86, 0.68), bands) * ring * 0.85;
+  float energy = clamp(planet * 0.65 + limb * 0.8 + ring * 0.85, 0.0, 1.0);
+  gCover = outside * (1.0 - clamp(ring * 0.75, 0.0, 0.75));
+  return vec4(col, energy);
+}
+
+// 20: Binary Stars — orbiting blue giant & amber companion linked by a plasma stream
+vec4 binary(vec2 p, float t) {
+  float orbit = t * 0.06 + u_seed * 6.2832;
+  vec2 dir = vec2(cos(orbit), sin(orbit) * 0.62);
+  vec2 a = -dir * 0.36;
+  vec2 b = dir * 0.44;
+  float da = length(p - a);
+  float db = length(p - b);
+
+  // Curved Roche-lobe mass transfer bridge arcing between the two stars
+  vec2 mid = 0.5 * (a + b) + vec2(-dir.y, dir.x) * 0.14;
+  vec2 q = p - mid;
+  vec2 local = turn(-atan(dir.y, dir.x + 1e-6)) * (p - 0.5 * (a + b));
+  float curveY = local.y - 0.14 * (1.0 - (local.x / 0.45) * (local.x / 0.45));
+  float stream = exp(-curveY * curveY * 95.0) * smoothstep(0.48, 0.08, abs(local.x))
+               * (0.55 + 0.45 * fbm4(local * 7.0 - vec2(t * 0.35, 0.0)));
+
+  // Accretion swirl around the hot blue primary
+  float angA = atan(p.y - a.y, p.x - a.x + 1e-6) - t * 0.18;
+  float swirlA = exp(-abs(da - 0.18) * 13.0) * (0.5 + 0.5 * sin(angA * 2.0 + da * 12.0)) * 0.7;
+
+  float starA = exp(-da * 11.0) * 1.25 + exp(-da * 3.8) * 0.48 + webbSpike(p - a, 0.32, 52.0) * 0.45;
+  float starB = exp(-db * 13.0) * 1.15 + exp(-db * 4.5) * 0.42 + webbSpike(p - b, 0.24, 58.0) * 0.32;
+
+  vec3 col = vec3(0.42, 0.78, 1.0) * (starA + swirlA)
+           + vec3(1.0, 0.64, 0.24) * starB
+           + mix(vec3(1.0, 0.58, 0.24), vec3(0.55, 0.85, 1.0), smoothstep(0.35, -0.35, local.x)) * stream * 0.95;
+  float energy = clamp(starA + starB + swirlA * 0.7 + stream * 0.85, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 21: Quasar Horizon — dazzling central quasar, dark equatorial torus & twin ionization cones
+vec4 quasar(vec2 p, float t) {
+  vec2 q = turn((u_seed - 0.5) * 0.7 + 0.22) * p;
+  float r = length(q);
+
+  // Twin broad ionization cones opening vertically (+y and -y)
+  float coneSpread = 0.08 + 0.52 * abs(q.y);
+  float cone = exp(-q.x * q.x / (coneSpread * coneSpread)) * exp(-abs(q.y) * 0.95)
+             * (0.52 + 0.48 * fbm4(vec2(q.x * 3.2, q.y * 2.8 - sign(q.y) * t * 0.06) + u_seed * 4.0));
+
+  // Dark dusty equatorial torus veiling the middle
+  float torus = exp(-q.y * q.y * 26.0) * smoothstep(1.15, 0.15, abs(q.x)) * (0.55 + 0.45 * fbm4(q * 5.0 + 3.0));
+
+  // Blinding quasar point core & fine diffraction rays
+  float core = exp(-r * 16.0) * 1.45 + exp(-r * 4.2) * 0.45;
+  float spikes = webbSpike(q, 0.75, 42.0) * 0.75;
+
+  vec3 coneCol = mix(vec3(0.14, 0.68, 0.85), vec3(0.68, 0.34, 0.96), smoothstep(0.1, 1.1, abs(q.y)));
+  vec3 col = coneCol * cone * (1.0 - 0.7 * torus)
+           + vec3(0.75, 0.34, 0.14) * torus * exp(-r * 1.8) * 0.48
+           + vec3(1.0, 0.94, 0.78) * (core + spikes);
+  float energy = clamp(cone * (1.0 - 0.55 * torus) * 0.8 + core + spikes * 0.7, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 22: Deep-Space Comet — glowing cyan coma, straight electric-blue ion tail & curved golden dust tail
+vec4 comet(vec2 p, float t) {
+  vec2 head = vec2(-0.38 + (u_seed - 0.5) * 0.22, -0.18 + (hash(vec2(u_seed, 7.7)) - 0.5) * 0.24);
+  vec2 q = turn(-0.42 + (u_seed - 0.5) * 0.35) * (p - head);
+  float r = length(q);
+
+  // Straight electric-blue ion tail streaming along +q.x
+  float ionW = 0.032 + 0.085 * max(q.x, 0.0);
+  float ionTail = smoothstep(-0.04, 0.08, q.x) * exp(-q.y * q.y / (ionW * ionW)) * exp(-max(q.x, 0.0) * 0.72)
+                * (0.62 + 0.38 * fbm4(vec2(q.x * 3.5 - t * 0.25, q.y * 9.0) + u_seed * 4.0));
+
+  // Broader gently curved warm champagne-gold dust tail fanning beside the ion tail
+  float curveY = q.y - 0.24 * max(q.x, 0.0) * max(q.x, 0.0);
+  float dustW = 0.08 + 0.26 * max(q.x, 0.0);
+  float dustTail = smoothstep(-0.04, 0.08, q.x) * exp(-curveY * curveY / (dustW * dustW)) * exp(-max(q.x, 0.0) * 0.65)
+                 * (0.62 + 0.38 * fbm4(vec2(q.x * 2.4 - t * 0.08, curveY * 5.0) + 5.0));
+
+  // Icy-teal coma & brilliant white nucleus
+  float coma = exp(-r * 5.5) * 0.95;
+  float nucleus = exp(-r * 20.0) * 1.4;
+
+  vec3 col = vec3(0.18, 0.72, 1.0) * ionTail * 1.05
+           + vec3(1.0, 0.80, 0.44) * dustTail * 1.05
+           + vec3(0.45, 0.95, 0.98) * coma
+           + vec3(1.0, 0.98, 0.95) * nucleus;
+  float energy = clamp(ionTail * 0.88 + dustTail * 0.85 + coma * 0.9 + nucleus, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
   float t = u_time;
@@ -162,9 +772,25 @@ void main() {
   else if (u_scene < 3.5) light = early(p, t);
   else if (u_scene < 4.5) light = formation(p, t);
   else if (u_scene < 5.5) light = greenNebula(p, t);
-  else light = atmosphere(p, t);
+  else if (u_scene < 6.5) light = atmosphere(p, t);
+  else if (u_scene < 7.5) light = blackhole(p, t);
+  else if (u_scene < 8.5) light = pulsar(p, t);
+  else if (u_scene < 9.5) light = supercluster(p, t);
+  else if (u_scene < 10.5) light = embergalaxy(p, t);
+  else if (u_scene < 11.5) light = centaurus(p, t);
+  else if (u_scene < 12.5) light = anomalous(p, t);
+  else if (u_scene < 13.5) light = lion(p, t);
+  else if (u_scene < 14.5) light = beacon(p, t);
+  else if (u_scene < 15.5) light = darkmatter(p, t);
+  else if (u_scene < 16.5) light = ghost(p, t);
+  else if (u_scene < 17.5) light = einstein(p, t);
+  else if (u_scene < 18.5) light = supernova(p, t);
+  else if (u_scene < 19.5) light = ringed(p, t);
+  else if (u_scene < 20.5) light = binary(p, t);
+  else if (u_scene < 21.5) light = quasar(p, t);
+  else light = comet(p, t);
 
-  // Far stars occluded by planet limbs (gCover)
+  // Far stars occluded by planet limbs & black hole event horizons (gCover)
   float spacing = 6.0 * u_dpr;
   vec2 cell = floor(gl_FragCoord.xy / spacing);
   vec2 shelf = vec2(floor(u_seed * 100.0));
