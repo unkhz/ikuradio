@@ -222,5 +222,26 @@ describe('the throat', () => {
     const pcmFi1: Float32Array = throat.sing(perfFi1, 'female')
     expect(pcmFi1.length).toBeGreaterThan(48_000)
     expect(pcmFi1.some((s) => Math.abs(s) > 0.05)).toBe(true)
+
+    // Named contrasting singers (blues Bramwell-07 vs classical Vespera-04) synthesize cleanly & distinctly
+    const bluesSess = {
+      mode: 'dorian',
+      mood: ['midnight'],
+      singers: [{ id: 'bramwell-07', body: 'male' }],
+      recordings: [{ id: 'en-1', at: 0, voice: 0, take: enTake }],
+    }
+    const choralSess = {
+      mode: 'dorian',
+      mood: ['midnight'],
+      singers: [{ id: 'vespera-04', body: 'female' }],
+      recordings: [{ id: 'en-1', at: 0, voice: 0, take: enTake }],
+    }
+    const bluesPlan = planChoirPerformance(bluesSess, 'roster-same-seed').get(enKey)
+    const choralPlan = planChoirPerformance(choralSess, 'roster-same-seed').get(enKey)
+    const pcmBlues: Float32Array = throat.sing(performTake(enTake, bluesPlan, enSyls), 'male')
+    const pcmChoral: Float32Array = throat.sing(performTake(enTake, choralPlan, enSyls), 'female')
+    expect(pcmBlues.length).toBeGreaterThan(48_000)
+    expect(pcmChoral.length).toBeGreaterThan(48_000)
+    expect(pcmBlues.some((s, i) => s !== pcmChoral[i])).toBe(true)
   }, 60_000)
 })

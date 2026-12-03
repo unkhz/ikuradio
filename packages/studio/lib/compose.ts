@@ -450,6 +450,7 @@ export async function composer(
             high: sidesOf(settings.harmony.placement, targetChoirSize - 1).map((side) => side === 'above'),
             morph: settings.voice?.lead.morph,
             harmonyMorph: settings.voice?.harmony.morph,
+            mood: `${mood.descriptions.join(' ')} ${mood.character.sound ?? ''} ${mood.character.mode}`,
           })
         : remembered
       // pages written before the tune could change remember the tune it was born with

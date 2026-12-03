@@ -265,7 +265,12 @@ export function sessionOf({ arrangement, arrangementTitle, parts: partMap, track
     ...(thought ? { thought } : {}),
     ...(first.rate ? { rate: first.rate } : {}),
     ...(first.perspectives?.length ? { perspectives: first.perspectives.map(({ slug, title, facet, variant }) => ({ slug, title, facet, ...(variant ? { variant } : {}) })) } : {}),
-    singers: choir.map(({ body, harmony }) => ({ body, harmony })),
+    singers: choir.map(({ id, name, body, harmony }) => ({
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
+      body,
+      harmony,
+    })),
     ...(throat ? { throat } : {}),
     seconds: seconds(resolved.seconds),
     iterations,

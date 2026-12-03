@@ -150,4 +150,67 @@ describe('live choir performance (choir.js)', () => {
     expect(jouluFi.bluesiness).toBeLessThan(looseBlues.bluesiness)
     expect(looseBlues.intensity).toBeGreaterThan(1.2)
   })
+
+  it('falls back to Prototype Alpha/Beta/Gamma on pre-roster Sessions without singer ids', () => {
+    const plans = planChoirPerformance(sampleSession, 'proto-check')
+    const leadPlan = plans.get(takeOccurrenceKey(sampleSession.recordings[0]!))!
+    const harmPlan = plans.get(takeOccurrenceKey(sampleSession.recordings[1]!))!
+    expect(leadPlan.singerId).toBe('proto-a')
+    expect(leadPlan.singerName).toBe('Prototype Alpha')
+    expect(harmPlan.singerId).toBe('proto-b')
+    expect(harmPlan.singerName).toBe('Prototype Beta')
+  })
+
+  it('creates drastic, recognizable groove, overtone, and mannerism differences across contrasting singers', () => {
+    const syls = sampleSyllables(6)
+    const measureSinger = (singerId: string, body: 'female' | 'male' | 'child') => {
+      const sess = {
+        mode: 'dorian',
+        mood: ['late evening'],
+        tempo: 88,
+        singers: [{ id: singerId, body }],
+        perspectives: [],
+        recordings: [{ id: 'line-1', at: 10.0, voice: 0, take: sampleTake }],
+      }
+      let timingSum = 0
+      let brightSum = 0
+      let epiSum = 0
+      let bendSum = 0
+      let melismaCount = 0
+      const N = 24
+      for (let i = 0; i < N; i++) {
+        const plan = planChoirPerformance(sess, `cmp-${i}`).get(takeOccurrenceKey(sess.recordings[0]!))!
+        const out = performTake(sampleTake, plan, syls)
+        timingSum += plan.timingOffsetSec
+        brightSum += out.brightness
+        epiSum += out.epilarynx
+        bendSum += (out.syllables ?? []).reduce((s: number, syl: { pitch?: unknown[] }) => s + (syl.pitch?.length ?? 0), 0)
+        if ((out.syllables ?? []).some((syl: { melisma?: boolean }) => syl.melisma)) melismaCount++
+      }
+      return {
+        avgTiming: timingSum / N,
+        avgBright: brightSum / N,
+        avgEpilarynx: epiSum / N,
+        avgBends: bendSum / N,
+        melismaCount,
+      }
+    }
+
+    // Deep laid-back undertone delta blues vs. metronomic bright overtone classical vs. ahead-of-the-beat punk
+    const bramwell = measureSinger('bramwell-07', 'male')
+    const vespera = measureSinger('vespera-04', 'female')
+    const kettler = measureSinger('kettler-04', 'male')
+
+    // Groove / pocket: Kettler pushes ahead < Vespera near 0 < Bramwell laid back behind
+    expect(kettler.avgTiming).toBeLessThan(vespera.avgTiming - 0.008)
+    expect(bramwell.avgTiming).toBeGreaterThan(vespera.avgTiming + 0.015)
+
+    // Overtone vs undertone color: Vespera is brighter with more singer's ring than dark Bramwell
+    expect(vespera.avgBright).toBeGreaterThan(bramwell.avgBright + 0.06)
+    expect(vespera.avgEpilarynx).toBeGreaterThan(bramwell.avgEpilarynx + 0.06)
+
+    // Mannerisms: Bramwell uses far more pitch bends & melismas than pure choral Vespera
+    expect(bramwell.avgBends).toBeGreaterThan(vespera.avgBends + 1.5)
+    expect(bramwell.melismaCount).toBeGreaterThan(vespera.melismaCount)
+  })
 })

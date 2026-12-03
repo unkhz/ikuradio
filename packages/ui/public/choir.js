@@ -1,16 +1,28 @@
 // Live choir performance engine for the Receiver (browser Workers & CLI).
 //
 // Rather than replaying a frozen script identically every time, each playback
-// instance plans a fresh live performance for the choir: subtle tuning drift
-// and leap imperfections, microtonal pitch bends (scoops, mid-vowel dips,
-// fall-offs), continuous microtonal melisma arcs on long sustained vowels,
-// behind-the-beat pocket & phrase rubato, per-singer onset stagger, and
-// performance-only vocal effort/dynamic variations.
+// instance plans a fresh live performance for the cast choir members: each
+// robot singer brings their own distinct personality (`roster.js`) — groove &
+// pocket feel, tuning center & scatter, undertone vs. overtone leaning, attack
+// scoops, release fall-offs, upward turns, mid-vowel inflections, microtonal
+// melisma style, and dynamic/effort spontaneity — blended gently with the
+// Song's mood.
 //
 // Physical singer traits (`body` vocal-tract anatomy) and musical structure
 // (bar lengths, lyrics, nominal melody) are never altered. Lead and harmony
 // voices on the same line share a phrase-contour seed so scoops, sighs, and
 // microtonal arcs move together musically instead of clashing.
+
+import {
+  DEFAULT_SINGERS,
+  NAMED_SINGERS,
+  ROSTER,
+  defaultSingerFor,
+  resolveSinger,
+  singerById,
+} from './roster.js'
+
+export { DEFAULT_SINGERS, NAMED_SINGERS, ROSTER, defaultSingerFor, resolveSinger, singerById }
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const round2 = (x) => Math.round(x * 100) / 100
@@ -53,9 +65,12 @@ export function takeOccurrenceKey(recording) {
 
 const BLUESY_RE = /\b(blues|soul|jazz|gospel|folk|americana|country|funk|grunge|rock|indie|ballad|torch|lounge|noir|r&b|rnb|motown|swamp|delta|desert)\b/i
 const GENTLE_RE = /\b(ambient|lullaby|choral|hymn|sacred|carol|winter|snow|joulu|jouluyö|lumihiutale|kynttilä|hiljai|ethereal|minimal|drone)\b/i
+const DRIVING_RE = /\b(punk|garage|march|industrial|post-punk|synthpop|disco|electro|fast|urgent|anthem|riot|driving)\b/i
+const BRIGHT_RE = /\b(bright|radiant|sun|golden|morning|celebration|joy|baroque|operatic|cathedral|bell|crystal|frost|choral|hymn)\b/i
+const DARK_RE = /\b(dark|midnight|shadow|smoke|swamp|abyss|gloom|noir|dust|rust|gravel|melancholy|deep|hollow|sub)\b/i
 const MODAL_BLUES = new Set(['dorian', 'aeolian', 'mixolydian', 'phrygian', 'harmonic'])
 
-/** Infers tasteful live-performance intensity and microtonal bluesiness from Session metadata. */
+/** Infers tasteful live-performance mood coloring from Session metadata. */
 export function songStyleOf(session) {
   const perspectives = session?.perspectives ?? []
   const slugs = new Set(perspectives.map((p) => p.slug ?? p.title ?? '').map((s) => String(s).toLowerCase()))
@@ -66,56 +81,131 @@ export function songStyleOf(session) {
   const text = `${(session?.mood ?? []).join(' ')} ${session?.sound ?? ''}`
   const isFinnish = (session?.recordings ?? []).some((r) => r.take?.lang === 'fi')
   const mode = String(session?.mode ?? '').toLowerCase()
+  const tempo = Number(session?.tempo) || 86
 
   let bluesiness = MODAL_BLUES.has(mode) ? 0.52 : 0.28
   if (BLUESY_RE.test(text)) bluesiness = Math.min(1.0, bluesiness + 0.35)
   if (GENTLE_RE.test(text) || isFinnish) {
     bluesiness = Math.min(bluesiness, 0.32)
-    intensity *= 0.82
+    intensity *= 0.85
   }
+
+  let moodPocket = 0
+  if (BLUESY_RE.test(text) || tempo < 78) moodPocket += 0.008
+  if (DRIVING_RE.test(text) || tempo > 112) moodPocket -= 0.007
+  if (GENTLE_RE.test(text)) moodPocket += 0.003
+
+  let moodOvertone = mode === 'ionian' || mode === 'lydian' ? 0.14 : mode === 'phrygian' || mode === 'aeolian' ? -0.14 : 0
+  if (BRIGHT_RE.test(text)) moodOvertone += 0.22
+  if (DARK_RE.test(text) || BLUESY_RE.test(text)) moodOvertone -= 0.2
+
   return {
     intensity: round3(clamp(intensity, 0.35, 1.5)),
     bluesiness: round3(clamp(bluesiness, 0.15, 1.0)),
+    moodPocket: round4(clamp(moodPocket, -0.012, 0.014)),
+    moodOvertone: round3(clamp(moodOvertone, -0.45, 0.45)),
     isFinnish,
   }
 }
 
 /**
+ * Blends a singer's own personality (~75–85%) with the Song's mood (~15–25%).
+ * Preserves drastic, recognizable character differences between singers while
+ * still letting the Song's weather color how they sing today.
+ */
+export function effectiveStyleFor(profile, songStyle) {
+  const s = profile.style
+  const moodScale = clamp(0.72 + 0.28 * songStyle.intensity, 0.48, 1.28)
+  const bluesiness = clamp(s.bluesiness * 0.78 + songStyle.bluesiness * 0.22, 0.02, 1.0)
+  const overtoneBias = clamp(s.overtoneBias * 0.84 + songStyle.moodOvertone * 0.22, -1, 1)
+  const pocketSec = clamp(s.pocketSec * 0.86 + songStyle.moodPocket * 0.32, -0.028, 0.052)
+
+  // Undertone singers slightly favor scoops from below & fall-offs; overtone singers
+  // slightly favor clean entries, upward turns, and upper-harmonic ring.
+  const undertonePull = Math.max(0, -overtoneBias)
+  const overtonePull = Math.max(0, overtoneBias)
+
+  return {
+    moodScale: round3(moodScale),
+    tuningBias: round2(s.tuningBias + overtoneBias * 0.8),
+    pitchScatter: round2(clamp(s.pitchScatter * (0.8 + 0.2 * songStyle.intensity), 0.5, 9.5)),
+    leapBias: round3(clamp(s.leapBias, -1, 1)),
+    overtoneBias: round3(overtoneBias),
+    pocketSec: round4(pocketSec),
+    timingJitter: round3(clamp(s.timingJitter * (0.82 + 0.18 * songStyle.intensity), 0.15, 1.9)),
+    rubato: round3(clamp(s.rubato * moodScale, 0.08, 1.9)),
+    lean: round3(clamp(s.lean * moodScale, 0.1, 1.9)),
+    scoopRate: round3(clamp(s.scoopRate * (0.85 + 0.15 * moodScale) + undertonePull * 0.06, 0.03, 0.96)),
+    scoopDepth: round3(clamp(s.scoopDepth * (0.88 + 0.12 * moodScale), 0.18, 1.85)),
+    scoopFromAbove: round3(clamp(s.scoopFromAbove + overtonePull * 0.08, 0, 0.8)),
+    falloffRate: round3(clamp(s.falloffRate * (0.85 + 0.15 * moodScale) + undertonePull * 0.06, 0.03, 0.96)),
+    falloffDepth: round3(clamp(s.falloffDepth * (0.88 + 0.12 * moodScale), 0.18, 1.85)),
+    upwardTurnRate: round3(clamp(s.upwardTurnRate + overtonePull * 0.1, 0, 0.88)),
+    midDipRate: round3(clamp(s.midDipRate * (0.85 + 0.15 * moodScale), 0.02, 0.88)),
+    melismaRate: round3(clamp(s.melismaRate * (0.82 + 0.18 * moodScale), 0.03, 0.94)),
+    melismaStyle: s.melismaStyle ?? 'warm_swell',
+    bluesiness: round3(bluesiness),
+    dynamicSwing: round3(clamp(s.dynamicSwing * moodScale, 0.03, 0.26)),
+    effortSwing: round3(clamp(s.effortSwing * moodScale, 0.2, 1.65)),
+    vibratoSwing: round3(clamp(s.vibratoSwing * moodScale, 0.06, 0.48)),
+    liveVariance: round3(clamp(s.liveVariance * (0.8 + 0.2 * songStyle.intensity), 0.25, 1.6)),
+  }
+}
+
+/**
  * Pre-plans a live choir performance for an entire Session in the browser.
- * Coordinates lead and harmony singers on each line while giving every singer,
- * every phrase, and every repeated chorus occurrence fresh human variation.
+ * Resolves each voice to its cast robot singer (falling back to Prototype
+ * Alpha/Beta/Gamma on pre-roster Sessions), coordinates lead and harmony
+ * singers on each line, and gives every singer, phrase, and repeated chorus
+ * occurrence fresh human variation faithful to their personality.
  */
 export function planChoirPerformance(session, seed = freshSeed(), { live = true } = {}) {
   const plans = new Map()
   if (!live || !session?.recordings?.length) return plans
 
   const style = songStyleOf(session)
-  const { intensity, bluesiness } = style
   const choirRand = prng(`choir:${seed}`)
 
-  // Per-singer performance temperament for this playthrough (never touches physical `body`)
+  // Per-singer personality + playthrough temperament (never touches physical `body`)
   const singerCount = Math.max(1, session.singers?.length ?? 3)
   const singers = Array.from({ length: singerCount }, (_, v) => {
     const isLead = v === 0
+    const entry = session.singers?.[v] ?? { body: v === 0 ? 'female' : v === 1 ? 'child' : 'male' }
+    const profile = resolveSinger(entry)
+    const eff = effectiveStyleFor(profile, style)
+    const lv = eff.liveVariance
+    const es = eff.effortSwing
+
+    // Overtone vs. undertone spectral signature (performance-only tonal placement)
+    const overtoneBright = eff.overtoneBias * 0.075
+    const overtoneEpilarynx = eff.overtoneBias * 0.085
+    const overtoneBreath = -eff.overtoneBias * 0.025
+
     return {
-      // slight tuning personality for this performance (-3.5..+3.5c)
-      tuningBias: between(choirRand, -3.5, 3.5) * intensity * (isLead ? 1 : 0.8),
-      // natural pocket feel: lead sits near the beat, harmonies subtly behind
-      pocketBias: (isLead ? between(choirRand, -0.006, 0.016) : between(choirRand, 0.004, 0.022)) * intensity,
-      gainBias: between(choirRand, -0.05, 0.05) * Math.min(1.2, intensity),
-      pressureBias: between(choirRand, -0.35, 0.35) * intensity,
-      tensionBias: between(choirRand, -0.02, 0.02) * intensity,
-      breathBias: between(choirRand, -0.02, 0.02) * intensity,
-      brightBias: between(choirRand, -0.035, 0.035) * intensity,
-      vibratoBias: between(choirRand, 0.88, 1.14),
-      vibratoRateBias: between(choirRand, -0.22, 0.22) * intensity,
-      glideBias: between(choirRand, 0.88, 1.16),
+      profile,
+      eff,
+      // Singer's habitual pitch center + gentle day-to-day drift
+      tuningDay: eff.tuningBias + between(choirRand, -2.2, 2.2) * lv * (isLead ? 1 : 0.82),
+      // Singer's habitual groove pocket + gentle day-to-day feel
+      pocketDay:
+        eff.pocketSec +
+        between(choirRand, -0.005, 0.005) * eff.timingJitter * lv +
+        (isLead ? 0 : 0.004 * eff.timingJitter),
+      gainDay: between(choirRand, -0.5, 0.5) * eff.dynamicSwing * lv,
+      pressureBias: between(choirRand, -0.32, 0.32) * es * lv,
+      tensionBias: between(choirRand, -0.02, 0.02) * es * lv,
+      breathBias: overtoneBreath + between(choirRand, -0.018, 0.018) * es * lv,
+      brightBias: overtoneBright + between(choirRand, -0.028, 0.028) * es * lv,
+      epilarynxBias: overtoneEpilarynx + between(choirRand, -0.025, 0.025) * es * lv,
+      vibratoBias: clamp(1 + between(choirRand, -0.55, 0.55) * eff.vibratoSwing * lv, 0.72, 1.32),
+      vibratoRateBias: between(choirRand, -0.2, 0.2) * lv,
+      glideBias: clamp(1 + between(choirRand, -0.14, 0.14) * lv, 0.78, 1.26),
     }
   })
 
-  // Group simultaneous voices singing the same line (within 150ms of each other)
+  // Group simultaneous voices singing the same line (~167ms buckets)
   const linePlans = new Map()
-  const lineKeyOf = (at) => Math.round((at ?? 0) * 6) // ~167ms buckets keep simultaneous voices grouped
+  const lineKeyOf = (at) => Math.round((at ?? 0) * 6)
 
   for (const recording of session.recordings) {
     if (!recording.take) continue
@@ -129,56 +219,86 @@ export function planChoirPerformance(session, seed = freshSeed(), { live = true 
       const lr = prng(`line:${seed}:${lk}`)
       lp = {
         phraseSeed: `${seed}:phrase:${lk}`,
-        // subtle laid-back / pushing phrase pocket (-10ms..+28ms)
-        phraseLagSec: between(lr, -0.01, 0.028) * intensity,
-        // subtle musical dynamic breathing across lines (±1.0 dB)
-        phraseGain: between(lr, 0.9, 1.11),
-        // shared subtle effort lift (e.g., leaning into a chorus line)
-        effortLift: between(lr, -1, 1) * intensity,
+        // Shared musical push/pull for the ensemble on this phrase
+        phraseLagSec: between(lr, -0.009, 0.02) * style.intensity,
+        // Shared musical dynamic breathing across lines (-1..+1)
+        phraseDynamic: between(lr, -1, 1),
+        // Shared subtle effort lift (-1..+1, e.g., leaning into a chorus line)
+        effortLift: between(lr, -1, 1),
       }
       linePlans.set(lk, lp)
     }
 
     const singer = singers[voice] ?? singers[0]
+    const { profile, eff } = singer
+    const lv = eff.liveVariance
+    const es = eff.effortSwing
     const sr = prng(`take:${seed}:${key}:v${voice}`)
 
     const timingOffsetSec = round4(
       clamp(
-        lp.phraseLagSec +
-          singer.pocketBias +
-          between(sr, -0.009, 0.014) * intensity +
-          (isLead ? 0 : between(sr, 0.002, 0.012) * intensity),
-        -0.018,
-        0.045,
+        singer.pocketDay +
+          lp.phraseLagSec * (0.3 + 0.55 * eff.timingJitter) +
+          between(sr, -0.009, 0.011) * eff.timingJitter * lv +
+          (isLead ? 0 : between(sr, 0.001, 0.008) * eff.timingJitter),
+        -0.032,
+        0.068,
       ),
     )
 
     const gainScale = round3(
-      clamp(lp.phraseGain * (1 + singer.gainBias + between(sr, -0.07, 0.07) * Math.min(1.25, intensity)), 0.82, 1.18),
+      clamp(
+        1 +
+          singer.gainDay +
+          (lp.phraseDynamic * 0.55 + between(sr, -0.75, 0.75) * lv) * eff.dynamicSwing,
+        0.78,
+        1.24,
+      ),
     )
 
     const centerCents = round2(
-      (singer.tuningBias + between(sr, -4.0, 4.0) * intensity) * (isLead ? 1 : 0.82),
+      (singer.tuningDay + between(sr, -2.8, 2.8) * lv * (eff.pitchScatter / 3.5)) * (isLead ? 1 : 0.85),
     )
 
     plans.set(key, {
       seed: `${seed}:take:${key}:v${voice}`,
       phraseSeed: lp.phraseSeed,
       voice,
-      intensity,
-      bluesiness,
+      singerId: profile.id,
+      singerName: profile.name,
+      archetype: profile.archetype,
+      intensity: eff.moodScale,
+      bluesiness: eff.bluesiness,
       centerCents,
+      pitchScatter: eff.pitchScatter,
+      leapBias: eff.leapBias,
+      overtoneBias: eff.overtoneBias,
+      rubato: eff.rubato,
+      lean: eff.lean,
+      scoopRate: eff.scoopRate,
+      scoopDepth: eff.scoopDepth,
+      scoopFromAbove: eff.scoopFromAbove,
+      falloffRate: eff.falloffRate,
+      falloffDepth: eff.falloffDepth,
+      upwardTurnRate: eff.upwardTurnRate,
+      midDipRate: eff.midDipRate,
+      melismaRate: eff.melismaRate,
+      melismaStyle: eff.melismaStyle,
+      liveVariance: lv,
       timingOffsetSec,
       gainScale,
       effort: {
-        pressureDelta: round2(singer.pressureBias + lp.effortLift * 0.28 + between(sr, -0.35, 0.35) * intensity),
-        tensionDelta: round3(singer.tensionBias + lp.effortLift * 0.018 + between(sr, -0.022, 0.022) * intensity),
-        breathinessDelta: round3(singer.breathBias - lp.effortLift * 0.015 + between(sr, -0.02, 0.02) * intensity),
-        brightnessDelta: round3(singer.brightBias + lp.effortLift * 0.028 + between(sr, -0.032, 0.032) * intensity),
-        vibratoScale: round3(clamp(singer.vibratoBias * between(sr, 0.84, 1.18), 0.65, 1.4)),
-        vibratoRateDelta: round2(singer.vibratoRateBias + between(sr, -0.22, 0.22) * intensity),
-        glideScale: round3(clamp(singer.glideBias * between(sr, 0.84, 1.22), 0.7, 1.45)),
-        driftScale: round3(clamp(between(sr, 0.8, 1.35) * (0.7 + 0.3 * intensity), 0.5, 1.8)),
+        pressureDelta: round2(singer.pressureBias + (lp.effortLift * 0.25 + between(sr, -0.32, 0.32) * lv) * es),
+        tensionDelta: round3(singer.tensionBias + (lp.effortLift * 0.016 + between(sr, -0.02, 0.02) * lv) * es),
+        breathinessDelta: round3(singer.breathBias + (-lp.effortLift * 0.014 + between(sr, -0.018, 0.018) * lv) * es),
+        brightnessDelta: round3(singer.brightBias + (lp.effortLift * 0.024 + between(sr, -0.028, 0.028) * lv) * es),
+        epilarynxDelta: round3(singer.epilarynxBias + (lp.effortLift * 0.02 + between(sr, -0.02, 0.02) * lv) * es),
+        vibratoScale: round3(
+          clamp(singer.vibratoBias * (1 + between(sr, -0.7, 0.7) * eff.vibratoSwing * lv), 0.55, 1.55),
+        ),
+        vibratoRateDelta: round2(singer.vibratoRateBias + between(sr, -0.2, 0.2) * lv),
+        glideScale: round3(clamp(singer.glideBias * (1 + between(sr, -0.16, 0.16) * lv), 0.65, 1.5)),
+        driftScale: round3(clamp((0.8 + 0.25 * (eff.pitchScatter / 3.5)) * between(sr, 0.82, 1.24), 0.45, 1.9)),
       },
     })
   }
@@ -262,15 +382,42 @@ export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec
 }
 
 /** Builds normalized `[u in 0..1, midi]` microtonal melisma knots for one held vowel. */
-function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, phraseRand, singerRand) {
-  const jitter = () => between(singerRand, -0.03, 0.03)
+function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, overtoneBias, phraseRand, singerRand) {
+  const jitter = () => between(singerRand, -0.028, 0.028)
   const s = depthScale
+  const biasShift = overtoneBias * 0.05
+
+  if (archetype === 'straight_pure') {
+    // Glassy, crystalline choral sustain with whisper-subtle tuning bloom
+    const shimmer = between(phraseRand, 0.015, 0.045) * s
+    const settle = between(phraseRand, -0.02, 0.02) * s + biasShift * 0.4
+    return [
+      [0.0, baseMidi - shimmer * 0.5 + jitter() * 0.3],
+      [0.35, baseMidi + biasShift * 0.3 + jitter() * 0.25],
+      [0.7, baseMidi + shimmer + biasShift * 0.4 + jitter() * 0.25],
+      [1.0, baseMidi + settle + jitter() * 0.3],
+    ]
+  }
+  if (archetype === 'operatic_bloom') {
+    // Sweeping bel-canto ascent: poised entry, radiant overtone crest, dignified taper
+    const entry = -between(phraseRand, 0.08, 0.18) * s
+    const crest = between(phraseRand, 0.08, 0.18) * s + Math.max(0, overtoneBias) * 0.05
+    const hold = crest * 0.72
+    const taper = between(phraseRand, -0.06, 0.03) * s
+    return [
+      [0.0, baseMidi + entry + jitter() * 0.6],
+      [0.22, baseMidi + 0.02 * s + jitter() * 0.5],
+      [0.52, baseMidi + crest + jitter() * 0.6],
+      [0.78, baseMidi + hold + jitter() * 0.5],
+      [1.0, baseMidi + taper + jitter() * 0.5],
+    ]
+  }
   if (archetype === 'blue_climb') {
-    const low = -between(phraseRand, 0.24, 0.42) * s * (0.65 + 0.45 * bluesiness)
-    const blueTarget = -between(phraseRand, 0.08, 0.2) * s * bluesiness
-    const swell = between(phraseRand, 0.03, 0.09) * s
-    const dip = blueTarget - between(phraseRand, 0.08, 0.16) * s
-    const release = -between(phraseRand, 0.26, 0.48) * s
+    const low = -between(phraseRand, 0.26, 0.48) * s * (0.62 + 0.48 * bluesiness)
+    const blueTarget = -between(phraseRand, 0.08, 0.22) * s * bluesiness
+    const swell = between(phraseRand, 0.03, 0.1) * s + biasShift
+    const dip = blueTarget - between(phraseRand, 0.08, 0.18) * s
+    const release = -between(phraseRand, 0.28, 0.52) * s
     return [
       [0.0, baseMidi + low + jitter()],
       [0.18, baseMidi + low * 0.72 + jitter()],
@@ -281,9 +428,9 @@ function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, phraseRand
     ]
   }
   if (archetype === 'blue_dip') {
-    const dip = -between(phraseRand, 0.18, 0.36) * s * (0.6 + 0.5 * bluesiness)
-    const lift = -between(phraseRand, 0.02, 0.1) * s
-    const release = -between(phraseRand, 0.22, 0.42) * s
+    const dip = -between(phraseRand, 0.2, 0.4) * s * (0.58 + 0.52 * bluesiness)
+    const lift = -between(phraseRand, 0.02, 0.1) * s + biasShift
+    const release = -between(phraseRand, 0.24, 0.45) * s
     return [
       [0.0, baseMidi - 0.08 * s + jitter()],
       [0.28, baseMidi + dip + jitter()],
@@ -294,7 +441,7 @@ function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, phraseRand
   }
   // warm_swell (works across every genre including Finnish carols)
   const entry = -between(phraseRand, 0.12, 0.24) * s
-  const peak = between(phraseRand, 0.04, 0.11) * s
+  const peak = between(phraseRand, 0.04, 0.12) * s + biasShift
   const release = -between(phraseRand, 0.12, 0.26) * s
   return [
     [0.0, baseMidi + entry + jitter()],
@@ -305,12 +452,24 @@ function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, phraseRand
   ]
 }
 
+/** Picks a melisma archetype anchored in the singer's preferred style with tasteful variety. */
+function chooseMelismaArchetype(preferred, bluesiness, rArch) {
+  if (preferred && rArch < 0.74) return preferred
+  if (preferred === 'straight_pure') return rArch < 0.9 ? 'straight_pure' : 'warm_swell'
+  if (preferred === 'operatic_bloom') return rArch < 0.88 ? 'operatic_bloom' : 'warm_swell'
+  if (bluesiness >= 0.48) {
+    return rArch < 0.84 ? 'blue_climb' : rArch < 0.94 ? 'blue_dip' : 'warm_swell'
+  }
+  return rArch < 0.85 ? 'warm_swell' : 'blue_dip'
+}
+
 /**
  * Applies a pre-planned live performance to a single Chimera take.
  * Pure function: never mutates `take` or `syllables`.
  * When `syllables` matches the sounding note count, adds coordinated pitch bends
- * (scoops, mid-vowel dips, release fall-offs) and microtonal melisma trajectories;
- * otherwise applies tuning, timing/rubato, and vocal-effort variations safely.
+ * (scoops, mid-vowel dips/swells, release fall-offs/turns) and microtonal
+ * melisma trajectories shaped by the singer's personality; otherwise applies
+ * tuning, timing/rubato, and vocal-effort variations safely.
  */
 export function performTake(take, plan, syllables) {
   if (!take || !plan || !Array.isArray(take.notes) || take.notes.length === 0) return take
@@ -320,7 +479,24 @@ export function performTake(take, plan, syllables) {
   const intensity = clamp(plan.intensity ?? 1, 0, 2)
   const bluesiness = clamp(plan.bluesiness ?? 0.4, 0, 1)
   const isLead = (plan.voice ?? 0) === 0
-  const voiceBendScale = isLead ? 1.0 : 0.76
+  const voiceBendScale = isLead ? 1.0 : 0.78
+
+  // Singer personality parameters (with neutral fallbacks for minimal custom plans)
+  const pitchScatter = clamp(plan.pitchScatter ?? 3.4 * intensity, 0.4, 10)
+  const leapBias = clamp(plan.leapBias ?? 0, -1, 1)
+  const overtoneBias = clamp(plan.overtoneBias ?? 0, -1, 1)
+  const rubato = clamp(plan.rubato ?? 0.75 * intensity, 0, 2)
+  const lean = clamp(plan.lean ?? 0.75 * intensity, 0, 2)
+  const scoopRate = clamp(plan.scoopRate ?? (0.34 + 0.2 * bluesiness) * intensity, 0, 1)
+  const scoopDepth = clamp(plan.scoopDepth ?? 0.9, 0.15, 2)
+  const scoopFromAbove = clamp(plan.scoopFromAbove ?? 0.15, 0, 0.9)
+  const falloffRate = clamp(plan.falloffRate ?? (0.34 + 0.2 * bluesiness) * intensity, 0, 1)
+  const falloffDepth = clamp(plan.falloffDepth ?? 0.9, 0.15, 2)
+  const upwardTurnRate = clamp(plan.upwardTurnRate ?? 0.22, 0, 0.95)
+  const midDipRate = clamp(plan.midDipRate ?? (0.18 + 0.2 * bluesiness) * intensity, 0, 0.95)
+  const melismaRate = clamp(plan.melismaRate ?? (0.28 + 0.3 * bluesiness) * intensity, 0, 0.95)
+  const melismaStyle = plan.melismaStyle ?? (bluesiness >= 0.48 ? 'blue_climb' : 'warm_swell')
+  const liveVariance = clamp(plan.liveVariance ?? 0.9, 0.2, 1.8)
 
   const singerRand = prng(plan.seed ?? 'live')
   const phraseRand = prng(plan.phraseSeed ?? plan.seed ?? 'phrase')
@@ -343,11 +519,10 @@ export function performTake(take, plan, syllables) {
       }))
     : undefined
 
-  // Map note index -> syllable index
   const sylIndexAt = new Map()
   soundingIndices.forEach((ni, si) => sylIndexAt.set(ni, si))
 
-  // Clean nominal pitch + live micro-intonation (tuning mistakes & leap overshoot/undershoot)
+  // Clean nominal pitch + singer-personalized live micro-intonation
   let prevNominal = null
   for (let k = 0; k < soundingIndices.length; k++) {
     const ni = soundingIndices[k]
@@ -359,18 +534,19 @@ export function performTake(take, plan, syllables) {
 
     const leap = prevNominal === null ? 0 : nominal - prevNominal
     const absLeap = Math.abs(leap)
-    // Wide leaps naturally invite slightly larger human intonation misses
-    const noteWobble = (absLeap >= 5 ? 6.0 : absLeap >= 3 ? 4.5 : 3.2) * intensity * (isLead ? 1 : 0.82)
-    // Subtle directional bias on big leaps (slight undershoot or overshoot)
-    const leapBias = absLeap >= 5 ? Math.sign(leap) * between(singerRand, -3.5, 2.5) * intensity : 0
-    const cents = (plan.centerCents ?? 0) + between(singerRand, -noteWobble, noteWobble) + leapBias
+    const leapMult = absLeap >= 5 ? 1.65 : absLeap >= 3 ? 1.25 : 1.0
+    const noteWobble = pitchScatter * leapMult * (isLead ? 1 : 0.84)
+    const directionalLeap =
+      absLeap >= 4
+        ? Math.sign(leap) * (leapBias * 4.5 + between(singerRand, -2.0, 2.0) * liveVariance)
+        : 0
+    const cents = (plan.centerCents ?? 0) + between(singerRand, -noteWobble, noteWobble) + directionalLeap
     baseNotes[ni][0] = round3(nominal + cents / 100)
     prevNominal = nominal
   }
 
-  // 2. Micro-timing: phrase-end rubato + correlated pairwise lean (conserving total beats!)
+  // 2. Micro-timing: singer-personalized phrase-end rubato + pairwise groove lean (conserving total beats!)
   const minSylBeats = 0.135 / beatSec
-  // Identify contiguous phrases (runs of sounding notes separated by rests)
   let pStart = 0
   while (pStart < baseNotes.length) {
     while (pStart < baseNotes.length && baseNotes[pStart][0] <= 0) pStart++
@@ -379,15 +555,15 @@ export function performTake(take, plan, syllables) {
     while (pEnd < baseNotes.length && baseNotes[pEnd][0] > 0) pEnd++
 
     const phraseLen = pEnd - pStart
-    // Phrase-end lengthening (rubato): borrow gently from earlier syllables so the cadence breathes
-    if (phraseLen >= 3 && intensity > 0.1) {
+    if (phraseLen >= 3 && rubato > 0.05) {
       const lastIdx = pEnd - 1
-      const rubatoWanted = between(singerRand, 0.02, 0.075) * intensity * Math.min(baseNotes[lastIdx][1], 1.5)
+      const rubatoWanted =
+        between(singerRand, 0.025, 0.085) * rubato * Math.min(baseNotes[lastIdx][1], 1.6)
       let borrowed = 0
       for (let i = pStart; i < lastIdx && borrowed < rubatoWanted; i++) {
         const floor = Math.min(baseNotes[i][1], minSylBeats)
         const avail = Math.max(0, baseNotes[i][1] - floor)
-        const takeAmt = Math.min(avail * 0.25, rubatoWanted - borrowed)
+        const takeAmt = Math.min(avail * 0.28, rubatoWanted - borrowed)
         if (takeAmt > 0.0005) {
           baseNotes[i][1] = round4(baseNotes[i][1] - takeAmt)
           borrowed += takeAmt
@@ -398,15 +574,13 @@ export function performTake(take, plan, syllables) {
       }
     }
 
-    // Pairwise organic lean inside the phrase
-    const leanMax = Math.min(0.18, 0.085 * intensity)
+    const leanMax = Math.min(0.24, 0.095 * lean)
     let trend = 0
     for (let i = pStart; i + 1 < pEnd; i++) {
       const a = baseNotes[i][1]
       const b = baseNotes[i + 1][1]
       const shorter = Math.min(a, b)
-      // Gently correlated drift rather than pure white noise
-      trend = clamp(trend * 0.4 + between(singerRand, -leanMax, leanMax), -leanMax, leanMax)
+      trend = clamp(trend * 0.42 + between(singerRand, -leanMax, leanMax), -leanMax, leanMax)
       const wanted = trend * shorter
       const floorA = Math.min(a, minSylBeats)
       const floorB = Math.min(b, minSylBeats)
@@ -463,24 +637,28 @@ export function performTake(take, plan, syllables) {
       const rMid = phraseRand()
       const rStartSt = phraseRand()
       const rEndSt = phraseRand()
+      const rDir = phraseRand()
 
-      // A. Continuous microtonal melisma on long sustained / cadential vowels (>= 0.90s)
-      const melChance = clamp((0.28 + 0.3 * bluesiness) * Math.min(1.25, intensity), 0, 0.72)
-      const canMelisma = !inExistingMelisma && !existingBends && durSec >= 0.9 && (syl.phraseEnd || durSec >= 1.15)
+      // A. Continuous microtonal melisma on long sustained / cadential vowels (>= 0.85s)
+      const melChance = clamp(melismaRate, 0, 0.92)
+      const canMelisma = !inExistingMelisma && !existingBends && durSec >= 0.85 && (syl.phraseEnd || durSec >= 1.1)
       if (canMelisma && rMel < melChance) {
-        const archetype =
-          bluesiness >= 0.45
-            ? rArch < 0.45
-              ? 'blue_climb'
-              : rArch < 0.75
-                ? 'blue_dip'
-                : 'warm_swell'
-            : rArch < 0.28 && bluesiness >= 0.3
-              ? 'blue_dip'
-              : 'warm_swell'
-        const depthScale = clamp(intensity * voiceBendScale * between(singerRand, 0.85, 1.18), 0.35, 1.45)
+        const archetype = chooseMelismaArchetype(melismaStyle, bluesiness, rArch)
+        const depthScale = clamp(
+          ((scoopDepth + falloffDepth) * 0.5) * voiceBendScale * between(singerRand, 0.86, 1.16),
+          0.25,
+          1.65,
+        )
         const melPhraseRand = prng(`${plan.phraseSeed ?? plan.seed}:mel:${si}`)
-        const knots = melismaKnotsFor(midi, archetype, depthScale, bluesiness, melPhraseRand, singerRand)
+        const knots = melismaKnotsFor(
+          midi,
+          archetype,
+          depthScale,
+          bluesiness,
+          overtoneBias,
+          melPhraseRand,
+          singerRand,
+        )
         const expanded = expandMicrotonalMelisma(syl, beats, bpm, knots)
         finalNotes.push(...expanded.notes)
         finalSyls.push(...expanded.syllables)
@@ -489,59 +667,76 @@ export function performTake(take, plan, syllables) {
 
       // B. Expressive start / middle / end pitch bends (`Syllable.pitch`)
       const bends = existingBends ? [...syl.pitch] : []
-      if (!inExistingMelisma && !existingBends && intensity > 0.1) {
-        // Attack scoop (`at: 'start'`) on phrase entries & upward leaps
-        const startChance =
+      if (!inExistingMelisma && !existingBends) {
+        // Attack scoop (`at: 'start'`) on phrase entries, upward leaps, or downward drops
+        const startContext =
           leapIn >= 3
-            ? clamp((0.42 + 0.25 * bluesiness) * intensity, 0, 0.82)
+            ? 1.25
             : isPhraseStart
-              ? clamp((0.28 + 0.2 * bluesiness) * intensity, 0, 0.68)
-              : leapIn <= -4
-                ? clamp(0.22 * intensity, 0, 0.45)
-                : 0
+              ? 0.95
+              : leapIn <= -3
+                ? 0.72
+                : 0.22
+        const startChance = clamp(scoopRate * startContext, 0, 0.92)
         if (durSec >= 0.2 && rStart < startChance) {
-          const fromAbove = leapIn <= -4
+          const fromAbove =
+            leapIn <= -4 || (leapIn <= 0 && rDir < scoopFromAbove * (1 + Math.max(0, overtoneBias) * 0.35))
+          const undertoneBoost = fromAbove ? 1 : 1 + Math.max(0, -overtoneBias) * 0.22
           const mag = fromAbove
-            ? 0.38 + 0.45 * rStartSt
-            : (0.45 + (0.65 + 0.45 * bluesiness) * rStartSt) * Math.min(1.2, intensity)
-          const st = round2((fromAbove ? mag : -mag) * voiceBendScale * between(singerRand, 0.82, 1.18))
+            ? (0.35 + 0.48 * rStartSt) * scoopDepth
+            : (0.42 + (0.62 + 0.45 * bluesiness) * rStartSt) * scoopDepth * undertoneBoost
+          const st = round2(
+            clamp((fromAbove ? mag : -mag) * voiceBendScale * between(singerRand, 0.84, 1.16), -2.4, 2.0),
+          )
           bends.push({
             at: 'start',
-            len: round2(between(singerRand, 0.22, 0.34)),
-            max: round3(between(singerRand, 0.065, 0.135)),
+            len: round2(between(singerRand, 0.2, 0.36)),
+            max: round3(between(singerRand, 0.06, 0.145)),
             st,
           })
         }
 
-        // Release fall-off / sigh (`at: 'end'`) on phrase endings & held vowels
-        const endChance =
-          syl.phraseEnd && durSec >= 0.36
-            ? clamp((0.36 + 0.24 * bluesiness) * intensity, 0, 0.78)
-            : durSec >= 0.6
-              ? clamp((0.22 + 0.18 * bluesiness) * intensity, 0, 0.58)
-              : 0
-        if (rEnd < endChance) {
-          const upwardTurn = !nextIsRest && nextMidi !== null && nextMidi > midi && rEndSt > 0.72
+        // Release fall-off / upward turn (`at: 'end'`) on phrase endings & held vowels
+        const endContext =
+          syl.phraseEnd && durSec >= 0.34
+            ? 1.2
+            : durSec >= 0.58
+              ? 0.75
+              : !nextIsRest && nextMidi !== null && nextMidi > midi && durSec >= 0.32
+                ? 0.55
+                : 0
+        const endChance = clamp(falloffRate * endContext, 0, 0.92)
+        if (endChance > 0 && rEnd < endChance) {
+          const ascendingNext = !nextIsRest && nextMidi !== null && nextMidi > midi
+          const upwardTurn =
+            (ascendingNext && rEndSt < upwardTurnRate * 1.15) ||
+            (!syl.phraseEnd && overtoneBias > 0.25 && rEndSt < upwardTurnRate * 0.65)
+          const undertoneBoost = upwardTurn ? 1 + Math.max(0, overtoneBias) * 0.18 : 1 + Math.max(0, -overtoneBias) * 0.22
           const mag = upwardTurn
-            ? 0.45 + 0.4 * rEndSt
-            : (0.42 + (0.65 + 0.45 * bluesiness) * rEndSt) * Math.min(1.2, intensity)
-          const st = round2((upwardTurn ? mag : -mag) * voiceBendScale * between(singerRand, 0.82, 1.18))
+            ? (0.38 + 0.45 * rEndSt) * falloffDepth * undertoneBoost
+            : (0.4 + (0.62 + 0.45 * bluesiness) * rEndSt) * falloffDepth * undertoneBoost
+          const st = round2(
+            clamp((upwardTurn ? mag : -mag) * voiceBendScale * between(singerRand, 0.84, 1.16), -2.5, 2.0),
+          )
           bends.push({
             at: 'end',
-            len: round2(between(singerRand, 0.24, 0.38)),
-            max: round3(between(singerRand, 0.1, 0.21)),
+            len: round2(between(singerRand, 0.22, 0.4)),
+            max: round3(between(singerRand, 0.095, 0.22)),
             st,
           })
         }
 
-        // Subtle mid-vowel dip (`at: 'middle'`) on sustained non-melisma notes
-        const midChance = durSec >= 0.78 ? clamp((0.18 + 0.22 * bluesiness) * intensity, 0, 0.5) : 0
+        // Mid-vowel inflection (`at: 'middle'`): undertone singers dip down; bright overtone singers can swell gently upward
+        const midChance = durSec >= 0.72 ? clamp(midDipRate, 0, 0.85) : 0
         if (rMid < midChance) {
-          const st = round2(-between(singerRand, 0.16, 0.34) * (0.6 + 0.5 * bluesiness) * voiceBendScale)
+          const upwardSwell = overtoneBias > 0.35 && rDir < 0.45 + overtoneBias * 0.3
+          const sign = upwardSwell ? 1 : -1
+          const mag = between(singerRand, 0.14, 0.34) * (0.55 + 0.5 * bluesiness) * ((scoopDepth + falloffDepth) * 0.5)
+          const st = round2(clamp(sign * mag * voiceBendScale, -0.75, 0.55))
           bends.push({
             at: 'middle',
-            len: round2(between(singerRand, 0.26, 0.36)),
-            max: round3(between(singerRand, 0.11, 0.18)),
+            len: round2(between(singerRand, 0.24, 0.38)),
+            max: round3(between(singerRand, 0.1, 0.19)),
             st,
           })
         }
@@ -559,6 +754,7 @@ export function performTake(take, plan, syllables) {
   const baseTension = take.tension ?? 0.55
   const baseBreath = take.breathiness ?? 0.15
   const baseBright = take.brightness ?? 0.55
+  const baseEpilarynx = take.epilarynx ?? 0.16
   const baseVibrato = take.vibrato ?? 28
   const baseVibRate = take.vibratoRate ?? 5.8
   const baseGlide = take.glide ?? 0.025
@@ -569,13 +765,14 @@ export function performTake(take, plan, syllables) {
     notes: finalNotes,
     ...(finalSyls ? { syllables: finalSyls } : {}),
     pressure: round2(clamp(basePressure + (effort.pressureDelta ?? 0), 6.5, 11.5)),
-    tension: round3(clamp(baseTension + (effort.tensionDelta ?? 0), 0.35, 0.78)),
-    breathiness: round3(clamp(baseBreath + (effort.breathinessDelta ?? 0), 0.04, 0.44)),
-    brightness: round3(clamp(baseBright + (effort.brightnessDelta ?? 0), 0.18, 0.92)),
-    vibrato: round2(clamp(baseVibrato * (effort.vibratoScale ?? 1), 6, 72)),
+    tension: round3(clamp(baseTension + (effort.tensionDelta ?? 0), 0.32, 0.8)),
+    breathiness: round3(clamp(baseBreath + (effort.breathinessDelta ?? 0), 0.03, 0.46)),
+    brightness: round3(clamp(baseBright + (effort.brightnessDelta ?? 0), 0.15, 0.94)),
+    epilarynx: round3(clamp(baseEpilarynx + (effort.epilarynxDelta ?? 0), 0.0, 0.55)),
+    vibrato: round2(clamp(baseVibrato * (effort.vibratoScale ?? 1), 6, 76)),
     vibratoRate: round2(clamp(baseVibRate + (effort.vibratoRateDelta ?? 0), 4.4, 7.2)),
-    glide: round4(clamp(baseGlide * (effort.glideScale ?? 1), 0.012, 0.065)),
-    drift: round2(clamp(baseDrift * (effort.driftScale ?? 1), 1.5, 9.0)),
+    glide: round4(clamp(baseGlide * (effort.glideScale ?? 1), 0.011, 0.068)),
+    drift: round2(clamp(baseDrift * (effort.driftScale ?? 1), 1.2, 9.5)),
     // Explicitly preserve physical vocal-tract anatomy untouched
     ...(take.body !== undefined ? { body: take.body } : {}),
   }

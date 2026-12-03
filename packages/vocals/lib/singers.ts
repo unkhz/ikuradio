@@ -5,8 +5,13 @@
 
 import type { BodyMix, Breath, Singer } from 'melody'
 import type { Throat } from './humanize.js'
+import { pickSinger, throatFromProfile } from './roster.js'
 
 export type Voice = {
+  /** Stable roster ID (e.g. `maren-19`). Missing on pre-roster choirs (which fall back to Prototypes). */
+  id?: string
+  /** Elaborate robot name (e.g. `Maren-19 Torchlight`). Missing on pre-roster choirs. */
+  name?: string
   body: Singer
   /** Scale steps from the tune: 0 is the tune, -2 a third below, -4 a fifth below. */
   harmony: number
@@ -109,8 +114,8 @@ const centres: Record<Breath, number> = { soft: 0.15, plain: 0.5, pressed: 0.85 
 /**
  * Gathers a choir of `size` voices for a new Song. `random` returns a number
  * in [0, 1). If the Mood named a lead and a breath, the lead is that voice
- * and the whole choir breathes that way; the others are gathered by chance,
- * each with their own vocal timbre and tract blend.
+ * and the whole choir breathes that way; each voice is cast as a distinct
+ * named robot singer from the roster, weighted gently by mood affinity.
  */
 export function gather(
   size: number,
@@ -121,34 +126,48 @@ export function gather(
     high = [],
     morph = 0.15,
     harmonyMorph = morph,
-  }: { high?: readonly boolean[]; morph?: number; harmonyMorph?: number } = {},
+    mood,
+  }: { high?: readonly boolean[]; morph?: number; harmonyMorph?: number; mood?: string } = {},
 ): Choir {
   const pick = () => bodies[Math.floor(random() * bodies.length)]!
+  const chosen = new Set<string>()
+
   const leadBody = guide?.lead ?? pick()
+  const leadProfile = pickSinger(leadBody, random, { mood, exclude: chosen })
+  chosen.add(leadProfile.id)
+
   const choir: Choir = [
     {
+      id: leadProfile.id,
+      name: leadProfile.name,
       body: leadBody,
       harmony: 0,
       gain: 1,
-      throat: throatOf(random, guide?.breath, { role: 'lead', body: leadBody, morph }),
+      throat: throatFromProfile(leadProfile, random, guide?.breath, { role: 'lead', morph }),
     },
     ...parts.slice(0, Math.max(0, size - 1)).map((part, idx) => {
       let body = pick()
       if (high[idx] && body === 'male') body = random() < 0.5 ? 'female' : 'child'
+      const profile = pickSinger(body, random, { mood, exclude: chosen })
+      chosen.add(profile.id)
       return {
+        id: profile.id,
+        name: profile.name,
         body,
         ...part,
-        throat: throatOf(random, guide?.breath, { role: 'harmony', body, morph: harmonyMorph }),
+        throat: throatFromProfile(profile, random, guide?.breath, { role: 'harmony', morph: harmonyMorph }),
       }
     }),
   ]
   return choir
 }
 
+const labelOf = (v: Voice) => (v.name ? `${v.name} (${v.body})` : v.body)
+
 /** How a choir reads, for anyone watching. */
 export function introduce(choir: Choir) {
   const [lead, ...rest] = choir
   return rest.length === 0
-    ? `${lead.body} alone`
-    : `${lead.body}, with ${rest.map((v) => v.body).join(' and ')}`
+    ? `${labelOf(lead)} alone`
+    : `${labelOf(lead)}, with ${rest.map(labelOf).join(' and ')}`
 }

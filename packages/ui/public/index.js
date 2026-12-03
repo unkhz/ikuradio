@@ -263,7 +263,14 @@ const throatCount = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2)
 /** Live choir performance controls: enabled by default; `?live=0` plays strict archived scores, `?seed=<text>` makes a playthrough reproducible. */
 const livePerformance = new URLSearchParams(location.search).get('live') !== '0'
 const liveSeedParam = new URLSearchParams(location.search).get('seed')?.trim() || ''
-const choirMod = livePerformance ? import('/choir.js').catch(() => undefined) : Promise.resolve(undefined)
+let choirApiRef = null
+const choirMod = import('/choir.js')
+  .then((m) => {
+    choirApiRef = m
+    if (typeof showing !== 'undefined' && showing) tellDetails()
+    return m
+  })
+  .catch(() => undefined)
 
 /** Per-occurrence key for vocal takes when performing live (so repeated chorus lines are sung fresh). */
 const voiceKeyOf = (recording) =>
@@ -1813,13 +1820,22 @@ function tellDetails() {
       : !replay && !calendarMode
         ? `${baseSong} · live`
         : baseSong
+  const choirRow = session.choir ? row('choir', session.choir) : undefined
+  if (choirRow && choirApiRef?.resolveSinger && session.singers?.length) {
+    choirRow.title = session.singers
+      .map((s) => {
+        const p = choirApiRef.resolveSinger(s)
+        return `${p.name} (${p.archetype}): ${p.backstory}`
+      })
+      .join('\n')
+  }
   details.replaceChildren(
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
     row('arrangement', arrangementName(session.arrangement, session.arrangementTitle)),
     ...(key ? [row('key', key)] : []),
     ...(session.mood?.length ? [row('weather', session.mood.join(' + '))] : []),
-    ...(session.choir ? [row('choir', session.choir)] : []),
+    ...(choirRow ? [choirRow] : []),
     ...(session.sound ? [row('band', session.sound)] : []),
     ...(session.tracks?.length ? [row('tracks', session.tracks.join(', '))] : []),
     // the ways this Song is heard differently from the usual, if any

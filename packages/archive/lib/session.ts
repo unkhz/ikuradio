@@ -73,9 +73,11 @@ export type Session = {
   rate?: number
   /**
    * The singers, the lead first: a Receiver places each where it likes in
-   * its mix. A voice Recording names its singer by place in this list.
+   * its mix, and performs each voice according to its roster personality
+   * (falling back to Prototype Alpha/Beta/Gamma when `id` is absent).
+   * A voice Recording names its singer by place in this list.
    */
-  singers: { body: 'female' | 'male' | 'child'; harmony: number }[]
+  singers: { id?: string; name?: string; body: 'female' | 'male' | 'child'; harmony: number }[]
   /**
    * The throat its voices are sung with: Chimera's revision and the song's
    * patch to it, as `<revision>+<patch>`. A Receiver sings with the throat it

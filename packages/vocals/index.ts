@@ -24,6 +24,21 @@ export {
   type ThroatOptions,
   type Voice,
 } from './lib/singers.js'
+export {
+  DEFAULT_SINGERS,
+  NAMED_SINGERS,
+  ROSTER,
+  defaultSingerFor,
+  pickSinger,
+  resolveSinger,
+  singerById,
+  singersOfKind,
+  throatFromProfile,
+  type MelismaStyle,
+  type SingerProfile,
+  type SingerStyle,
+  type SingerVoice,
+} from './lib/roster.js'
 export { run, Turns } from './lib/exec.js'
 export { loudnessOf, parseLoudness, silence, type Loudness } from './lib/loudness.js'
 export { encodeWav, speakInto, speechRate, type SpeechSegment, type SpeechSpec } from './lib/speak.js'
