@@ -40,7 +40,7 @@ type DemoSongSpec = {
   tempo: number
   sound: string
   thought: string
-  singers: { body: Singer; harmony: number }[]
+  singers: { id?: string; name?: string; body: Singer; harmony: number }[]
   choir: string
   droneTonic: number
   pulseTone: number
@@ -338,11 +338,11 @@ export function jouluDemoSessions(): Session[] {
       tempo: 76,
       sound: jouluBands[0],
       thought: 'Yö lepää kuusien yllä, ja yksi pieni kynttilä valaisee koko hangen.',
-      choir: 'female, with child and male',
+      choir: 'Kaita-02 Kanelivalo (female), with Luukku-01 Meripihka (child) and Honka-04 Kuusenkanto (male)',
       singers: [
-        { body: 'female', harmony: 0 },
-        { body: 'child', harmony: -2 },
-        { body: 'male', harmony: -4 },
+        { id: 'kaita-02', name: 'Kaita-02 Kanelivalo', body: 'female', harmony: 0 },
+        { id: 'luukku-01', name: 'Luukku-01 Meripihka', body: 'child', harmony: -2 },
+        { id: 'honka-04', name: 'Honka-04 Kuusenkanto', body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
       pulseTone: 0.72,
@@ -369,11 +369,11 @@ export function jouluDemoSessions(): Session[] {
       tempo: 82,
       sound: jouluBands[1],
       thought: 'Vihreä valo tanssii tunturin yllä kuin kanteleen hiljainen sointu.',
-      choir: 'female, with child and male',
+      choir: 'Hila-05 Jääkukka (female), with Harju-06 Kelkkasointu (child) and Kello-09 Jousisylinteri (male)',
       singers: [
-        { body: 'female', harmony: 0 },
-        { body: 'child', harmony: -2 },
-        { body: 'male', harmony: -4 },
+        { id: 'hila-05', name: 'Hila-05 Jääkukka', body: 'female', harmony: 0 },
+        { id: 'harju-06', name: 'Harju-06 Kelkkasointu', body: 'child', harmony: -2 },
+        { id: 'kello-09', name: 'Kello-09 Jousisylinteri', body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
       pulseTone: 0.85,
@@ -398,11 +398,11 @@ export function jouluDemoSessions(): Session[] {
       tempo: 88,
       sound: jouluBands[3],
       thought: 'Kardemumma tuoksuu lämpimässä tuvassa kun pakkanen piirtää kukkia lasiin.',
-      choir: 'female, with child and male',
+      choir: 'Vaski-11 Kardemumma (female), with Jauho-03 Kuparikuono (child) and Reki-12 Punaviitta (male)',
       singers: [
-        { body: 'female', harmony: 0 },
-        { body: 'child', harmony: -2 },
-        { body: 'male', harmony: -4 },
+        { id: 'vaski-11', name: 'Vaski-11 Kardemumma', body: 'female', harmony: 0 },
+        { id: 'jauho-03', name: 'Jauho-03 Kuparikuono', body: 'child', harmony: -2 },
+        { id: 'reki-12', name: 'Reki-12 Punaviitta', body: 'male', harmony: -4 },
       ],
       droneTonic: 45, // A2
       pulseTone: 0.65,

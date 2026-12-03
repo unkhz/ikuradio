@@ -87,6 +87,8 @@ export type SingerProfile = {
   id: string
   name: string
   body: Singer
+  /** Which Show roster this singer belongs to (`'main'` when omitted, `'joulu'` for ikuradio · joulu). */
+  roster?: string
   isDefault?: boolean
   archetype: string
   backstory: string
@@ -99,21 +101,23 @@ export const ROSTER: readonly SingerProfile[] = rawRoster.ROSTER
 export const DEFAULT_SINGERS: Readonly<Record<Singer, SingerProfile>> = rawRoster.DEFAULT_SINGERS
 export const NAMED_SINGERS: readonly SingerProfile[] = rawRoster.NAMED_SINGERS
 
+export const namedSingersFor = (roster = 'main'): readonly SingerProfile[] => rawRoster.namedSingersFor(roster)
 export const singerById = (id?: string): SingerProfile | undefined => rawRoster.singerById(id)
 export const defaultSingerFor = (body: Singer): SingerProfile => rawRoster.defaultSingerFor(body)
 export const resolveSinger = (entry?: { id?: string; body?: Singer }): SingerProfile =>
   rawRoster.resolveSinger(entry)
 
-/** All named (non-default) choir members of a given vocal kind. */
-export const singersOfKind = (body: Singer): readonly SingerProfile[] =>
-  NAMED_SINGERS.filter((s) => s.body === body)
+/** All named (non-default) choir members of a given vocal kind for a Show roster (`'main'` by default). */
+export const singersOfKind = (body: Singer, roster = 'main'): readonly SingerProfile[] =>
+  namedSingersFor(roster).filter((s) => s.body === body)
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 /**
- * Casts one named singer of kind `body` for a new Song.
+ * Casts one named singer of kind `body` for a new Song from the requested Show
+ * `roster` (`'main'` by default, or `'joulu'`).
  * Singers whose `affinities` match words in `mood` receive a moderate weight
  * bonus (~60% pull toward fitting personalities, ~40% open serendipity), while
  * excluding singers already cast in the same choir.
@@ -121,9 +125,9 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 export function pickSinger(
   body: Singer,
   random: () => number = Math.random,
-  opts: { mood?: string; exclude?: ReadonlySet<string> } = {},
+  opts: { mood?: string; exclude?: ReadonlySet<string>; roster?: string } = {},
 ): SingerProfile {
-  const pool = singersOfKind(body)
+  const pool = singersOfKind(body, opts.roster ?? 'main')
   const candidates = opts.exclude?.size ? pool.filter((s) => !opts.exclude!.has(s.id)) : pool
   const list = candidates.length ? candidates : pool
   if (!list.length) return defaultSingerFor(body)

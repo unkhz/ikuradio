@@ -127,13 +127,14 @@ export function gather(
     morph = 0.15,
     harmonyMorph = morph,
     mood,
-  }: { high?: readonly boolean[]; morph?: number; harmonyMorph?: number; mood?: string } = {},
+    roster,
+  }: { high?: readonly boolean[]; morph?: number; harmonyMorph?: number; mood?: string; roster?: string } = {},
 ): Choir {
   const pick = () => bodies[Math.floor(random() * bodies.length)]!
   const chosen = new Set<string>()
 
   const leadBody = guide?.lead ?? pick()
-  const leadProfile = pickSinger(leadBody, random, { mood, exclude: chosen })
+  const leadProfile = pickSinger(leadBody, random, { mood, exclude: chosen, roster })
   chosen.add(leadProfile.id)
 
   const choir: Choir = [
@@ -148,7 +149,7 @@ export function gather(
     ...parts.slice(0, Math.max(0, size - 1)).map((part, idx) => {
       let body = pick()
       if (high[idx] && body === 'male') body = random() < 0.5 ? 'female' : 'child'
-      const profile = pickSinger(body, random, { mood, exclude: chosen })
+      const profile = pickSinger(body, random, { mood, exclude: chosen, roster })
       chosen.add(profile.id)
       return {
         id: profile.id,

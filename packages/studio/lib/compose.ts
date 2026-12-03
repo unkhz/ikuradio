@@ -451,6 +451,7 @@ export async function composer(
             morph: settings.voice?.lead.morph,
             harmonyMorph: settings.voice?.harmony.morph,
             mood: `${mood.descriptions.join(' ')} ${mood.character.sound ?? ''} ${mood.character.mode}`,
+            roster: world?.roster,
           })
         : remembered
       // pages written before the tune could change remember the tune it was born with

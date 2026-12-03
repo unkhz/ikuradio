@@ -29,6 +29,7 @@ export {
   NAMED_SINGERS,
   ROSTER,
   defaultSingerFor,
+  namedSingersFor,
   pickSinger,
   resolveSinger,
   singerById,

@@ -5,6 +5,7 @@ import {
   NAMED_SINGERS,
   ROSTER,
   defaultSingerFor,
+  namedSingersFor,
   pickSinger,
   resolveSinger,
   singerById,
@@ -14,12 +15,18 @@ import {
 import { firstChoir, gather, introduce } from './singers.js'
 
 describe('choir roster', () => {
-  it('defines 3 default prototypes plus 10 distinct named singers per kind (33 total)', () => {
-    expect(ROSTER).toHaveLength(33)
-    expect(NAMED_SINGERS).toHaveLength(30)
-    expect(singersOfKind('female')).toHaveLength(10)
-    expect(singersOfKind('male')).toHaveLength(10)
-    expect(singersOfKind('child')).toHaveLength(10)
+  it('defines 3 default prototypes, 30 main singers (10 per kind), and 9 joulu singers (3 per kind)', () => {
+    expect(ROSTER).toHaveLength(42)
+    expect(NAMED_SINGERS).toHaveLength(39)
+    expect(namedSingersFor('main')).toHaveLength(30)
+    expect(singersOfKind('female', 'main')).toHaveLength(10)
+    expect(singersOfKind('male', 'main')).toHaveLength(10)
+    expect(singersOfKind('child', 'main')).toHaveLength(10)
+
+    expect(namedSingersFor('joulu')).toHaveLength(9)
+    expect(singersOfKind('female', 'joulu')).toHaveLength(3)
+    expect(singersOfKind('male', 'joulu')).toHaveLength(3)
+    expect(singersOfKind('child', 'joulu')).toHaveLength(3)
 
     expect(DEFAULT_SINGERS.female.id).toBe('proto-a')
     expect(DEFAULT_SINGERS.male.id).toBe('proto-b')
@@ -44,6 +51,26 @@ describe('choir roster', () => {
       expect(s.style.overtoneBias).toBeGreaterThanOrEqual(-1)
       expect(s.style.overtoneBias).toBeLessThanOrEqual(1)
     }
+  })
+
+  it('keeps main and joulu rosters strictly isolated during gather() casting', () => {
+    const jouluIds = new Set(namedSingersFor('joulu').map((s) => s.id))
+    const mainIds = new Set(namedSingersFor('main').map((s) => s.id))
+
+    for (let i = 0; i < 30; i++) {
+      const jouluChoir = gather(3, wrongness(`j-${i}`), { lead: 'female', breath: 'soft' }, { mood: 'kynttilä kaneli pakkanen', roster: 'joulu' })
+      expect(jouluChoir.every((v) => jouluIds.has(v.id!))).toBe(true)
+      expect(new Set(jouluChoir.map((v) => v.id)).size).toBe(3)
+
+      const mainChoir = gather(3, wrongness(`m-${i}`), { lead: 'male', breath: 'plain' }, { mood: 'midnight blues' })
+      expect(mainChoir.every((v) => mainIds.has(v.id!))).toBe(true)
+      expect(new Set(mainChoir.map((v) => v.id)).size).toBe(3)
+    }
+
+    // Joulu singers resolve cleanly by id
+    expect(resolveSinger({ id: 'kaita-02', body: 'female' }).name).toBe('Kaita-02 Kanelivalo')
+    expect(resolveSinger({ id: 'kello-09', body: 'male' }).name).toBe('Kello-09 Jousisylinteri')
+    expect(resolveSinger({ id: 'jauho-03', body: 'child' }).name).toBe('Jauho-03 Kuparikuono')
   })
 
   it('resolves legacy unnamed singers to the default Prototypes and named singers by id', () => {

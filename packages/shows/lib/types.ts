@@ -23,11 +23,15 @@ export type ShowWorld = MoodWorld & {
   firstMood: Mood
   /** Optional opening choir for Song 1 of this Show (defaults to `firstChoir`). */
   firstChoir?: readonly {
+    id?: string
+    name?: string
     body: 'female' | 'male' | 'child'
     harmony: number
     gain: number
     breath?: 'soft' | 'plain' | 'pressed'
   }[]
+  /** Optional named choir roster pool for this Show (`'joulu'` for ikuradio · joulu; defaults to `'main'`). */
+  roster?: string
   /** Curated showcase band descriptions for this Show (also used in demos and fallbacks). */
   bands: readonly string[]
   /** Default lyric language for the Show (`'en'` or `'fi'`). */

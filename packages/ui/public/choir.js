@@ -18,11 +18,12 @@ import {
   NAMED_SINGERS,
   ROSTER,
   defaultSingerFor,
+  namedSingersFor,
   resolveSinger,
   singerById,
 } from './roster.js'
 
-export { DEFAULT_SINGERS, NAMED_SINGERS, ROSTER, defaultSingerFor, resolveSinger, singerById }
+export { DEFAULT_SINGERS, NAMED_SINGERS, ROSTER, defaultSingerFor, namedSingersFor, resolveSinger, singerById }
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const round2 = (x) => Math.round(x * 100) / 100
