@@ -144,4 +144,83 @@ describe('the throat', () => {
       await rm(dir, { recursive: true, force: true })
     }
   }, 60_000)
+
+  it.skipIf(!built)('performs live choir variations (bends, microtonal melismas, timing, effort) cleanly in Chimera WASM for EN and FI', async () => {
+    const { openThroat } = await import(`${page}throat.js`)
+    const { performTake, planChoirPerformance, takeOccurrenceKey } = await import(`${page}choir.js`)
+    const throat = await openThroat(
+      readFileSync(`${page}throat/chimera.wasm`),
+      gunzipSync(readFileSync(`${page}throat/cmudict.txt.gz`)).toString(),
+    )
+
+    const enTake = {
+      bpm: 84,
+      lyrics: 'keep them alive tonight',
+      notes: [
+        [60, 0.5],
+        [64, 0.5],
+        [65, 0.5],
+        [67, 2.0],
+        [64, 0.5],
+        [60, 1.5],
+        [0, 0.5],
+      ],
+      t0: 0.25,
+      vibrato: 28,
+      body: { female: 0.9, child: 0.05 },
+    }
+    const fiTake = {
+      bpm: 82,
+      lang: 'fi',
+      lyrics: 'Lumous kietoo alla jään',
+      notes: [
+        [64, 0.5],
+        [64, 0.5],
+        [67, 0.5],
+        [67, 0.5],
+        [69, 0.5],
+        [69, 0.5],
+        [67, 2.0],
+        [0, 0.5],
+      ],
+      t0: 0.25,
+      vibrato: 26,
+      body: { female: 0.85, child: 0.1 },
+    }
+    const session = {
+      mode: 'dorian',
+      mood: ['midnight blues'],
+      singers: [{ body: 'female' }],
+      recordings: [
+        { id: 'en-1', at: 0, voice: 0, take: enTake },
+        { id: 'fi-1', at: 10, voice: 0, take: fiTake },
+      ],
+    }
+
+    const plans1 = planChoirPerformance(session, 'live-instance-1')
+    const plans2 = planChoirPerformance(session, 'live-instance-2')
+
+    const enSyls = throat.syllables(enTake.lyrics, 'en')
+    const fiSyls = throat.syllables(fiTake.lyrics, 'fi')
+    expect(enSyls).toHaveLength(6)
+    expect(fiSyls).toHaveLength(7)
+
+    const enKey = takeOccurrenceKey(session.recordings[0]!)
+    const fiKey = takeOccurrenceKey(session.recordings[1]!)
+
+    const perfEn1 = performTake(enTake, plans1.get(enKey), enSyls)
+    const perfEn2 = performTake(enTake, plans2.get(enKey), enSyls)
+    const pcmEn1: Float32Array = throat.sing(perfEn1, 'female')
+    const pcmEn2: Float32Array = throat.sing(perfEn2, 'female')
+    expect(pcmEn1.length).toBeGreaterThan(48_000)
+    expect(pcmEn2.length).toBeGreaterThan(48_000)
+    // Two live playthroughs sound audibly distinct (different PCM) while keeping physical body identical
+    expect(perfEn1.body).toEqual(enTake.body)
+    expect(pcmEn1.some((s, i) => s !== pcmEn2[i])).toBe(true)
+
+    const perfFi1 = performTake(fiTake, plans1.get(fiKey), fiSyls)
+    const pcmFi1: Float32Array = throat.sing(perfFi1, 'female')
+    expect(pcmFi1.length).toBeGreaterThan(48_000)
+    expect(pcmFi1.some((s) => Math.abs(s) > 0.05)).toBe(true)
+  }, 60_000)
 })

@@ -47,6 +47,10 @@ export async function openThroat(engine, dictionary = '') {
   return {
     /** Loads the English CMU dictionary lazily if the throat was opened without it. */
     loadDictionary,
+    /** Expands `lyrics` in `lang` (`'en'`, `'fi'`, `'tr'`) into Chimera IPA syllables. */
+    syllables(lyrics, lang = 'en') {
+      return call({ fn: 'lyricsToSyllables', text: lyrics, lang })
+    },
     /** Sings a take with a body (`male`, `female` or `child`): its samples, a copy of the throat's own. */
     sing(take, body) {
       call({ fn: 'sing', score: take, body, sampleRate })

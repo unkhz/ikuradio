@@ -260,6 +260,15 @@ const singingAhead = 90
 /** How many throats sing at once: a few, and never all of the machine. */
 const throatCount = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))
 
+/** Live choir performance controls: enabled by default; `?live=0` plays strict archived scores, `?seed=<text>` makes a playthrough reproducible. */
+const livePerformance = new URLSearchParams(location.search).get('live') !== '0'
+const liveSeedParam = new URLSearchParams(location.search).get('seed')?.trim() || ''
+const choirMod = livePerformance ? import('/choir.js').catch(() => undefined) : Promise.resolve(undefined)
+
+/** Per-occurrence key for vocal takes when performing live (so repeated chorus lines are sung fresh). */
+const voiceKeyOf = (recording) =>
+  recording?.take && livePerformance ? `${recording.id}@${Math.round((recording.at ?? 0) * 1000)}` : recording.id
+
 const choir = { throats: undefined, dict: undefined, dictText: undefined, idle: [], takes: [], jobs: new Map(), next: 0, failed: false }
 
 /** Whether a take needs the English CMU dictionary (Finnish uses Chimera's built-in G2P). */
@@ -349,10 +358,10 @@ function lose({ song, id }) {
 }
 
 /** Asks for a take to be sung, for the first moment it is heard in its Song. */
-function wantSung(song, recording) {
+function wantSung(song, recording, key = voiceKeyOf(recording), plan) {
   const body = recording.body ?? song.session.singers?.[recording.voice ?? 0]?.body ?? 'female'
   const wantDict = needsCmudict(recording.take)
-  choir.takes.push({ song, id: recording.id, take: recording.take, body, at: recording.at, seconds: recording.seconds ?? 0, wantDict })
+  choir.takes.push({ song, id: key, take: recording.take, body, plan, at: recording.at, seconds: recording.seconds ?? 0, wantDict })
   if (choir.failed) lose(choir.takes.pop())
   else openThroats({ wantDict })
 }
@@ -380,7 +389,7 @@ function singSoon() {
     const worker = choir.idle.pop()
     const job = choir.next++
     choir.jobs.set(job, take)
-    const msg = { job, take: take.take, body: take.body }
+    const msg = { job, take: take.take, body: take.body, ...(take.plan ? { plan: take.plan } : {}) }
     if (take.wantDict && !worker.hasDict && choir.dictText) {
       msg.dictionary = choir.dictText
       worker.hasDict = true
@@ -527,6 +536,9 @@ function prepare(airing) {
       .filter(({ at, seconds, fade }) => seconds === undefined || at + seconds + (fade ?? 0) > from)
     heard.sort((a, b) => a.at - b.at)
     song.heard = new Set(heard)
+    // Pre-plan a fresh live choir performance for this playthrough (coordinated across lead & harmonies)
+    const choirApi = await choirMod
+    song.plans = choirApi ? choirApi.planChoirPerformance(song.session, liveSeedParam || choirApi.freshSeed(), { live: livePerformance }) : new Map()
     // the Music is fetched; voices with takes, spoken lines, and procedural synth tracks are made locally
     const isLocal = (r) => Boolean(r.take || r.said || r.speech || r.synth)
     const ids = [...new Set(heard.filter((r) => !isLocal(r)).map(({ id }) => id))]
@@ -535,8 +547,9 @@ function prepare(airing) {
     const synths = new Map()
     for (const recording of heard) {
       if (recording.take) {
-        if (!takes.has(recording.id)) takes.set(recording.id, recording)
-        song.uses.set(recording.id, (song.uses.get(recording.id) ?? 0) + 1)
+        const key = voiceKeyOf(recording)
+        if (!takes.has(key)) takes.set(key, { key, recording, plan: song.plans.get(key) })
+        song.uses.set(key, (song.uses.get(key) ?? 0) + 1)
       } else if (recording.speech) {
         if (!speeches.has(recording.id)) speeches.set(recording.id, recording)
         song.uses.set(recording.id, (song.uses.get(recording.id) ?? 0) + 1)
@@ -545,8 +558,8 @@ function prepare(airing) {
         song.uses.set(recording.id, (song.uses.get(recording.id) ?? 0) + 1)
       }
     }
-    const first = new Set(heard.filter(({ at }) => at < from + startingStretch).map(({ id }) => id))
-    if (!first.size && heard[0]) first.add(heard[0].id)
+    const first = new Set(heard.filter(({ at }) => at < from + startingStretch).map((r) => voiceKeyOf(r)))
+    if (!first.size && heard[0]) first.add(voiceKeyOf(heard[0]))
     song.needed = ids.length + takes.size + speeches.size + synths.size
     song.first = first.size
     song.firstIds = first
@@ -559,7 +572,7 @@ function prepare(airing) {
       started()
       singSoon()
     }
-    for (const recording of takes.values()) wantSung(song, recording)
+    for (const { key, recording, plan } of takes.values()) wantSung(song, recording, key, plan)
     for (const recording of speeches.values()) {
       say(recording.speech)
         .then(({ samples }) => {
@@ -828,10 +841,10 @@ const ahead = 8
 function heardOnce(song, recording) {
   // only the moments that were waited for count: one already over when the page joined does not
   if (!song.heard.has(recording)) return
-  const { id } = recording
-  const left = (song.uses.get(id) ?? 1) - 1
-  song.uses.set(id, left)
-  if (left <= 0) song.voices.delete(id)
+  const key = voiceKeyOf(recording)
+  const left = (song.uses.get(key) ?? 1) - 1
+  song.uses.set(key, left)
+  if (left <= 0) song.voices.delete(key)
 }
 
 // Declarative browser-side spatial sends (hall reverb + tempo-synced stereo dub echo).
@@ -1013,7 +1026,9 @@ function placeSounds(audioContext) {
     song.placed ??= new Set()
     song.session.recordings.forEach((recording, n) => {
       if (song.placed.has(n)) return
-      const starts = begins + recording.at * 1000
+      const key = voiceKeyOf(recording)
+      const plan = recording.take ? song.plans?.get(key) : undefined
+      const starts = begins + (recording.at + (plan?.timingOffsetSec ?? 0)) * 1000
       const until = (starts - now()) / 1000
       if (until > ahead) return
       // a line whose place is already over is not decoded at all
@@ -1026,7 +1041,7 @@ function placeSounds(audioContext) {
       let buffering
       if (local) {
         // a take, speech, or synth made locally: its samples become a sound, and are let go once heard for the last time
-        const samples = song.voices.get(recording.id)
+        const samples = song.voices.get(key)
         if (!samples) return
         song.placed.add(n)
         const buffer = audioContext.createBuffer(1, samples.length, throatRate)
@@ -1117,7 +1132,7 @@ function placeSounds(audioContext) {
             chain.connect(music(audioContext))
           }
         } else {
-          const gain = levelOf(recording)
+          const gain = levelOf(recording) * (plan?.gainScale ?? 1)
           const now = audioContext.currentTime
           const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
           const risenAt = when + fadeIn

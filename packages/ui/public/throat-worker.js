@@ -4,6 +4,7 @@
 // as samples.
 
 import { openThroat } from './throat.js'
+import { performTake } from './choir.js'
 
 let throat
 
@@ -17,10 +18,26 @@ onmessage = async ({ data }) => {
     }
     return
   }
-  const { job, take, body, dictionary } = data
+  const { job, take, body, dictionary, plan } = data
   try {
     if (dictionary) throat.loadDictionary(dictionary)
-    const samples = throat.sing(take, body)
+    let score = take
+    if (plan) {
+      let syllables = take.syllables
+      if (!syllables && take.lyrics) {
+        try {
+          syllables = throat.syllables(take.lyrics, take.lang ?? 'en')
+        } catch {}
+      }
+      score = performTake(take, plan, syllables)
+    }
+    let samples
+    try {
+      samples = throat.sing(score, body)
+    } catch (error) {
+      if (!plan) throw error
+      samples = throat.sing(take, body)
+    }
     postMessage({ job, samples }, [samples.buffer])
   } catch (error) {
     postMessage({ job, error: String(error.message ?? error) })
