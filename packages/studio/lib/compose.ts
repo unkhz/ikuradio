@@ -257,19 +257,6 @@ export function fittingFor(
 ): Fitting {
   const phraseOf = (part: 'verse' | 'chorus', line: number) => (part === 'chorus' ? sung.chorus : sung.verse)[line % 4]!
   const measureLine = (text: string) => countSyllables(text, lang)
-  const checkAt = (part: 'verse' | 'chorus', bpm: number) => {
-    const k = spacing(bpm, rate)
-    return async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
-      const syllables = await measureLine(text).catch(() => 0)
-      if (syllables < 1) return 'refused'
-      const phrase = phraseOf(part, line)
-      const words = await stressedLine(text, syllables, { lang })
-      // a line whose stress cannot be read is counted only
-      if (!words) return syllables <= mostSyllables(phrase, k) ? 'fits' : 'refused'
-      const fit = fitToCount(phrase, words, k)
-      return !fit ? 'refused' : fit.grown ? 'grace' : 'fits'
-    }
-  }
   const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number) => {
     const k = spacing(bpm, rate)
     const phrases = part === 'chorus' ? sung.chorus : sung.verse
@@ -279,8 +266,31 @@ export function fittingFor(
       return part === 'chorus' && line === 0 ? count : wordyCount(count, wordiness)
     })
   }
-  const checkVerse = checkAt('verse', tempo)
-  const checkChorus = checkAt('chorus', tempo)
+  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[]) => {
+    const k = spacing(bpm, rate)
+    return async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
+      const syllables = await measureLine(text).catch(() => 0)
+      if (syllables < 1) return 'refused'
+      const phrase = phraseOf(part, line)
+      const cap = counts[line % counts.length]?.most
+      const words = await stressedLine(text, syllables, { lang })
+      // a line whose stress cannot be read is counted only
+      if (!words) {
+        if (syllables > mostSyllables(phrase, k)) return 'refused'
+        return cap !== undefined && syllables > cap ? 'grace' : 'fits'
+      }
+      const fit = fitToCount(phrase, words, k)
+      if (!fit) return 'refused'
+      if (fit.grown) return 'grace'
+      // sparse lines that overshoot their wordiness ceiling are nudged back on retry,
+      // while still accepted under grace if the mind cannot trim further
+      return cap !== undefined && syllables > cap ? 'grace' : 'fits'
+    }
+  }
+  const verseCounts = countsFor('verse', tempo, lyrics.verse.wordiness)
+  const chorusCounts = countsFor('chorus', tempo, lyrics.chorus.wordiness)
+  const checkVerse = checkAt('verse', tempo, verseCounts)
+  const checkChorus = checkAt('chorus', tempo, chorusCounts)
   // how wordy each part's lines are told to be: the chorus's first line, the number, is never touched
   const say = {
     ...(wordinessWords(lyrics.verse.wordiness) ? { verse: wordinessWords(lyrics.verse.wordiness) } : {}),
@@ -293,17 +303,18 @@ export function fittingFor(
       const part: 'verse' | 'chorus' = field === 'chorus' ? 'chorus' : 'verse'
       const bpm = override.tempo ?? tempo
       const wordiness = override.wordiness ?? lyrics[part].wordiness
+      const counts = countsFor(part, bpm, wordiness)
       const note = wordinessWords(wordiness)
       fields[field] = {
-        counts: countsFor(part, bpm, wordiness),
+        counts,
         ...(note ? { say: note } : {}),
-        ...(bpm !== tempo ? { check: checkAt(part, bpm) } : {}),
+        ...(bpm !== tempo || override.wordiness !== undefined ? { check: checkAt(part, bpm, counts) } : {}),
       }
     }
   }
   return {
-    verse: countsFor('verse', tempo, lyrics.verse.wordiness),
-    chorus: countsFor('chorus', tempo, lyrics.chorus.wordiness),
+    verse: verseCounts,
+    chorus: chorusCounts,
     ...(Object.keys(say).length ? { say } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
     check: (part, line, text) => (part === 'chorus' ? checkChorus(line, text) : checkVerse(line, text)),

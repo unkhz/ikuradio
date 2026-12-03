@@ -103,20 +103,24 @@ describe('wordiness', () => {
     expect(wordinessWords(0.5)).toBeUndefined()
   })
 
-  it('asks for fewer syllables toward 0, down to a sparse floor, and more toward 1, up to the most', () => {
-    expect(wordyCount({ target: 10, most: 13 }, 0)).toEqual({ target: 6, most: 13 })
-    expect(wordyCount({ target: 10, most: 13 }, 0.25)).toEqual({ target: 8, most: 13 })
+  it('asks for fewer syllables toward 0, down to a sparse 2–3 syllable floor, and more toward 1, up to the most', () => {
+    expect(wordyCount({ target: 10, most: 13 }, 0)).toEqual({ target: 3, most: 6 })
+    expect(wordyCount({ target: 10, most: 13 }, 0.25)).toEqual({ target: 7, most: 11 })
     expect(wordyCount({ target: 10, most: 13 }, 1)).toEqual({ target: 13, most: 13 })
-    expect(wordyCount({ target: 4, most: 6 }, 0).target).toBe(3)
+    expect(wordyCount({ target: 9, most: 12 }, 0)).toEqual({ target: 2, most: 5 })
+    expect(wordyCount({ target: 4, most: 6 }, 0).target).toBe(2)
     for (let w = 0; w <= 1; w += 0.1) {
-      const { target } = wordyCount({ target: 9, most: 12 }, w)
-      expect(target).toBeGreaterThanOrEqual(5)
+      const { target, most } = wordyCount({ target: 9, most: 12 }, w)
+      expect(target).toBeGreaterThanOrEqual(2)
       expect(target).toBeLessThanOrEqual(12)
+      expect(most).toBeGreaterThanOrEqual(target)
+      expect(most).toBeLessThanOrEqual(12)
     }
   })
 
   it('tells the mind, at the far ends, in words', () => {
-    expect(wordinessWords(0.2)).toContain('few words')
+    expect(wordinessWords(0.08)).toContain('very few words')
+    expect(wordinessWords(0.25)).toContain('few words')
     expect(wordinessWords(0.9)).toContain('as many words')
   })
 })

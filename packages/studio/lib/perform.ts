@@ -10,8 +10,8 @@
 // anyone sings (./written.ts).
 
 import { getEnv } from 'tools'
-import { chordsHeard, harmonizeChoir, keyFor, modes, scoreSeconds, setBridge, setLine, wrongness, type ChordSource, type Phrase, type Score, type Syllables } from 'melody'
-import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveLineSyllables, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
+import { breatheSparse, chordsHeard, decorateMelismas, harmonizeChoir, keyFor, modes, scoreSeconds, setBridge, setLine, vocalRange, wrongness, type ChordSource, type Phrase, type Score, type Syllables } from 'melody'
+import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
 import type { Part as PartDef, WordMode } from 'parts'
 import { usualVoice, type Melody, type VoiceTone } from 'perspectives'
 import type { Iteration } from './compose.js'
@@ -430,6 +430,8 @@ export async function perform(
       rate,
       words: stressed,
     })
+    // sparse lines get breathing room after long word endings and commas before melody/chords are written
+    if (!hummed && stressed) score = breatheSparse(score, stressed)
     if (explicitSyllables && explicitSyllables.length === score.notes.filter(([m]) => m > 0).length) {
       score = { ...score, syllables: explicitSyllables }
     }
@@ -452,16 +454,35 @@ export async function perform(
     const voices = singersOf(part, voice)
     const effectiveHumanness = typeof voice?.humanness === 'number' ? humanness * voice.humanness : humanness
     const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
+    const leadKey = keyFor(voices[0]!.body, mood.character.mode)
     // written over its guide, the lead sings the writer's pitches (exact MIDI when chromatic/modulated) to the tune's rhythm
-    const led = written
+    let led = written
       ? written.midi
         ? sungMidi(tuned, written.midi)
-        : sungAs(tuned, written.degrees, keyFor(voices[0]!.body, mood.character.mode))
+        : sungAs(tuned, written.degrees, leadKey)
       : tuned
     // written over its guide, the choir hears the guide's chords too, and leans on them
     const chords = written
       ? chordsHeard(written.guide, modes[mood.character.mode], { offset: written.offset, bpm, lineBpm: led.bpm })
       : undefined
+    // on lines with long held vowels, let the lead carry single syllables across multi-note melodic melismas
+    if (!hummed && led.notes.some(([m, b]) => m > 0 && b >= 1.25 && (b * 60) / led.bpm >= 0.72)) {
+      const leadProfile = resolveSinger(voices[0])
+      const baseSyls = led.syllables ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
+      if (baseSyls && baseSyls.length === led.notes.filter(([m]) => m > 0).length) {
+        led = decorateMelismas({
+          score: led,
+          syllables: baseSyls,
+          key: leadKey,
+          chords,
+          rate,
+          appetite: leadProfile.style.melismaRate * 0.9,
+          style: leadProfile.style.melismaStyle,
+          range: vocalRange[voices[0]!.body],
+          random: wrongness(`melisma:${iteration}:${key}`),
+        })
+      }
+    }
     const scores = choirOf(led, voices, key, chords)
     const takes = voices.map((singer, v) => {
       const score = scores[v]!

@@ -9,14 +9,14 @@
 
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import type { PhonemeSyllable } from 'melody'
+import type { PhonemeSyllable, VoiceLang } from 'melody'
 import { isSpecialWord, specialByWord, type SpecialWord } from 'song'
 import { prepareLyrics } from './chimera.js'
 import { parseIpaSyllable } from './scat.js'
 
 const throatDir = new URL('../../ui/public/throat/', import.meta.url)
 
-type WasmG2p = (text: string) => PhonemeSyllable[]
+type WasmG2p = (text: string, lang?: VoiceLang) => PhonemeSyllable[]
 let g2pLoader: Promise<WasmG2p> | undefined
 
 async function loadG2p(): Promise<WasmG2p> {
@@ -46,7 +46,8 @@ async function loadG2p(): Promise<WasmG2p> {
       return ans
     }
     call({ fn: 'g2pLoad', text: dict })
-    return (text: string) => call({ fn: 'lyricsToSyllables', text }) as PhonemeSyllable[]
+    return (text: string, lang: VoiceLang = 'en') =>
+      call({ fn: 'lyricsToSyllables', text, ...(lang !== 'en' ? { lang } : {}) }) as PhonemeSyllable[]
   })()
   return g2pLoader
 }
@@ -133,4 +134,35 @@ export async function resolveLineSyllables(line: string): Promise<PhonemeSyllabl
   flushEnglish()
 
   return out.length ? out : undefined
+}
+
+const resolvedCache = new Map<string, PhonemeSyllable[]>()
+const resolvedLimit = 512
+
+/**
+ * Resolves Chimera IPA `PhonemeSyllable[]` for any line in `lang` (`'en'`, `'fi'`, `'tr'`),
+ * splicing curated special-word IPA when present on English lines and otherwise calling
+ * Chimera's in-process WASM G2P directly. Cached per `(lang, line)`.
+ */
+export async function resolveAllSyllables(line: string, lang: VoiceLang = 'en'): Promise<PhonemeSyllable[] | undefined> {
+  const lyrics = lang === 'en' ? prepareLyrics(line) : line.trim()
+  if (!lyrics) return undefined
+  const key = `${lang}:${lyrics}`
+  const cached = resolvedCache.get(key)
+  if (cached) {
+    resolvedCache.delete(key)
+    resolvedCache.set(key, cached)
+    return cached
+  }
+  const syls =
+    lang === 'en' && hasSpecialWord(lyrics)
+      ? await resolveLineSyllables(lyrics)
+      : (await loadG2p())(lyrics, lang)
+  if (!syls?.length) return undefined
+  resolvedCache.set(key, syls)
+  for (const old of resolvedCache.keys()) {
+    if (resolvedCache.size <= resolvedLimit) break
+    resolvedCache.delete(old)
+  }
+  return syls
 }

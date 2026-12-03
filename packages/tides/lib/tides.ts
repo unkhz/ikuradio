@@ -140,8 +140,8 @@ export type TideOverrides = Readonly<Record<string, TideOverride>>
 export const easyTides: TideOverrides = {
   'chorus-ceiling': { min: 4, max: 2, noise: 0.1 },
   'verse-ceiling': { min: 6, max: 3, noise: 0.1 },
-  'chorus-wordiness': { min: 0.3, max: 0.55, noise: 0.1 },
-  'verse-wordiness': { min: 0.25, max: 0.5, noise: 0.1 },
+  'chorus-wordiness': { min: 0.14, max: 0.55, noise: 0.1 },
+  'verse-wordiness': { min: 0.12, max: 0.5, noise: 0.1 },
 }
 
 /** The Settings with every active Tide's value at `position`, and where each Tide stood. */

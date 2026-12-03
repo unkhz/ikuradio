@@ -90,25 +90,30 @@ export type Fitting = {
   fields?: Partial<Record<keyof Lyrics, FieldFitting>>
 }
 
-/** How few syllables a sparse line has, at least, beside the phrase's own count: three in five, and never fewer than three. */
-const sparse = (target: number) => Math.max(3, Math.min(target, Math.round(target * 0.6)))
+/** How few syllables a sparse line has, at least, beside the phrase's own count: a quarter, down to two syllables. */
+const sparse = (target: number) => Math.max(2, Math.min(target, Math.round(target * 0.25)))
 
 /**
  * A line's count at a wordiness (plan "Tides"): at 0.5 the phrase's own
  * count, as the song always wrote it; toward 0 fewer, down to a sparse
- * floor; toward 1 more, up to the most the phrase can carry.
+ * floor (2–3 syllables) with a tightened ceiling so sparse lines actually stay
+ * sparse; toward 1 more, up to the most the phrase can carry.
  */
 export function wordyCount({ target, most }: Count, wordiness: number): Count {
   const w = Math.min(1, Math.max(0, wordiness))
   if (w === 0.5) return { target, most }
   const floor = sparse(target)
-  const moved = w < 0.5 ? floor + (target - floor) * (w / 0.5) : target + (most - target) * ((w - 0.5) / 0.5)
-  return { target: Math.round(moved), most }
+  const moved = Math.round(w < 0.5 ? floor + (target - floor) * (w / 0.5) : target + (most - target) * ((w - 0.5) / 0.5))
+  const cap = w < 0.5 ? Math.min(most, Math.max(moved + 3, Math.round(moved * 1.5))) : most
+  return { target: moved, most: cap }
 }
 
 /** What the mind is told of a wordiness, in words: nothing in the middle, where the song always was. */
 export function wordinessWords(wordiness: number): string | undefined {
-  if (wordiness < 0.35) return 'Use few words, with room between them: long, open vowels a voice can hold.'
+  if (wordiness < 0.18) {
+    return 'Use very few words — two to four syllables a line, stark and open, with long held vowels and wide silences between them.'
+  }
+  if (wordiness < 0.38) return 'Use few words, with room between them: long, open vowels a voice can hold.'
   if (wordiness > 0.75) return 'Fill the lines: as many words as each can carry.'
   return undefined
 }

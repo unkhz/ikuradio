@@ -7,8 +7,8 @@ export default tide({
   attack: 0.3,
   hold: 0.2,
   decay: 0.3,
-  min: 0.3,
-  max: 0.9,
-  noise: 0.2,
+  min: 0.05,
+  max: 0.92,
+  noise: 0.25,
   grain: 0.5,
 })

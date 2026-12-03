@@ -67,6 +67,7 @@ export {
   type ChordSource,
   type Harmony,
 } from './lib/harmony.js'
+export { breatheSparse, decorateMelismas, type MelismaOptions } from './lib/melisma.js'
 export type { Phrase, Key, ModeName }
 export type { Note } from './lib/fit.js'
 export {
