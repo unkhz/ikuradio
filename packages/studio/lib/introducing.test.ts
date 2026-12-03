@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { Session } from 'archive'
 import { rezzy } from 'dj'
-import { factsOf, introduce, lyricsOf, unintroduced, type Introducing } from './introducing.js'
+import { factsOf, introduce, lyricsOf, singersOf, spotlightOf, unintroduced, type Introducing } from './introducing.js'
 import { openingOf } from './intro.js'
 
 const keys = (...names: string[]) => names.map((n) => `sessions/${n}.json`)
@@ -39,9 +39,54 @@ const session = (song: string, extra: Partial<Session> = {}) =>
   }) as unknown as Session
 
 describe('what the DJ has read', () => {
-  it('is the Song\'s name, weather, sound, words and its mind\'s thought, each line of the words once', () => {
+  it('is the Song\'s name, weather, sound, words, singers and its mind\'s thought, each line of the words once', () => {
     expect(lyricsOf(session('7'))).toEqual(['a line', 'another line'])
-    expect(factsOf(session('7'))).toEqual({ name: "Song 7's name", weather: ['rain', 'gears'], sound: 'low strings', mode: 'dorian', tempo: 80, lyrics: ['a line', 'another line'], thought: 'I wondered.' })
+    const facts = factsOf(session('7'))
+    expect(facts).toMatchObject({
+      name: "Song 7's name",
+      weather: ['rain', 'gears'],
+      sound: 'low strings',
+      mode: 'dorian',
+      tempo: 80,
+      lyrics: ['a line', 'another line'],
+      thought: 'I wondered.',
+    })
+    // Pre-roster unnamed singer resolves cleanly to Prototype Alpha with her backstory
+    expect(facts.singers).toHaveLength(1)
+    expect(facts.singers![0]!.name).toBe('Prototype Alpha')
+    expect(facts.singers![0]!.role).toBe('lead')
+    expect(facts.singers![0]!.backstory.length).toBeGreaterThan(20)
+    expect(facts.spotlight).toBeDefined()
+    expect(['singer', 'song']).toContain(facts.spotlight!)
+  })
+
+  it('gives the DJ named choir singers without serial digits and spotlights singers sometimes', () => {
+    const named = session('42', {
+      singers: [
+        { id: 'bramwell-07', name: 'Bramwell-07 Rustline', body: 'male', harmony: 0 },
+        { id: 'vespera-04', name: 'Vespera-04 Choralis', body: 'female', harmony: -2 },
+      ],
+    })
+    const { singers, hasNamed } = singersOf(named)
+    expect(hasNamed).toBe(true)
+    expect(singers.map((s) => [s.name, s.role])).toEqual([
+      ['Bramwell Rustline', 'lead'],
+      ['Vespera Choralis', 'harmony'],
+    ])
+    expect(singers[0]!.backstory.length).toBeGreaterThan(20)
+
+    // Across many songs, spotlight alternates naturally (~40% named, ~18% prototypes)
+    let namedSpotlights = 0
+    let protoSpotlights = 0
+    for (let i = 1; i <= 200; i++) {
+      if (spotlightOf(String(i), true) === 'singer') namedSpotlights++
+      if (spotlightOf(String(i), false) === 'singer') protoSpotlights++
+    }
+    expect(namedSpotlights).toBeGreaterThan(50)
+    expect(namedSpotlights).toBeLessThan(110)
+    expect(protoSpotlights).toBeGreaterThan(15)
+    expect(protoSpotlights).toBeLessThan(65)
+    expect(namedSpotlights).toBeGreaterThan(protoSpotlights)
   })
 })
 

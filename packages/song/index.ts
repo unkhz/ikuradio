@@ -57,7 +57,7 @@ export {
   Silence,
   type Naming,
 } from './lib/names.js'
-export { cutTo, factsInput, mostLines, sensibly, speakingInstruction, spokenPlainly, syllableCount, writeSpeech, type Facts, type Range, type Speaker, type Speaking } from './lib/speeches.js'
+export { cutTo, factsInput, mostLines, sensibly, speakingInstruction, spokenPlainly, spokenSingerName, syllableCount, writeSpeech, type Facts, type Range, type SingerFact, type Speaker, type Speaking } from './lib/speeches.js'
 export { longWear, stemOf, worn, wornDeep } from './lib/wear.js'
 export { stressedWords, stresses, stressOf, type StressedWord } from './lib/stress.js'
 

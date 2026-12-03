@@ -7,9 +7,9 @@
 
 import type { ArchiveStore, Session } from 'archive'
 import { type Dj } from 'dj'
-import { mostLines, type Facts, type Speaker } from 'song'
+import { mostLines, spokenSingerName, type Facts, type SingerFact, type Speaker } from 'song'
 import { declare, growIntro, introRecord, openingOf, type Opening } from './intro.js'
-import type { Placed } from 'vocals'
+import { resolveSinger, wrongness, type Placed } from 'vocals'
 
 /**
  * The Songs that have aired and have no intro, newest first. `keys` is what the
@@ -32,16 +32,49 @@ export function lyricsOf(session: Session): string[] {
   return session.iterations.flatMap(({ parts }) => parts.flatMap(({ lines }) => lines.map(({ text }) => text.trim()))).filter((line) => line && !seen.has(line) && !!seen.add(line))
 }
 
+/** Resolves a Session's choir into the singers' spoken names and stories, as the DJ knows them. */
+export function singersOf(session: Session): { singers: SingerFact[]; hasNamed: boolean } {
+  const raw = session.singers ?? []
+  const seen = new Set<string>()
+  const singers: SingerFact[] = []
+  let hasNamed = false
+  for (let i = 0; i < raw.length; i++) {
+    const profile = resolveSinger(raw[i])
+    if (seen.has(profile.id)) continue
+    seen.add(profile.id)
+    if (!profile.isDefault) hasNamed = true
+    singers.push({
+      name: spokenSingerName(profile.name),
+      role: i === 0 ? 'lead' : 'harmony',
+      archetype: profile.archetype,
+      backstory: profile.backstory,
+    })
+  }
+  return { singers, hasNamed }
+}
+
+/**
+ * Decides deterministically whether the DJ should weave a singer's story into
+ * this Song's intro (~40% for named choirs, ~18% for pre-roster Prototypes) or
+ * keep the focus on the Song itself.
+ */
+export const spotlightOf = (song: string, hasNamed: boolean): 'singer' | 'song' =>
+  wrongness(`rezzy:spotlight:${song}`)() < (hasNamed ? 0.4 : 0.18) ? 'singer' : 'song'
+
 /** What a DJ has read of a Song, as its Session tells: what it makes public. */
-export const factsOf = (session: Session): Facts => ({
-  name: session.name ?? `Song ${session.song}`,
-  weather: session.mood,
-  ...(session.sound ? { sound: session.sound } : {}),
-  mode: session.mode,
-  tempo: session.tempo,
-  lyrics: lyricsOf(session).slice(0, mostLines),
-  ...(session.thought ? { thought: session.thought } : {}),
-})
+export const factsOf = (session: Session): Facts => {
+  const { singers, hasNamed } = singersOf(session)
+  return {
+    name: session.name ?? `Song ${session.song}`,
+    weather: session.mood,
+    ...(session.sound ? { sound: session.sound } : {}),
+    mode: session.mode,
+    tempo: session.tempo,
+    lyrics: lyricsOf(session).slice(0, mostLines),
+    ...(session.thought ? { thought: session.thought } : {}),
+    ...(singers.length ? { singers, spotlight: spotlightOf(session.song, hasNamed) } : {}),
+  }
+}
 
 /** What making intros needs, given so that a test can stand in for the machine. */
 export type Introducing = {

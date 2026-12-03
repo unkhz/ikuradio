@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { cutTo, factsInput, sensibly, speakingInstruction, spokenPlainly, writeSpeech, type Facts } from './speeches.js'
+import { cutTo, factsInput, sensibly, speakingInstruction, spokenPlainly, spokenSingerName, writeSpeech, type Facts } from './speeches.js'
 
 const rezzy = { title: 'Rezzy', persona: 'Rezzy is a critter.' }
 const facts: Facts = { name: 'A thaw, slow', weather: ['snow', 'gears'], sound: 'low strings', mode: 'dorian', tempo: 60, lyrics: ['The ice lets go,', 'a drop at a time.'], thought: 'I wondered what silence hears.' }
@@ -21,11 +21,33 @@ describe('what the mind is given', () => {
     expect(factsInput({ ...facts, sound: undefined, thought: undefined, lyrics: undefined })).not.toContain('Sound')
   })
 
+  it('includes choir singers and their stories when given, with a spotlight cue to mention them sometimes', () => {
+    const withSingers: Facts = {
+      ...facts,
+      singers: [
+        { name: 'Maren-19 Torchlight', role: 'lead', archetype: 'blues torch singer', backstory: 'Built for late-night cellar gigs.' },
+        { name: 'Pip-01 Tinwhistle', role: 'harmony', archetype: 'bell-bright rooftop treble', backstory: 'Tuned to morning tram bells.' },
+      ],
+      spotlight: 'singer',
+    }
+    const singerCue = factsInput(withSingers)
+    expect(singerCue).toContain('Who sings it:')
+    expect(singerCue).toContain('- Maren Torchlight (lead, blues torch singer): Built for late-night cellar gigs.')
+    expect(singerCue).toContain('- Pip Tinwhistle (harmony, bell-bright rooftop treble): Tuned to morning tram bells.')
+    expect(singerCue).not.toContain('Maren-19')
+    expect(singerCue).toContain('weave in a brief, warm mention')
+
+    const songCue = factsInput({ ...withSingers, spotlight: 'song' })
+    expect(songCue).toContain('Who sings it:')
+    expect(songCue).toContain('focus on the song itself')
+  })
+
   it('tells the mind who it is: the DJ, who did not write the Song, has read what it makes public, and puts their own touch to the introduction', () => {
     const told = speakingInstruction(rezzy)
     expect(told).toContain('You are Rezzy. Rezzy is a critter.')
     expect(told).toContain('You did not write this one')
     expect(told).toContain('what it makes public')
+    expect(told).toContain('who sings it and their stories')
     expect(told).toContain('in your own words and your own touch')
     expect(told).toContain('do not speak as the song\'s mind')
     expect(told).toContain('never write "Rezzy says"')
@@ -47,6 +69,9 @@ describe('spokenPlainly', () => {
 
   it('leaves plain words, and takes out what the throat cannot say', () => {
     expect(spokenPlainly('"Hello there, friend!" *waves* 🐾 It\'s 3 am.')).toBe("Hello there, friend! waves It's am.")
+    expect(spokenPlainly('Maren-19 Torchlight and Bramwell-07 Rustline sing a well-worn tune.')).toBe('Maren Torchlight and Bramwell Rustline sing a well-worn tune.')
+    expect(spokenSingerName('Maren-19 Torchlight')).toBe('Maren Torchlight')
+    expect(spokenSingerName('Prototype Alpha')).toBe('Prototype Alpha')
   })
 })
 

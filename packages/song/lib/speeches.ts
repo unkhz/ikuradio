@@ -34,6 +34,17 @@ const speechSchema = {
   required: ['speech'],
 }
 
+/** One choir singer as a DJ knows them: spoken name (no digits), role, archetype, and backstory. */
+export type SingerFact = {
+  name: string
+  role: 'lead' | 'harmony'
+  archetype: string
+  backstory: string
+}
+
+/** Spoken form of a robot singer's name, without model/serial digits (e.g. `Maren-19 Torchlight` → `Maren Torchlight`). */
+export const spokenSingerName = (name: string) => name.replace(/-\d+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim()
+
 /** What a DJ has read of a Song: what it makes public, and no more. */
 export type Facts = {
   name: string
@@ -46,6 +57,10 @@ export type Facts = {
   lyrics?: readonly string[]
   /** What the Song's mind thought of it when it wrote it, if it thought anything. */
   thought?: string
+  /** Who sings the Song and their stories, as the DJ knows the choir. */
+  singers?: readonly SingerFact[]
+  /** Optional conversational nudge so the DJ talks about singers sometimes, not every single intro. */
+  spotlight?: 'singer' | 'song'
 }
 
 /** How a tempo is told to the DJ, in a word: the DJ is not given the number, which a mind would only repeat. */
@@ -55,14 +70,26 @@ export const paceOf = (tempo: number) => (tempo < 66 ? 'very slow' : tempo < 84 
 export const mostLines = 16
 
 /** The Song as the DJ is given it: its public information, a few lines. */
-export const factsInput = ({ name, weather, sound, mode, tempo, lyrics, thought }: Facts) =>
+export const factsInput = ({ name, weather, sound, mode, tempo, lyrics, thought, singers, spotlight }: Facts) =>
   [
     `Name: ${name}`,
     `Weather: ${weather.join(' and ')}`,
     ...(sound ? [`Sound: ${sound}`] : []),
     `Feel: ${mode} mode, ${paceOf(tempo)}`,
+    ...(singers?.length
+      ? [
+          `Who sings it:\n${singers
+            .map((s) => `- ${spokenSingerName(s.name)} (${s.role}, ${s.archetype}): ${s.backstory}`)
+            .join('\n')}`,
+        ]
+      : []),
     ...(lyrics?.length ? [`Its words, a line at a time:\n${lyrics.slice(0, mostLines).join('\n')}`] : []),
     ...(thought ? [`What the song's mind thought of it, when it wrote it: ${thought}`] : []),
+    ...(spotlight === 'singer' && singers?.length
+      ? ['For this intro: you know these singers well — weave in a brief, warm mention of one of them (their name, style, or story) alongside the song.']
+      : spotlight === 'song' && singers?.length
+        ? ['For this intro: keep the focus on the song itself (its name, weather, words, or feeling) rather than telling the singers\' stories this time.']
+        : []),
   ].join('\n')
 
 /** A DJ as the mind is told who it is: their name, and who they are. */
@@ -76,10 +103,10 @@ export type Speaker = { title: string; persona: string }
 export function speakingInstruction({ title, persona }: Speaker, range: Range = sensibly, last?: 'long' | 'short') {
   return [
     `You are ${title}. ${persona}`,
-    `Songs are made all day by the mind inside the machine, and are played on the page where you live. You did not write this one. You have read what it makes public, which is the input: its name, its words, its weather and sound, and what the song's mind thought of it when it wrote it.`,
+    `Songs are made all day by the mind inside the machine, and are played on the page where you live. You did not write this one. You have read what it makes public, which is the input: its name, its words, its weather and sound, who sings it and their stories, and what the song's mind thought of it when it wrote it.`,
     `Now introduce the song, in your own words and your own touch, as ${title}, to someone who has come to hear it. It is said aloud over fifteen seconds of music, just before the song begins.`,
-    `Write only the words you say aloud, in the first person, as yourself. Do not narrate: never write "${title} says", and never put quotation marks round what you say. Do not read out numbers.`,
-    `About ${range.least + 10} to ${range.most - 8} syllables: two or three short sentences. You may say the song's name, or its weather, or what it feels like, or borrow a phrase of its words, or something of what its mind thought; do not read the song out, and do not speak as the song's mind.`,
+    `Write only the words you say aloud, in the first person, as yourself. Do not narrate: never write "${title} says", and never put quotation marks round what you say. Do not read out numbers or model digits.`,
+    `About ${range.least + 10} to ${range.most - 8} syllables: two or three short sentences. You may say the song's name, or its weather, or what it feels like, or borrow a phrase of its words, or something of what its mind thought, or share a warm touch about one of the singers and their story when it fits; do not read the song out, and do not speak as the song's mind.`,
     'Plain words and ordinary punctuation only: letters, commas, full stops, apostrophes. No digits, no emoji, no stage directions, no quotation marks.',
     ...(last === 'long' ? ['Your last try was too long. Make it shorter.'] : last === 'short' ? ['Your last try was too short. Say a little more.'] : []),
   ].join('\n')
@@ -92,6 +119,7 @@ export function speakingInstruction({ title, persona }: Speaker, range: Range = 
  */
 export const spokenPlainly = (speech: string, title?: string) => {
   const plain = plainly(speech)
+    .replace(/-\d+(?=\s|$)/g, '')
     .replace(/[^\p{L}\p{M}\s,.;:!?'’"“”—-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
