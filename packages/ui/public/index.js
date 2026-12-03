@@ -1305,6 +1305,7 @@ function writeUpTo(output, song, t) {
     // (a DJ's words, still scrolling away, are kept)
     for (const child of [...output.children]) if (!child.classList.contains('dj')) child.remove()
     weather(output, session.mood.join(' + '))
+    syncSignalMode()
     const current = Math.max(0, session.iterations.findLastIndex((it) => it.at <= t))
     song.cursor = { i: current, p: -1, l: 0, c: 0 }
   }
@@ -1965,8 +1966,9 @@ function bridgeEnds() {
   motion = undefined
 }
 
-// ASCII loading animation while waiting for a Song's opening assets to load.
-// Lives in `#output` and disappears seamlessly the instant playback begins.
+// Receiver signal & loading layer (`#signal`): completely separate from `#output`
+// so loading animations and choppy-connection notices never interrupt typed lyrics
+// or hijack the active story paragraph (`el`).
 const showId = document.querySelector('meta[name="show-id"]')?.content || 'main'
 const loadingFrames =
   showId === 'joulu'
@@ -2002,51 +2004,90 @@ const loadingFrames =
         '[.:~:....]  :   ·   ·  ',
         '[:~:.....]    ·   ·   :',
       ]
-let loader
-function loadingBegins(output, label) {
-  if (!output) return
-  if (loader && loader.node.isConnected) {
-    loadingUpdate(label)
+const quietFrames =
+  showId === 'joulu'
+    ? ['[❄ · · ·]', '[· ❄ · ·]', '[· · ❄ ·]', '[· · · ❄]', '[· · ❄ ·]', '[· ❄ · ·]']
+    : ['[~ · · ·]', '[· ~ · ·]', '[· · ~ ·]', '[· · · ~]', '[· · ~ ·]', '[· ~ · ·]']
+
+const signal = { loading: null, notice: null, tone: null, timer: undefined, frameIdx: 0 }
+
+function syncSignalMode() {
+  const box = document.getElementById('signal')
+  if (!box || box.hidden) return
+  const hasOutput = (document.getElementById('output')?.childElementCount ?? 0) > 0
+  box.dataset.mode = hasOutput ? 'bar' : 'center'
+}
+
+function renderSignal() {
+  const box = document.getElementById('signal')
+  if (!box) return
+  const art = box.querySelector('.signal-art')
+  const caption = box.querySelector('.signal-label')
+  const activeTone = signal.loading ? 'loading' : signal.notice ? 'quiet' : null
+  const label = signal.loading ?? signal.notice ?? ''
+
+  if (!activeTone) {
+    clearInterval(signal.timer)
+    signal.timer = undefined
+    signal.tone = null
+    box.hidden = true
     return
   }
-  loadingEnds()
-  const node = document.createElement('p')
-  node.className = 'loading'
-  node.setAttribute('role', 'status')
-  node.setAttribute('aria-live', 'polite')
-  const art = document.createElement('span')
-  art.className = 'loading-art'
-  art.setAttribute('aria-hidden', 'true')
-  const caption = document.createElement('span')
-  caption.className = 'loading-label'
-  caption.textContent = label || 'tuning in'
-  node.append(art, caption)
-  output.appendChild(node)
-  if (stillness.matches) {
-    art.textContent = loadingFrames[3]
-    loader = { node, art, caption, timer: undefined }
-    return
+
+  const frames = activeTone === 'loading' ? loadingFrames : quietFrames
+  const intervalMs = activeTone === 'loading' ? 120 : 260
+  const hasOutput = (document.getElementById('output')?.childElementCount ?? 0) > 0
+  box.dataset.mode = hasOutput ? 'bar' : 'center'
+  box.dataset.tone = activeTone
+  caption.textContent = label
+  box.hidden = false
+
+  if (signal.tone !== activeTone) {
+    clearInterval(signal.timer)
+    signal.timer = undefined
+    signal.tone = activeTone
+    signal.frameIdx = 0
+    if (stillness.matches) {
+      art.textContent = frames[Math.min(3, frames.length - 1)]
+    } else {
+      art.textContent = frames[0]
+      signal.timer = setInterval(() => {
+        signal.frameIdx = (signal.frameIdx + 1) % frames.length
+        art.textContent = frames[signal.frameIdx]
+      }, intervalMs)
+    }
   }
-  let frameIdx = 0
-  art.textContent = loadingFrames[0]
-  loader = {
-    node,
-    art,
-    caption,
-    timer: setInterval(() => {
-      frameIdx = (frameIdx + 1) % loadingFrames.length
-      art.textContent = loadingFrames[frameIdx]
-    }, 120),
-  }
+}
+
+function loadingBegins(_output, label) {
+  const text = typeof _output === 'string' ? _output : label
+  signal.loading = text || 'tuning in'
+  renderSignal()
 }
 function loadingUpdate(label) {
-  if (loader && label) loader.caption.textContent = label
+  if (!signal.loading || !label) return
+  signal.loading = label
+  renderSignal()
 }
 function loadingEnds() {
-  if (!loader) return
-  clearInterval(loader.timer)
-  loader.node.remove()
-  loader = undefined
+  if (!signal.loading) return
+  signal.loading = null
+  renderSignal()
+}
+function signalNotice(label) {
+  if (!label) return
+  signal.notice = label
+  renderSignal()
+}
+function signalClearNotice() {
+  if (!signal.notice) return
+  signal.notice = null
+  renderSignal()
+}
+function signalReset() {
+  signal.loading = null
+  signal.notice = null
+  renderSignal()
 }
 
 // The Songs. Every Song received is in the Archive, with its words; anyone
@@ -2479,7 +2520,7 @@ function stopListening() {
   for (const loop of loops.splice(0)) clearInterval(loop)
   generation++
   bridgeEnds()
-  loadingEnds()
+  signalReset()
   rezzy.away()
   document.querySelectorAll('#output .dj').forEach((node) => node.remove())
   // abandon any preloads still in flight so they never leak into `songs` after switching modes
@@ -2820,7 +2861,7 @@ async function listenAgain(output, audioContext) {
   if (mine !== generation) return
   if (!ready) {
     loadingEnds()
-    weather(output, 'the radio is quiet')
+    signalNotice('the radio is quiet')
     return
   }
   if (!ready.aired) {
@@ -2894,8 +2935,7 @@ async function listenAgain(output, audioContext) {
 // Listening, for as long as the page is open. Every few seconds the Radio is
 // asked what plays and what comes; many times a second, the page catches up
 // with the Tactus. If the Radio cannot be reached, the page goes on with
-// what it already has, and asks again.
-const quiet = '~ the radio is quiet ~'
+// what it already has, shows a quiet signal notice on `#signal`, and asks again.
 const breath = '~ the song holds its breath ~'
 
 /**
@@ -3158,12 +3198,12 @@ async function listenLive(output, audioContext) {
       const tactus = await askRadio()
       if (mine !== generation) return
       heard = true
+      signalClearNotice()
       for (const airing of [tactus.playing, tactus.next]) if (airing) prepare(airing)
       forget()
     } catch {
       loadingEnds()
-      if (said !== quiet) weather(output, quiet.slice(2, -2))
-      said = quiet
+      signalNotice('the radio is quiet')
     }
   }
   await ask()

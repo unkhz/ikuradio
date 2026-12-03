@@ -176,23 +176,57 @@ p.weather {
   font-weight: 600;
 }
 
-p.loading {
+#signal {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
   display: flex;
-  flex-direction: column;
-  gap: 0.35em;
+  align-items: center;
+  gap: 0.65rem;
   font-family: var(--font-matrix);
   font-variation-settings: 'ROND' 100;
   white-space: pre;
 }
-p.loading .loading-art {
+#signal[hidden] {
+  display: none;
+}
+#signal[data-mode='center'] {
+  inset: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4em;
+  padding: 2rem;
+  text-align: center;
+}
+#signal[data-mode='bar'] {
+  top: 1.35rem;
+  left: 1.5rem;
+  max-width: calc(100vw - 6.5rem);
+  padding: 0.4rem 0.85rem;
+  border: 2px dotted #1b3a32;
+  border-radius: 0.55rem;
+  background: rgba(7, 20, 18, 0.88);
+  backdrop-filter: blur(6px);
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+#signal .signal-art {
   color: var(--glow);
   letter-spacing: 0.08em;
   text-shadow: 0 0 14px rgba(245, 196, 105, 0.35), 0 1px 8px rgba(7, 20, 18, 0.9);
+  flex-shrink: 0;
 }
-p.loading .loading-label {
+#signal[data-tone='quiet'] .signal-art {
+  color: var(--weather);
+  text-shadow: none;
+}
+#signal .signal-label {
   font-size: 0.72em;
   color: var(--weather);
   white-space: normal;
+}
+#signal[data-mode='bar'] .signal-label {
+  font-size: 0.95em;
 }
 
 #rezzy {
@@ -973,6 +1007,12 @@ body.promoted #status {
   #status {
     font-size: clamp(1.05rem, 4.2vw, 1.25rem);
     padding: 0.55rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
+  }
+  #signal[data-mode='bar'] {
+    top: 1rem;
+    left: 0.85rem;
+    max-width: calc(100vw - 5.2rem);
+    font-size: 0.85rem;
   }
   #offered {
     font-size: 0.95em;

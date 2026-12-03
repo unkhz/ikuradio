@@ -167,20 +167,55 @@
         color: #9aaaa4;
         font-weight: 600;
       }
-      p.loading {
+      /* separate receiver-signal layer: loading animation & connection status,
+         always decoupled from `#output` so choppy connections never break lyric flow */
+      #signal {
+        position: fixed;
+        z-index: 3;
+        pointer-events: none;
         display: flex;
-        flex-direction: column;
-        gap: 0.35em;
+        align-items: center;
+        gap: 0.65rem;
         white-space: pre;
       }
-      p.loading .loading-art {
+      #signal[hidden] {
+        display: none;
+      }
+      #signal[data-mode='center'] {
+        inset: 0;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.4em;
+        padding: 2rem;
+        text-align: center;
+      }
+      #signal[data-mode='bar'] {
+        top: 1.35rem;
+        left: 1.5rem;
+        max-width: calc(100vw - 6.5rem);
+        padding: 0.4rem 0.85rem;
+        border: 2px dotted #24323f;
+        border-radius: 0.55rem;
+        background: rgba(11, 16, 22, 0.88);
+        backdrop-filter: blur(6px);
+        font-size: 0.92rem;
+        line-height: 1.3;
+      }
+      #signal .signal-art {
         color: var(--glow);
         letter-spacing: 0.08em;
+        flex-shrink: 0;
       }
-      p.loading .loading-label {
+      #signal[data-tone='quiet'] .signal-art {
+        color: var(--weather);
+      }
+      #signal .signal-label {
         font-size: 0.72em;
         color: var(--weather);
         white-space: normal;
+      }
+      #signal[data-mode='bar'] .signal-label {
+        font-size: 0.95em;
       }
       /* the edge of the page: the Song, and the iteration as a side note */
       /* a DJ, while a Song's intro plays: drawn in the same dots as the page */
@@ -938,6 +973,12 @@
           font-size: clamp(1.05rem, 4.2vw, 1.25rem);
           padding: 0.55rem 1rem calc(0.7rem + env(safe-area-inset-bottom));
         }
+        #signal[data-mode='bar'] {
+          top: 1rem;
+          left: 0.85rem;
+          max-width: calc(100vw - 5.2rem);
+          font-size: 0.85rem;
+        }
         #offered {
           font-size: 0.95em;
         }
@@ -994,6 +1035,10 @@
     <p id="about" class="visually-hidden">A lost receiver, adrift online, still tuned to a song that never ends.</p>
     <canvas id="space" aria-hidden="true"></canvas>
     <div id="output"></div>
+    <div id="signal" data-nosnippet hidden role="status" aria-live="polite">
+      <span class="signal-art" aria-hidden="true"></span>
+      <span class="signal-label"></span>
+    </div>
     <canvas id="rezzy" width="120" height="114" hidden aria-hidden="true"></canvas>
     <div id="status" data-nosnippet></div>
     <div id="controls" data-nosnippet>
