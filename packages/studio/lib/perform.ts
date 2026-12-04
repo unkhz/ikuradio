@@ -621,8 +621,8 @@ export async function perform(
   /**
    * Performs one fast-paced rhythmic spoken-word (`flow`) line using `uni`'s
    * speech rules through Chimera's `notes` engine: zero vibrato, crisp consonants,
-   * beat-locked bar lengths, non-rising intra-word F0 declination, and optional
-   * deep hype-voice rhyme punches on the final 1–2 words.
+   * continuous elastic cadence across barlines, non-rising intra-word F0 declination,
+   * and optional deep hype-voice rhyme punches on the final 1–2 words.
    */
   const flowLine = async (
     part: string,
@@ -633,8 +633,12 @@ export async function perform(
     parameters?: Readonly<Record<string, number>>,
     voice?: Readonly<Record<string, number | string>>,
     regionIndex?: number,
+    preResolvedSyls?: Awaited<ReturnType<typeof resolveAllSyllables>>,
+    sectionBeat = 0,
+    isLastLine = index >= lineCount - 1,
+    preScored?: ReturnType<typeof scoreFlowLine>,
   ): Promise<Omit<SungLine, 'at'>> => {
-    const baseSyls = await resolveAllSyllables(line, lang).catch(() => undefined)
+    const baseSyls = preResolvedSyls ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
     if (!baseSyls?.length) {
       return speakLine(part, index, line, parameters, voice, regionIndex)
     }
@@ -644,19 +648,23 @@ export async function perform(
     const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
     const leadKey = keyFor(lead.body, mood.character.mode)
     const sectionSeed = `${song.number}:${iteration}:${part}:${regionIndex ?? 0}`
-    const scored = scoreFlowLine({
-      lyrics: line,
-      syllables: baseSyls,
-      bpm,
-      body: lead.body,
-      tonic: leadKey.tonic,
-      lang,
-      pace: parameters?.pace ?? 1.0,
-      lineIndex: index,
-      lineCount,
-      seed: sectionSeed,
-      variant: songFlowVariant,
-    })
+    const scored =
+      preScored ??
+      scoreFlowLine({
+        lyrics: line,
+        syllables: baseSyls,
+        bpm,
+        body: lead.body,
+        tonic: leadKey.tonic,
+        lang,
+        pace: parameters?.pace ?? 1.0,
+        lineIndex: index,
+        lineCount,
+        sectionBeat,
+        isLastLine,
+        seed: sectionSeed,
+        variant: songFlowVariant,
+      })
 
     const leadThroat = applyVoiceTone(throatForBreath(lead.throat, breathPreset), settings.voice?.lead)
     const leadTake: Take = {
@@ -967,13 +975,46 @@ export async function perform(
       )
       continue
     }
-    for (const { line, index } of writtenLines) {
-      if (part === 'flow') {
-        const key = lineKey(part, index, line, `${scope || 'base'}@r${s}`)
-        if (!takes.has(key)) takes.set(key, flowLine(part, index, line, writtenLines.length, bpm, parameters, voice, s))
+    if (part === 'flow') {
+      // Score the entire `flow` section sequentially with a rolling `sectionBeat` cursor so
+      // lines enjamb continuously across barlines and only the final line snaps to a bar boundary.
+      const resolvedAll = await Promise.all(writtenLines.map(({ line }) => resolveAllSyllables(line, lang).catch(() => undefined)))
+      const voices = singersOf(part, voice)
+      const lead = voices[0]!
+      const leadKey = keyFor(lead.body, mood.character.mode)
+      const sectionSeed = `${song.number}:${iteration}:${part}:${s}`
+      let sectionBeat = 0
+      for (let i = 0; i < writtenLines.length; i++) {
+        const { line, index } = writtenLines[i]!
+        const baseSyls = resolvedAll[i]
+        const isLastLine = i === writtenLines.length - 1
+        const preScored = baseSyls?.length
+          ? scoreFlowLine({
+              lyrics: line,
+              syllables: baseSyls,
+              bpm,
+              body: lead.body,
+              tonic: leadKey.tonic,
+              lang,
+              pace: parameters?.pace ?? 1.0,
+              lineIndex: index,
+              lineCount: writtenLines.length,
+              sectionBeat,
+              isLastLine,
+              seed: sectionSeed,
+              variant: songFlowVariant,
+            })
+          : undefined
+        if (preScored) sectionBeat += preScored.beats
+        const key = lineKey(part, index, line, `${scope || 'base'}@r${s}@b${Math.round(sectionBeat * 4)}`)
+        if (!takes.has(key)) {
+          takes.set(key, flowLine(part, index, line, writtenLines.length, bpm, parameters, voice, s, baseSyls, sectionBeat - (preScored?.beats ?? 0), isLastLine, preScored))
+        }
         order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
-        continue
       }
+      continue
+    }
+    for (const { line, index } of writtenLines) {
       const key = lineKey(part, index, line, scope)
       if (!takes.has(key)) takes.set(key, sing(part, index, line, fits.get(key)!, written.get(key), bpm, key, explicit, voice, s))
       order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))

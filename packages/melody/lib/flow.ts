@@ -1,18 +1,21 @@
 // Rhythmic spoken-word ("flow") scoring engine, adapted from `music/uni`'s speech
 // rules for both English and Finnish across male, female, and child vocal bodies.
 //
-// Renders fast, beat-locked speech through Chimera's `notes` engine (rather than
-// slow ungridded `speak`), combining:
+// Renders fast, free-flowing beat-pocket speech through Chimera's `notes` engine:
 // - zero vibrato and crisp consonant articulation (`onsetShare`, tightened stops
 //   with `shortRamp` + `vot: 0.010`, clamped long consonants, tight diphthongs),
-// - fast speech-pace rhythmic pockets (~65–145 ms/syl) with hard open-short-vowel
-//   ceilings (including Finnish vowel hiatus) so speech never sounds drawled/sung,
+// - continuous enjambed flow across barlines (NO robotic line-pause-line-pause!),
+//   with only the final line of a section snapping cumulative beats to the bar,
+// - elastic rhythm alternating rapid staccato short-word bursts (68–100 ms/syl)
+//   with weighted, leaned anchor words (160–265 ms) while keeping Finnish hiatus
+//   and short open vowels crisp so speech never sounds sung,
+// - unexpected mid-line caesuras / beat-pocket drops (after a short opener jab or
+//   right before a punchword) and non-periodic breath pockets,
 // - narrow body-adaptive speaking register with strictly non-rising intra-word
 //   declination and natural clause/sentence F0 cadences,
-// - an optional deep hype / call-and-response voice punching ONLY the final 1–2
-//   rhyming words of a line, staggered slightly behind the pocket in staccato hits,
-// - deterministic per-Song variance (pocket style, pickup feel, cadence slope,
-//   hype density) so the arrangement evolves across decillion years.
+// - optional deep hype / call-and-response voice punching ONLY the final 1–2
+//   rhyming words, staggered slightly behind the pocket in staccato hits,
+// - deterministic per-Song variance so the flow evolves across decillion years.
 
 import type { PhonemeSegment, PhonemeSyllable, Score, Singer, VoiceLang } from '../index.js'
 import { wrongness } from './wrongness.js'
@@ -22,6 +25,12 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000
 const round4 = (x: number) => Math.round(x * 10000) / 10000
 
 const UNVOICED_STOPS = new Set(['p', 't', 't̪', 'k'])
+
+/** Short function words that naturally fly past quickly in conversational rap flow. */
+const FAST_WORDS = new Set([
+  'a', 'an', 'the', 'in', 'on', 'at', 'to', 'of', 'for', 'and', 'or', 'but', 'as', 'by', 'it', 'is', 'be', 'my', 'we', 'no', 'so', 'up', 'if', 'its', 'his', 'her', 'our', 'with', 'from', 'that', 'this',
+  'ja', 'se', 'on', 'ei', 'et', 'en', 'kun', 'tai', 'jos', 'nyt', 'niin', 'vain', 'sen', 'mä', 'sä', 'me', 'te', 'ne',
+])
 
 /** True if `ipa` represents a long vowel or diphthong (2+ vowel symbols or length mark). */
 function isLongVowel(ipa: string): boolean {
@@ -85,12 +94,16 @@ export type FlowVariant = {
   paceScale: number
   /** Groove subdivision feel: straight 16ths, swung boom-bap, or nimble triplet bounce. */
   pocket: 'tight' | 'swung' | 'triplet'
-  /** Probability of an anacrusis / syncopated pickup rest before a line (0..0.6). */
+  /** Probability of an anacrusis / syncopated pickup rest before a line (0..0.55). */
   pickupRate: number
   /** How often the hype voice punches rhyme endings (0 = solo MC, 0.45 = couplets, 0.85 = heavy hype). */
   hypeDensity: number
   /** Slight pitch-register personality shift within the body's speaking band (-1.0..+1.0 st). */
   registerShift: number
+  /** How strongly the MC alternates stretched anchor words against rapid-fire bursts (0.6..1.4). */
+  elasticity: number
+  /** How often unexpected mid-line caesuras / beat drops occur (0.28..0.68). */
+  caesuraRate: number
 }
 
 /** Deterministic Song-level flow personality so every Song on `the-cypher` has its own pocket. */
@@ -99,12 +112,14 @@ export function flowVariantOf(seed: string): FlowVariant {
   const pocketRoll = rand()
   const pocket: FlowVariant['pocket'] = pocketRoll < 0.4 ? 'swung' : pocketRoll < 0.75 ? 'tight' : 'triplet'
   const paceScale = round3(0.9 + rand() * 0.26)
-  const pickupRate = round3(0.12 + rand() * 0.48)
+  const pickupRate = round3(0.1 + rand() * 0.42)
   // Full variance spectrum: ~25% solo/minimal hype, ~45% couplet hype, ~30% heavy hype
   const hypeRoll = rand()
   const hypeDensity = hypeRoll < 0.25 ? 0 : hypeRoll < 0.7 ? round3(0.42 + rand() * 0.2) : round3(0.75 + rand() * 0.2)
   const registerShift = round3((rand() - 0.5) * 1.8)
-  return { paceScale, pocket, pickupRate, hypeDensity, registerShift }
+  const elasticity = round3(0.75 + rand() * 0.65)
+  const caesuraRate = round3(0.32 + rand() * 0.36)
+  return { paceScale, pocket, pickupRate, hypeDensity, registerShift, elasticity, caesuraRate }
 }
 
 /** Detects punctuation intent at the end of a line for natural speech F0 cadence. */
@@ -128,22 +143,26 @@ export type FlowLineOptions = {
   lang?: VoiceLang
   /** Part-level pace parameter (`0.6..1.4`, default `1`). */
   pace?: number
-  /** Line index inside the section (for couplet alternation and cadence). */
+  /** Line index inside the section (for elastic gear shifts and cadence). */
   lineIndex?: number
-  /** Total lines in the section (final line drops deeper like a punchline). */
+  /** Total lines in the section (final line snaps section total to a bar boundary). */
   lineCount?: number
-  /** Deterministic seed for this line. */
+  /** Cumulative beats already elapsed in this `flow` section before this line (enables continuous enjambment across barlines!). */
+  sectionBeat?: number
+  /** True for the final line of a `flow` section so the total section ends cleanly on a bar boundary. */
+  isLastLine?: boolean
+  /** Deterministic seed for this line/section. */
   seed: string
   /** Optional Song-level flow variant (computed from `seed` if omitted). */
   variant?: FlowVariant
 }
 
 export type FlowScored = {
-  /** Lead MC Chimera `Score` (zero vibrato, exact bar-locked beats, styled syllables). */
+  /** Lead MC Chimera `Score` (zero vibrato, crisp styled syllables, elastic free-flowing timing). */
   lead: Score
-  /** Exact total beats (always a positive multiple of 4 beats = 1 bar). */
+  /** Exact total beats for this line (fractional quarter-beats mid-section for enjambment; bar-aligned on section end). */
   beats: number
-  /** Word spans `[startNoteIdx, endNoteIdx, startBeat, endBeat]` for hype-voice slicing. */
+  /** Word spans `[startSyl, endSyl, startBeat, endBeat]` for hype-voice slicing. */
   wordSpans: {
     startSyl: number
     endSyl: number
@@ -155,9 +174,13 @@ export type FlowScored = {
 }
 
 /**
- * Scores one rhythmic spoken-word line into a beat-locked Chimera `Score` with
- * `uni`'s fast-speech timing, consonant crispness, short-vowel guards, and
- * non-rising intra-word F0 declination.
+ * Scores one free-flowing rhythmic spoken-word line into a Chimera `Score`:
+ * - Enjambs continuously across barlines (NO forced 4-bar `line - pause - line - pause` cycle!)
+ * - Alternates quick staccato short-word bursts (68–100 ms/syl) with stretched,
+ *   leaning anchor words (160–265 ms) for organic hip-hop phrasing
+ * - Drops unexpected mid-line caesuras / beat-pocket pauses at non-periodic points
+ * - Snaps the final line of the section cleanly to an integer bar boundary so
+ *   drums and bass resolve right onto bar 1 of the next section.
  */
 export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
   const {
@@ -170,6 +193,8 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
     pace = 1,
     lineIndex = 0,
     lineCount = 4,
+    sectionBeat = 0,
+    isLastLine = lineIndex >= lineCount - 1,
     seed,
   } = opts
   const variant = opts.variant ?? flowVariantOf(seed)
@@ -189,18 +214,67 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
   }
   if (curWord.length) words.push(curWord)
 
-  // Compute natural fast-speech duration (seconds) for every syllable with short-vowel caps
+  // Pick a per-line elastic gear so consecutive lines shift rhythm naturally instead of marching identically
+  const gearRoll = rand()
+  const gear: 'sprint' | 'elastic' | 'laidback' =
+    gearRoll < 0.34 ? 'sprint' : gearRoll < 0.76 ? 'elastic' : 'laidback'
+  const gearPace = gear === 'sprint' ? 1.18 : gear === 'laidback' ? 0.86 : 1.0
+
+  // Classify each word as 'fast' (short/function burst), 'anchor' (stretched leaned word), or 'normal'
+  // so long weighted words deliberately alternate against brisk staccato clusters!
+  const wordRoles: ('fast' | 'normal' | 'anchor')[] = words.map((word, w) => {
+    const text = word.map((s) => s.text).join('').toLowerCase().replace(/[^\p{L}']/gu, '')
+    const isLastWord = w === words.length - 1
+    if (word.length === 1 && FAST_WORDS.has(text) && !isLastWord) return 'fast'
+    const hasLongOrCoda = word.some((s) => isLongVowel(s.nucleus.ipa) || (s.coda?.length ?? 0) > 0)
+    if (isLastWord && hasLongOrCoda && rand() < 0.62) return 'anchor'
+    if (word.length <= 2 && hasLongOrCoda && rand() < 0.24 * variant.elasticity) return 'anchor'
+    if (word.length >= 3 && rand() < 0.55) return 'fast' // multi-syllable tumbling bursts!
+    return 'normal'
+  })
+  // Prevent two consecutive anchors so long words genuinely alternate with short/fast clusters
+  for (let w = 1; w < wordRoles.length; w++) {
+    if (wordRoles[w] === 'anchor' && wordRoles[w - 1] === 'anchor') {
+      wordRoles[w] = 'normal'
+    }
+  }
+  // Guarantee at least 1 anchor word on longer elastic/laidback lines for clear long-vs-short contrast
+  if (words.length >= 4 && gear !== 'sprint' && !wordRoles.includes('anchor')) {
+    const pick = 1 + Math.floor(rand() * (words.length - 1))
+    const hasBody = words[pick]!.some((s) => isLongVowel(s.nucleus.ipa) || (s.coda?.length ?? 0) > 0)
+    if (hasBody) wordRoles[pick] = 'anchor'
+  }
+
+  // Pick 0 or 1 unexpected mid-line caesura (beat-pocket drop at a surprising word boundary, NOT at line end!)
+  let surpriseBreakWord = -1
+  if (words.length >= 4 && rand() < variant.caesuraRate) {
+    const modeRoll = rand()
+    if (modeRoll < 0.38) {
+      // Sharp 1–2 word opener jab, then sudden pocket drop ("Eyes wide — [drop] — I watch...")
+      surpriseBreakWord = rand() < 0.55 ? 0 : 1
+    } else if (modeRoll < 0.72) {
+      // Dramatic suspense drop right BEFORE the final punchword ("...cuts through — [drop] — wire.")
+      surpriseBreakWord = words.length - 2
+    } else {
+      // Asymmetric off-center mid-line cut
+      surpriseBreakWord = Math.min(words.length - 2, Math.max(1, Math.floor(words.length * (0.35 + rand() * 0.35))))
+    }
+  }
+
+  // Compute dynamic speech duration (seconds) for every syllable with short-vowel / Finnish hiatus guards
   const nSyl = syllables.length
   const rawDurs: number[] = new Array(nSyl).fill(0.1)
   const gapAfter: number[] = new Array(nSyl).fill(0)
 
   const minSylSec = 0.068
-  const baseUnstressed = (0.095 + (rand() - 0.5) * 0.012) / effectivePace
-  const baseStressed = (0.132 + (rand() - 0.5) * 0.016) / effectivePace
+  const speed = effectivePace * gearPace
+  const baseUnstressed = (0.088 + (rand() - 0.5) * 0.012) / speed
+  const baseStressed = (0.128 + (rand() - 0.5) * 0.018) / speed
 
   let idx = 0
   for (let w = 0; w < words.length; w++) {
     const word = words[w]!
+    const role = wordRoles[w]!
     const isLastWord = w === words.length - 1
     for (let j = 0; j < word.length; j++, idx++) {
       const syl = word[j]!
@@ -209,90 +283,112 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
       const longV = isLongVowel(syl.nucleus.ipa)
       const hasCoda = (syl.coda?.length ?? 0) > 0
       const hasHeavyOnset = (syl.onset?.length ?? 0) >= 2
+      const isPrimarySyl = stress >= 1 || j === 0
 
       // Hiatus check: open short vowel followed immediately by vowel-initial syllable
       const inHiatus =
         !longV && !hasCoda && next !== undefined && (next.onset?.length ?? 0) === 0
 
       let dur = stress >= 1 ? baseStressed : baseUnstressed
-      if (longV) dur *= 1.22
-      if (hasCoda) dur *= 1.14
-      if (hasHeavyOnset) dur *= 1.08
-      if (isLastWord && j === word.length - 1) dur *= 1.16
+      if (role === 'fast') {
+        dur *= 0.8
+      } else if (role === 'anchor' && isPrimarySyl && (longV || hasCoda)) {
+        // Deliberately leaned/stretched spoken anchor word contrasting against fast short bursts
+        dur *= (1.42 + rand() * 0.38) * Math.min(1.25, variant.elasticity)
+      }
+      if (longV) dur *= 1.18
+      if (hasCoda) dur *= 1.12
+      if (hasHeavyOnset) dur *= 1.07
+      if (isLastWord && j === word.length - 1 && role === 'anchor') dur *= 1.12
 
-      // Subtle rhythmic pocket quantization (16th / triplet / swung micro-feel)
+      // Loose rhythmic pocket pull (keeps groove without quantizing away speech elasticity)
       const unitSec = variant.pocket === 'triplet' ? beatSec / 3 : beatSec / 4
-      const snapTarget = clamp(Math.round(dur / (unitSec * 0.5)) * (unitSec * 0.5), minSylSec, 0.21)
-      dur = dur * 0.6 + snapTarget * 0.4
-      if (variant.pocket === 'swung' && idx % 2 === 1) dur *= 0.94
+      const snapTarget = clamp(Math.round(dur / (unitSec * 0.5)) * (unitSec * 0.5), minSylSec, 0.27)
+      dur = dur * 0.68 + snapTarget * 0.32
+      if (variant.pocket === 'swung' && idx % 2 === 1) dur *= 0.93
 
-      // Strict short-vowel ceilings from `build_uni.py` so speech never sounds sung/drawled
+      // Strict short-vowel / Finnish hiatus ceilings so speech NEVER sounds drawled or sung
       if (!longV && !hasCoda) {
         if (inHiatus) {
           dur = Math.min(dur, lang === 'fi' ? 0.094 : 0.105)
         } else if (syl.wordEnd) {
-          dur = Math.min(dur, 0.128)
+          dur = Math.min(dur, 0.13)
         } else {
-          dur = Math.min(dur, 0.136)
+          dur = Math.min(dur, 0.138)
         }
       } else {
-        dur = Math.min(dur, isLastWord && j === word.length - 1 ? 0.23 : 0.195)
+        // Stretched anchor words with long vowels / codas can lean up to ~265 ms without singing
+        const maxDur = role === 'anchor' && isPrimarySyl ? 0.265 : isLastWord && j === word.length - 1 ? 0.23 : 0.195
+        dur = Math.min(dur, maxDur)
       }
 
       rawDurs[idx] = Math.max(minSylSec, dur)
 
-      // Micro-pauses: clause punctuation gets a real breath gap; word-end short vowels stay crisp
+      // Mid-line pauses: punctuation breaths + unexpected caesura beat-pocket drops
       if (idx < nSyl - 1) {
-        if (syl.phraseEnd) {
-          gapAfter[idx] = clamp((0.15 + rand() * 0.08) / Math.sqrt(effectivePace), 0.14, 0.25)
-        } else if (syl.wordEnd && !longV && !hasCoda && rand() < 0.22) {
-          gapAfter[idx] = 0.068
+        const isWordFinal = j === word.length - 1
+        if (isWordFinal && w === surpriseBreakWord) {
+          // Unexpected caesura: sudden 0.24–0.52s drop right in the middle of the bar!
+          gapAfter[idx] = clamp((0.25 + rand() * 0.27) / Math.sqrt(effectivePace), 0.22, 0.54)
+        } else if (syl.phraseEnd) {
+          // Punctuation breath — varied between quick crisp catch (0.14s) and airy pause (0.34s)
+          gapAfter[idx] = clamp((0.14 + rand() * 0.2) / Math.sqrt(effectivePace), 0.13, 0.36)
+        } else if (isWordFinal && role === 'anchor' && rand() < 0.32) {
+          // Subtle beat breath after a heavy anchor word
+          gapAfter[idx] = 0.085 + rand() * 0.065
         }
       }
     }
   }
 
-  // Optional syncopated pickup rest before syllable 0 (beat 1.0, 1.25, or 1.5)
+  // Optional syncopated entry pickup on line 0 or after an airy drop (never repetitive)
   let leadRestBeats = 0
-  if (rand() < variant.pickupRate) {
-    leadRestBeats = rand() < 0.55 ? 0.25 : 0.5
+  if ((lineIndex === 0 || rand() < variant.pickupRate * 0.55) && rand() < variant.pickupRate) {
+    leadRestBeats = rand() < 0.5 ? 0.25 : 0.5
   }
   const leadRestSec = leadRestBeats * beatSec
 
-  // Decide exact bar count (integer multiple of 4 beats so drums + bass stay locked!)
+  // Decide organic, non-periodic trailing breath / seam duration — NO forced 4-bar box per line!
   const speechSec = rawDurs.reduce((a, b) => a + b, 0) + gapAfter.reduce((a, b) => a + b, 0)
-  // Leave a clean breath / hype-turnaround gap at the end of the line (>= 0.45s when possible)
-  const wantedSec = leadRestSec + speechSec + 0.55
-  const barSec = 4 * beatSec
-  let bars = Math.max(1, Math.ceil(wantedSec / barSec))
-  // Most normal lines sit in a punchy 2-bar pocket; only very sparse (<=4 syl) take 1 bar
-  if (nSyl >= 5 && bars < 2) bars = 2
-  if (bars > 4) bars = 4
-  const totalBeats = bars * 4
-  const totalSec = totalBeats * beatSec
+  const rawBeats = (leadRestSec + speechSec) / beatSec
 
-  // If a very dense line would crowd the end of `bars`, gently compress durations above `minSylSec`
-  const maxSpeechBudget = totalSec - leadRestSec - 0.18
-  if (speechSec > maxSpeechBudget && speechSec > 0) {
-    const scale = maxSpeechBudget / speechSec
-    for (let i = 0; i < nSyl; i++) {
-      rawDurs[i] = Math.max(minSylSec, rawDurs[i]! * scale)
-      gapAfter[i] = gapAfter[i]! > 0 ? Math.max(0.065, gapAfter[i]! * scale) : 0
+  let totalBeats: number
+  if (isLastLine) {
+    // Final line of the `flow` section snaps cumulative section beats to an exact integer bar (multiple of 4)
+    // with at least 0.35s breath so drums/bass transition cleanly onto bar 1 of the next section.
+    const minEndBeats = sectionBeat + rawBeats + Math.max(0.35 / beatSec, 0.5)
+    const sectionEndBars = Math.max(1, Math.ceil(minEndBeats / 4))
+    totalBeats = round4(sectionEndBars * 4 - sectionBeat)
+  } else {
+    // Free-flowing continuous cadence across barlines:
+    // ~65% enjamb straight into the next line (tight 0.10–0.26s catch breath),
+    // ~20% syncopated off-beat seam (0.30–0.55s),
+    // ~15% unexpected airy pocket drop (0.85–1.8s letting beat+bass breathe alone!).
+    const seamRoll = rand()
+    let tailSec: number
+    if (seamRoll < 0.65) {
+      tailSec = 0.1 + rand() * 0.16
+    } else if (seamRoll < 0.85) {
+      tailSec = 0.3 + rand() * 0.25
+    } else {
+      tailSec = 0.85 + rand() * 0.95
     }
+    // Snap line length to a 16th-note (0.25 beat) grid so entries lock tightly to the pocket while crossing barlines freely
+    const wantedBeats = (leadRestSec + speechSec + tailSec) / beatSec
+    totalBeats = round4(Math.max(1.0, Math.ceil(wantedBeats * 4) / 4))
   }
 
   // Build natural speech-cadence F0 contour (non-rising intra-word declination)
   const [regLo, regHi] = SPEECH_REGISTER[body]
-  // Seat the speech floor gently near the tonic/5th pitch class inside the body's speaking band
   const tonicPc = ((tonic % 12) + 12) % 12
-  let anchor = regLo + 2.2 + variant.registerShift
-  let bestAnchor = anchor
+  const anchorCenter = regLo + 2.2 + variant.registerShift
+  let bestAnchor = anchorCenter
   let bestDist = 99
   for (const offset of [0, 7, 3]) {
     const pc = (tonicPc + offset) % 12
     for (let m = Math.floor(regLo); m <= Math.ceil(regHi); m++) {
       if (((m % 12) + 12) % 12 === pc) {
-        const d = Math.abs(m - anchor)
+        const d = Math.abs(m - anchorCenter)
         if (d < bestDist && m >= regLo + 0.8 && m <= regHi - 1.2) {
           bestDist = d
           bestAnchor = m
@@ -300,28 +396,29 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
       }
     }
   }
-  const baseMidi = clamp(anchor * 0.55 + bestAnchor * 0.45, regLo + 1.0, regHi - 1.2)
+  const baseMidi = clamp(anchorCenter * 0.55 + bestAnchor * 0.45, regLo + 1.0, regHi - 1.2)
   const punct = linePunctuation(lyrics)
   const isFinalLine = lineIndex >= lineCount - 1
-  const isEvenCoupletEnd = lineIndex % 2 === 1
 
   const midis: number[] = new Array(nSyl).fill(baseMidi)
   let sIdx = 0
   for (let w = 0; w < words.length; w++) {
     const word = words[w]!
+    const role = wordRoles[w]!
     const wordFrac = words.length > 1 ? w / (words.length - 1) : 0
     const isLastWord = w === words.length - 1
-    // Gentle line-wide declination: starts slightly energized, settles toward the bar end
-    const phraseSlope = (0.5 - wordFrac) * 1.45
+    const phraseSlope = (0.5 - wordFrac) * 1.4
+    const roleBoost = role === 'anchor' ? 0.7 : role === 'fast' ? -0.35 : 0
     const wordAccent =
-      (word[0]?.nucleus.stress ?? 1) >= 1 ? 0.55 + (rand() - 0.35) * 0.75 : -0.25 + (rand() - 0.5) * 0.5
+      roleBoost +
+      ((word[0]?.nucleus.stress ?? 1) >= 1 ? 0.45 + (rand() - 0.35) * 0.7 : -0.2 + (rand() - 0.5) * 0.45)
     let wordMidi = clamp(baseMidi + phraseSlope + wordAccent, regLo + 0.4, regHi)
 
     if (isLastWord) {
       if (punct === '?') {
         wordMidi = clamp(baseMidi + 0.35, regLo + 0.4, regHi)
-      } else if (isFinalLine || punct === '!' || punct === '.' || isEvenCoupletEnd) {
-        wordMidi = clamp(wordMidi - (isFinalLine ? 0.9 : 0.45), regLo, regHi)
+      } else if (isFinalLine || punct === '!' || punct === '.') {
+        wordMidi = clamp(wordMidi - (isFinalLine ? 0.95 : 0.45), regLo, regHi)
       }
     }
 
@@ -347,7 +444,7 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
         const drop = isLastWord
           ? isFinalLine
             ? 1.15
-            : punct === '.' || punct === '!' || isEvenCoupletEnd
+            : punct === '.' || punct === '!'
               ? 0.85
               : 0.4
           : prevHiatus
@@ -417,14 +514,17 @@ export function scoreFlowLine(opts: FlowLineOptions): FlowScored {
     }
   }
 
-  // Pad trailing bar rest so every line aligns cleanly to exact integer bars
+  // Pad trailing rest cleanly to `totalBeats`
   const used = notes.reduce((sum, [, b]) => sum + b, 0)
   const rem = round4(totalBeats - used)
   if (rem > 0.0005) {
     notes.push([0, rem])
   } else if (rem < -0.0005 && notes.length > 0) {
-    const last = notes[notes.length - 1]!
-    last[1] = round4(Math.max(minSylSec / beatSec, last[1] + rem))
+    // Expand `totalBeats` by 0.25-beat steps rather than squeezing syllables if rounding overshot
+    const extra = Math.ceil(-rem * 4) / 4
+    totalBeats = round4(totalBeats + extra)
+    const pad = round4(totalBeats - used)
+    if (pad > 0.0005) notes.push([0, pad])
   }
 
   return {
@@ -456,9 +556,9 @@ export type HypeLineOptions = {
 /**
  * Builds `uni`'s signature Hype-Man / Call-and-Response track for a `flow` line:
  * punches ONLY the final 1–2 rhyming words (2–5 syllables), staggered +35–48 ms
- * behind the lead pocket, compressed to 82–88% staccato lengths, in a deeper
+ * behind the lead pocket, compressed to 80–86% staccato lengths, in a deeper
  * grounded register (~5–6 st below lead, or male chest floor under female lead),
- * zero vibrato, padded to the exact same bar total as the lead line.
+ * zero vibrato, padded to the exact same beat total as the lead line.
  */
 export function buildHypeScore(opts: HypeLineOptions): Score | undefined {
   const { scored, syllables, lyrics, bpm, hypeBody, leadBody, tonic, lang = 'en', seed } = opts
@@ -483,10 +583,10 @@ export function buildHypeScore(opts: HypeLineOptions): Score | undefined {
   const sliceCount = endSyl - startSyl
   if (sliceCount < 1 || sliceCount > 6) return undefined
 
-  // Stagger +35–48 ms behind the lead pocket
-  const lagBeats = (0.036 + rand() * 0.012) / beatSec
+  // Stagger +34–46 ms behind the lead pocket
+  const lagBeats = (0.034 + rand() * 0.012) / beatSec
   const enterBeats = round4(startBeatBase + lagBeats)
-  if (enterBeats >= scored.beats - 0.15) return undefined
+  if (enterBeats >= scored.beats - 0.14) return undefined
 
   // Deep grounded hype register (~5–6 st below lead, clamped into hypeBody's low chest range)
   const [hypeLo, hypeHi] = SPEECH_REGISTER[hypeBody]
@@ -495,7 +595,6 @@ export function buildHypeScore(opts: HypeLineOptions): Score | undefined {
     hypeBody === leadBody
       ? leadLastMidi - (4.8 + rand() * 1.4)
       : Math.min(leadLastMidi - 5.5, hypeLo + 2.0)
-  // Subtle pull toward tonic pitch class in hype chest range
   const tonicPc = ((tonic % 12) + 12) % 12
   let tonicAnchor = rawTarget
   let bestDist = 99
@@ -507,7 +606,7 @@ export function buildHypeScore(opts: HypeLineOptions): Score | undefined {
   }
   const hypeBase = clamp(rawTarget * 0.55 + tonicAnchor * 0.45, hypeLo - 2.0, hypeHi - 2.0)
 
-  const compress = 0.82 + rand() * 0.06
+  const compress = 0.8 + rand() * 0.06
   const notes: [number, number][] = []
   const hypeSyls: PhonemeSyllable[] = []
   if (enterBeats > 0) notes.push([0, enterBeats])
@@ -523,7 +622,6 @@ export function buildHypeScore(opts: HypeLineOptions): Score | undefined {
     const durSec = clamp(rawSliceDurs[i]! * compress, 0.065, 0.175)
     const noteBeats = round4(durSec / beatSec)
     if (used + noteBeats > scored.beats - 0.02) break
-    // Descending punchline weight
     if (i > 0) curMidi = Math.max(hypeLo - 2.5, curMidi - (0.45 + rand() * 0.35))
     notes.push([round3(curMidi), noteBeats])
     used += noteBeats

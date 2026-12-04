@@ -14,7 +14,7 @@ class Flow extends Part {
   readonly ending = 'half'
   readonly lines = 6
   readonly instruction =
-    'Write crisp, fast-paced rhythmic spoken-word couplets meant to ride a beat — tight internal and end rhymes, vivid concrete imagery, natural punchy speech phrasing, mixing brisk dense lines with occasional short sharp hits.'
+    'Write free-flowing rhythmic spoken-word lines meant to ride continuously across a beat — alternate short punchy bursts (3–6 words) with longer tumbling lines, weave internal and slant rhymes, enjamb across line breaks instead of rigid identical couplets, and drop surprising pauses mid-thought.'
   readonly parameters = Type.Object({
     lines: Type.Integer({ minimum: 2, maximum: 12, default: 6, description: 'How many rhythmic spoken-word lines to deliver' }),
     wordiness: wordiness(),
@@ -25,13 +25,12 @@ class Flow extends Part {
 
   measure({ line, tempo, parameters }: LineContext): LineMeasure {
     const { wordiness: w = 0.75, pace = 1.0 } = this.given(parameters)
-    // Two-bar spoken pocket (8 beats): fast speech holds ~8–18 syllables cleanly
+    // Free-flowing continuous pocket: deliberately alternate short punchy lines with longer cascading runs
     const tempoScale = Math.max(0.78, Math.min(1.18, 88 / Math.max(60, tempo)))
     const scale = pace * tempoScale
-    // Vary target gently across couplets so lines breathe rather than marching identically
-    const breathDip = line % 4 === 3 ? 0.82 : 1.0
-    const target = Math.max(5, Math.min(18, Math.round((6 + w * 9) * scale * breathDip)))
-    const most = Math.max(target + 3, Math.min(22, Math.round((9 + w * 11) * scale)))
+    const shapeWave = [1.05, 0.62, 1.18, 0.85, 0.55, 1.12][line % 6]!
+    const target = Math.max(4, Math.min(19, Math.round((5 + w * 9.5) * scale * shapeWave)))
+    const most = Math.max(target + 4, Math.min(24, Math.round((8 + w * 12) * scale)))
     return { target, most, grows: false }
   }
 

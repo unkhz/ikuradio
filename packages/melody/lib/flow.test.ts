@@ -57,7 +57,7 @@ describe('fast rhythmic spoken-word engine (flow)', () => {
       seed: 'fi-flow-test',
     })
 
-    // Exact bar-locked beats (multiple of 4)
+    // Final line of section snaps cleanly to an integer bar (multiple of 4 beats)
     const sumBeats = scored.lead.notes.reduce((s, [, b]) => s + b, 0)
     expect(scored.beats % 4).toBe(0)
     expect(sumBeats).toBeCloseTo(scored.beats, 3)
@@ -134,5 +134,72 @@ describe('fast rhythmic spoken-word engine (flow)', () => {
     expect(pockets.size).toBe(3)
     expect(soloCount).toBeGreaterThan(2)
     expect(hypeCount).toBeGreaterThan(15)
+  })
+
+  it('flows continuously across barlines without line-pause-line-pause, alternates short/long word durations, and lands section total on a bar', () => {
+    const sampleLine = (): PhonemeSyllable[] => [
+      mkSyl('in', [], 'ɪ', ['n'], { stress: 0, wordEnd: true }),
+      mkSyl('the', ['ð'], 'ə', [], { stress: 0, wordEnd: true }),
+      mkSyl('dark', ['d'], 'ɑː', ['ɹ', 'k'], { stress: 1, wordEnd: true }),
+      mkSyl('wire', ['w'], 'aɪ', ['ɹ'], { stress: 1, wordEnd: true }),
+      mkSyl('hum', ['h'], 'ʌ', ['m'], { stress: 1, wordEnd: true }),
+      mkSyl('breaks', ['b', 'ɹ'], 'eɪ', ['k', 's'], { stress: 1, wordEnd: true }),
+      mkSyl('o', [], 'oʊ', [], { stress: 1 }),
+      mkSyl('pen', ['p'], 'ə', ['n'], { stress: 0, wordEnd: true }),
+      mkSyl('now', ['n'], 'aʊ', [], { stress: 1, wordEnd: true, phraseEnd: true }),
+    ]
+
+    const bpm = 88
+    const beatSec = 60 / bpm
+    let sectionBeat = 0
+    let nonBarAlignedLines = 0
+    let tightEnjambedLines = 0
+    let midLinePauses = 0
+    let maxDurSec = 0
+    let minDurSec = 99
+
+    const linesCount = 8
+    for (let i = 0; i < linesCount; i++) {
+      const syls = sampleLine()
+      const scored = scoreFlowLine({
+        lyrics: 'In the dark wire hum breaks open now.',
+        syllables: syls,
+        bpm,
+        body: 'male',
+        tonic: 45,
+        lineIndex: i,
+        lineCount: linesCount,
+        sectionBeat,
+        isLastLine: i === linesCount - 1,
+        seed: 'elastic-section-test',
+      })
+      sectionBeat += scored.beats
+      if (i < linesCount - 1) {
+        if (Math.abs(scored.beats % 4) > 0.01) nonBarAlignedLines++
+        const lastNote = scored.lead.notes.at(-1)
+        const trailingRestSec = lastNote && lastNote[0] === 0 ? lastNote[1] * beatSec : 0
+        if (trailingRestSec < 0.7) tightEnjambedLines++
+      }
+      // Check for internal mid-line rests (excluding leading pickup rest and final trailing rest)
+      const internalRests = scored.lead.notes.slice(1, -1).filter(([m]) => m === 0)
+      midLinePauses += internalRests.length
+      for (const [m, b] of scored.lead.notes) {
+        if (m > 0) {
+          const sec = b * beatSec
+          if (sec > maxDurSec) maxDurSec = sec
+          if (sec < minDurSec) minDurSec = sec
+        }
+      }
+    }
+
+    // Cumulative section total lands squarely on a bar boundary (multiple of 4 beats)
+    expect(sectionBeat % 4).toBeCloseTo(0, 3)
+    // Individual lines enjamb freely across barlines rather than padding every line to 4/8 beats
+    expect(nonBarAlignedLines).toBeGreaterThanOrEqual(4)
+    expect(tightEnjambedLines).toBeGreaterThanOrEqual(4)
+    // Genuine elastic word-duration contrast (fast short bursts vs leaned anchor words)
+    expect(maxDurSec / minDurSec).toBeGreaterThan(1.8)
+    // Unexpected mid-line pauses appear inside lines (even with zero commas!)
+    expect(midLinePauses).toBeGreaterThanOrEqual(1)
   })
 })
