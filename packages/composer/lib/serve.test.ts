@@ -21,7 +21,7 @@ describe('the real parts and Arrangements', () => {
 
   it('answers every part, with its record, what it is, and its parameters with their ranges', async () => {
     const found = (await (await get(answer, '/parts.json')).json()) as { id: string; title: string; text: string; words: string; ending: string; parameters: { name: string; minimum?: number; maximum?: number; default?: number }[] }[]
-    expect(found.map(({ id }) => id).sort()).toEqual(['bridge', 'chorus', 'interlude', 'outro', 'pre-chorus', 'refrain', 'silence', 'spoken', 'verse'])
+    expect(found.map(({ id }) => id).sort()).toEqual(['bridge', 'chorus', 'flow', 'interlude', 'outro', 'pre-chorus', 'refrain', 'silence', 'spoken', 'verse'])
     const verse = found.find(({ id }) => id === 'verse')!
     expect(verse.title).toBeTruthy()
     expect(verse.text.length).toBeGreaterThan(20)
@@ -35,6 +35,7 @@ describe('the real parts and Arrangements', () => {
       'tempo-turns',
       'the-ascent',
       'the-clockwork',
+      'the-cypher',
       'the-long-breath',
       'the-nocturne',
       'the-song',
@@ -115,7 +116,7 @@ describe('POST /format and /tracks.json', () => {
 
   it('lists the Tracks, with what makes them and the parameters a Block of each may be given', async () => {
     const tracks = (await (await get(answer, '/tracks.json')).json()) as { id: string; heard: boolean; makes: unknown; parameters: { name: string; minimum?: number; maximum?: number }[] }[]
-    expect(tracks.map(({ id }) => id)).toEqual(['bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
+    expect(tracks.map(({ id }) => id)).toEqual(['bass', 'bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
     expect(tracks.find(({ heard }) => !heard)!.parameters).toEqual([])
     expect(tracks.find(({ id }) => id === 'bed')!.parameters.map(({ name }) => name).sort()).toEqual(['echo', 'echoBeats', 'fadeIn', 'fadeOut', 'filter', 'gain', 'pan', 'reverb'])
     expect(tracks.find(({ id }) => id === 'bed')!.parameters.find(({ name }) => name === 'gain')).toMatchObject({ minimum: 0, maximum: 2 })

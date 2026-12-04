@@ -32,11 +32,16 @@ onmessage = async ({ data }) => {
       score = performTake(take, plan, syllables)
     }
     let samples
+    const stripMeta = (s) => {
+      if (!s || s.delivery === undefined) return s
+      const { delivery: _delivery, ...rest } = s
+      return rest
+    }
     try {
-      samples = throat.sing(score, body)
+      samples = throat.sing(stripMeta(score), body)
     } catch (error) {
       if (!plan) throw error
-      samples = throat.sing(take, body)
+      samples = throat.sing(stripMeta(take), body)
     }
     postMessage({ job, samples }, [samples.buffer])
   } catch (error) {

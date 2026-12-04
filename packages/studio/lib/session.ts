@@ -41,6 +41,7 @@ export const takeOf = ({
   epilarynx,
   ventricular,
   body,
+  delivery,
 }: Take) => ({
   bpm,
   lyrics,
@@ -61,6 +62,7 @@ export const takeOf = ({
   ...(epilarynx !== undefined ? { epilarynx } : {}),
   ...(ventricular !== undefined ? { ventricular } : {}),
   ...(body !== undefined ? { body } : {}),
+  ...(delivery !== undefined ? { delivery } : {}),
 })
 
 /** A section's progression as the Session keeps it: the style and its numbers, and any chromatic/tonicization/modulation settings. */

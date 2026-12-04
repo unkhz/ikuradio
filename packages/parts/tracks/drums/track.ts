@@ -14,9 +14,9 @@ class Drums extends Track {
   readonly makes = { by: 'tribal or slow-trance percussion', from: 'the tempo map and mode' }
   readonly parameters = Type.Object({
     ...blockParameters({ gain: 2, fade: 15 }),
-    style: Type.Union([Type.Literal('tribal'), Type.Literal('trance'), Type.Literal('ritual')], {
+    style: Type.Union([Type.Literal('tribal'), Type.Literal('trance'), Type.Literal('ritual'), Type.Literal('boombap')], {
       default: 'tribal',
-      description: 'Percussion character: tribal frame-drums & toms, hypnotic slow-trance, or cavernous ritual',
+      description: 'Percussion character: tribal frame-drums & toms, hypnotic slow-trance, cavernous ritual, or crisp boom-bap breakbeat',
     }),
     intensity: Type.Number({
       minimum: 0,

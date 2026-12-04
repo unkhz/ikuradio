@@ -7,10 +7,11 @@ const parts = await partsById()
 const tracks = await readTracks()
 
 describe('new song components (6 parts + voice controls + drone, drums & pulse tracks)', () => {
-  it('registers all 9 active parts and 6 active tracks interchangeably', () => {
+  it('registers all 10 active parts and 7 active tracks interchangeably', () => {
     expect(records.map(({ part }) => part.id).sort()).toEqual([
       'bridge',
       'chorus',
+      'flow',
       'interlude',
       'outro',
       'pre-chorus',
@@ -19,7 +20,7 @@ describe('new song components (6 parts + voice controls + drone, drums & pulse t
       'spoken',
       'verse',
     ])
-    expect(tracks.map(({ track }) => track.id).sort()).toEqual(['bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
+    expect(tracks.map(({ track }) => track.id).sort()).toEqual(['bass', 'bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
   })
 
   it('validates an Arrangement combining all new parts, per-block voice parameters, drone, and pulse', () => {

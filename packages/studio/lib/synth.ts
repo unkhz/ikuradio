@@ -44,7 +44,7 @@ export function mixOf(parameters?: Readonly<Record<string, number | string>>): S
 
 export type KeyedSynth = Placed & {
   key: string
-  track: 'drone' | 'pulse' | 'drums'
+  track: 'drone' | 'pulse' | 'drums' | 'bass'
   synth: SynthSpec
   mix?: SessionMix
 }
@@ -174,7 +174,10 @@ export async function renderSynths(
       if (placing.bpm === null || !(placing.bpm > 0)) continue
       const at = placing.at - offset
       const params = placing.parameters ?? {}
-      const style = params.style === 'trance' || params.style === 'ritual' ? params.style : 'tribal'
+      const style =
+        params.style === 'trance' || params.style === 'ritual' || params.style === 'boombap'
+          ? params.style
+          : 'tribal'
       const spec: Extract<SynthSpec, { kind: 'drums' }> = {
         kind: 'drums',
         style,
@@ -195,6 +198,59 @@ export async function renderSynths(
       results.push({
         key: making.key,
         track: 'drums',
+        file,
+        at,
+        gain: placing.gain,
+        seconds: Math.max(0, placing.seconds - placing.fadeOut),
+        ...(placing.fadeIn ? { fadeIn: placing.fadeIn } : {}),
+        ...(placing.fadeOut ? { fade: placing.fadeOut } : {}),
+        ...(mix ? { mix } : {}),
+        synth: spec,
+      })
+    }
+  }
+
+  for (const making of asked.basses) {
+    for (const [n, placing] of making.placings.entries()) {
+      // bass is strictly silent in free time
+      if (placing.bpm === null || !(placing.bpm > 0)) continue
+      const at = placing.at - offset
+      const end = at + placing.seconds
+      const overlapping = allChords
+        .filter((c) => c.at + c.seconds > at && c.at < end)
+        .map((c) => ({
+          at: Math.max(0, Math.round((c.at - at) * 1000) / 1000),
+          seconds: Math.round(Math.min(end - Math.max(at, c.at), c.seconds) * 1000) / 1000,
+          root: c.root,
+          bass: c.bass,
+          ...(c.semitone !== undefined ? { semitone: c.semitone } : {}),
+          ...(c.bassSemitone !== undefined ? { bassSemitone: c.bassSemitone } : {}),
+          ...(c.quality !== undefined ? { quality: c.quality } : {}),
+        }))
+        .filter((c) => c.seconds > 0)
+      const params = placing.parameters ?? {}
+      const style = params.style === 'sub' || params.style === 'walking' ? params.style : 'boombap'
+      const spec: Extract<SynthSpec, { kind: 'bass' }> = {
+        kind: 'bass',
+        style,
+        mode: mood.character.mode,
+        tonic,
+        bpm: placing.bpm,
+        seconds: Math.round(placing.seconds * 1000) / 1000,
+        ...(placing.fadeIn ? { fadeIn: placing.fadeIn } : {}),
+        ...(placing.fadeOut ? { fade: placing.fadeOut } : {}),
+        ...(overlapping.length ? { chords: overlapping } : {}),
+        ...(typeof params.intensity === 'number' ? { intensity: params.intensity } : {}),
+        ...(typeof params.build === 'number' ? { build: params.build } : {}),
+        ...(typeof params.warmth === 'number' ? { warmth: params.warmth } : {}),
+        ...(typeof params.swing === 'number' ? { swing: params.swing } : {}),
+        seed: `${songNumber}:${pass}:${making.key}:${n}`,
+      }
+      const { file } = await synthInto(spec)
+      const mix = mixOf(placing.parameters)
+      results.push({
+        key: making.key,
+        track: 'bass',
         file,
         at,
         gain: placing.gain,

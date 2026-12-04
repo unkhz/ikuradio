@@ -106,7 +106,7 @@ describe('a Track that nothing makes yet', () => {
     const home = mkdtempSync(join(tmpdir(), 'tracks-'))
     const tracksLib = fileURLToPath(new URL('../../parts/lib/', import.meta.url))
     const typebox = Bun.resolveSync('typebox', tracksLib)
-    for (const id of ['voice', 'bed', 'guide', 'drone', 'pulse', 'drums']) {
+    for (const id of ['voice', 'bed', 'guide', 'drone', 'pulse', 'drums', 'bass']) {
       const dir = join(home, id)
       mkdirSync(dir)
       writeFileSync(join(dir, 'track.md'), `---\nstate: active\nid: 1\nkind: track\nslug: ${id}\n---\n# ${id}\n\nA lane.\n`)

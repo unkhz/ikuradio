@@ -488,6 +488,32 @@ function chooseMelismaArchetype(preferred, bluesiness, rArch) {
 export function performTake(take, plan, syllables) {
   if (!take || !plan || !Array.isArray(take.notes) || take.notes.length === 0) return take
 
+  // Fast rhythmic spoken-word (`flow`) takes stay crisp, bar-locked, and bend-free:
+  // preserve exact fractional speech-declination MIDI pitches, tight syllable timing,
+  // and zero vibrato while still giving each robot singer live vocal color & presence.
+  if (take.delivery === 'flow') {
+    const effort = plan.effort ?? {}
+    const basePressure = take.pressure ?? 9.2
+    const baseTension = take.tension ?? 0.56
+    const baseBreath = take.breathiness ?? 0.12
+    const baseBright = take.brightness ?? 0.58
+    const baseEpilarynx = take.epilarynx ?? 0.18
+    const baseGlide = take.glide ?? 0.016
+    return {
+      ...take,
+      notes: take.notes.map(([m, b]) => [m, b]),
+      pressure: round2(clamp(basePressure + (effort.pressureDelta ?? 0) * 0.55, 7.0, 12.5)),
+      tension: round3(clamp(baseTension + (effort.tensionDelta ?? 0) * 0.5, 0.36, 0.84)),
+      breathiness: round3(clamp(baseBreath + (effort.breathinessDelta ?? 0) * 0.45, 0.03, 0.34)),
+      brightness: round3(clamp(baseBright + (effort.brightnessDelta ?? 0) * 0.55, 0.25, 0.94)),
+      epilarynx: round3(clamp(baseEpilarynx + (effort.epilarynxDelta ?? 0) * 0.55, 0.0, 0.55)),
+      vibrato: 0,
+      glide: round4(clamp(baseGlide, 0.011, 0.024)),
+      drift: 0.4,
+      ...(take.body !== undefined ? { body: take.body } : {}),
+    }
+  }
+
   const bpm = take.bpm || 80
   const beatSec = 60 / bpm
   const intensity = clamp(plan.intensity ?? 1, 0, 2)

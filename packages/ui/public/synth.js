@@ -315,6 +315,85 @@
       }
     }
 
+    const addKick = (atSeconds, vel, punch = 1) => {
+      const start = Math.round(atSeconds * sampleRate)
+      if (start >= total) return
+      const dur = 0.23
+      const len = Math.min(total - Math.max(0, start), Math.round(dur * sampleRate))
+      if (len <= 0) return
+      const kHz = Math.max(46, Math.min(64, lowHz))
+      let phase = 0
+      for (let k = 0; k < len; k++) {
+        const idx = start + k
+        if (idx < 0) continue
+        const t = k * invSr
+        const attack = Math.min(1, t / 0.0018)
+        const decay = Math.exp(-t / 0.068)
+        const sweep = 1 + (2.35 * punch) * Math.exp(-t / 0.014)
+        phase += twoPi * kHz * sweep * invSr
+        const click = t < 0.007 ? (noiseRand() * 2 - 1) * Math.exp(-t / 0.0022) * 0.28 : 0
+        const body = Math.sin(phase) + 0.22 * Math.sin(phase * 2)
+        out[idx] += (body + click) * attack * decay * vel
+      }
+    }
+
+    const addSnare = (atSeconds, vel, ghost = false) => {
+      const start = Math.round(atSeconds * sampleRate)
+      if (start >= total) return
+      const dur = ghost ? 0.068 : 0.165
+      const len = Math.min(total - Math.max(0, start), Math.round(dur * sampleRate))
+      if (len <= 0) return
+      const bodyHz = 188 + (tomLowHz - 100) * 0.22
+      let phase = 0
+      let prev = 0
+      let lp = 0
+      for (let k = 0; k < len; k++) {
+        const idx = start + k
+        if (idx < 0) continue
+        const t = k * invSr
+        const attack = Math.min(1, t / 0.0015)
+        const bodyEnv = Math.exp(-t / (ghost ? 0.022 : 0.042))
+        const wireEnv = Math.exp(-t / (ghost ? 0.024 : 0.062))
+        const pitch = 1 + 0.42 * Math.exp(-t / 0.012)
+        phase += twoPi * bodyHz * pitch * invSr
+        const white = noiseRand() * 2 - 1
+        const hp = white - prev * 0.72
+        prev = white
+        lp += 0.52 * (hp - lp)
+        const body = (0.58 * Math.sin(phase) + 0.16 * Math.sin(phase * 1.62)) * bodyEnv
+        const wire = lp * 0.85 * wireEnv
+        out[idx] += (body + wire) * attack * vel
+      }
+    }
+
+    const addHat = (atSeconds, vel, open) => {
+      const start = Math.round(atSeconds * sampleRate)
+      if (start >= total) return
+      const dur = open ? 0.165 : 0.038
+      const len = Math.min(total - Math.max(0, start), Math.round(dur * sampleRate))
+      if (len <= 0) return
+      let prev = 0
+      let prev2 = 0
+      let pA = 0
+      let pB = 0
+      for (let k = 0; k < len; k++) {
+        const idx = start + k
+        if (idx < 0) continue
+        const t = k * invSr
+        const env = Math.min(1, t / 0.0012) * Math.exp(-t / (open ? 0.056 : 0.012))
+        const white = noiseRand() * 2 - 1
+        const hp1 = white - prev * 0.88
+        prev = white
+        const hp2 = hp1 - prev2 * 0.75
+        prev2 = hp1
+        pA += twoPi * 6140 * invSr
+        pB += twoPi * 8870 * invSr
+        const metal = (Math.sin(pA) * Math.sin(pB)) * 0.16
+        out[idx] += (hp2 * 0.78 + metal) * env * vel
+      }
+    }
+
+    const boombapPattern = style === 'boombap' ? Math.floor(rand() * 4) : 0
     const totalSteps = Math.ceil(spec.seconds / stepSeconds)
     const rising = endIntensity > startIntensity + 0.2
     for (let s = 0; s < totalSteps; s++) {
@@ -328,7 +407,44 @@
       const human = 0.88 + rand() * 0.24
       const finalRamp = rising && spec.seconds - t0 < beatSeconds * 4
 
-      if (style === 'tribal') {
+      if (style === 'boombap') {
+        const barBreath = bar % 8 === 7 && step >= 14
+        if (!barBreath) {
+          const oddBar = bar % 2 === 1
+          const kickMain =
+            step === 0 ||
+            (energy >= 0.22 &&
+              ((boombapPattern === 0 && (step === 7 || step === 10)) ||
+                (boombapPattern === 1 && (step === 10 || (oddBar && step === 6))) ||
+                (boombapPattern === 2 && (step === 3 || step === 10)) ||
+                (boombapPattern === 3 && (step === 8 || (oddBar && step === 10)))))
+          if (kickMain) {
+            const isDownbeat = step === 0
+            addKick(t0, (isDownbeat ? 0.44 + 0.46 * energy : 0.34 + 0.34 * energy) * human, isDownbeat ? 1.05 : 0.85)
+          } else if (step === 15 && energy >= 0.68 && (boombapPattern === 0 || boombapPattern === 2)) {
+            addKick(t0, (0.28 + 0.16 * energy) * human, 0.72)
+          }
+
+          if ((step === 4 || step === 12) && energy >= 0.18) {
+            addSnare(t0, (0.38 + 0.44 * energy) * human, false)
+            if (boombapPattern === 3) addRim(t0, (0.14 + 0.12 * energy) * human)
+          }
+          if (energy >= 0.42 && ((boombapPattern === 0 && oddBar && step === 9) || (boombapPattern === 2 && (step === 7 || step === 9)))) {
+            addSnare(t0, (0.14 + 0.12 * energy) * human, true)
+          }
+
+          if (energy >= 0.24) {
+            const hatOn = step % 2 === 0 || (boombapPattern === 2 && energy >= 0.55)
+            if (hatOn) {
+              const isOpen = (step === 14 && bar % 2 === 0 && energy >= 0.45) || (boombapPattern === 1 && step === 2 && energy >= 0.65)
+              const accent = step % 4 === 0 ? 1.15 : step % 4 === 2 ? 0.95 : 0.6
+              addHat(t0, (0.11 + 0.15 * energy) * accent * human, isOpen)
+            }
+          }
+        } else if (step === 14 && energy >= 0.5) {
+          addSnare(t0, (0.26 + 0.16 * energy) * human, true)
+        }
+      } else if (style === 'tribal') {
         if (step === 0) addDeep(t0, (0.52 + 0.34 * energy) * human, 0.8 + 0.5 * energy)
         if (step === 6 && energy >= 0.16) addDeep(t0, (0.24 + 0.26 * energy) * human, 0.7)
         if (step === 8 && energy >= 0.42) addDeep(t0, (0.34 + 0.28 * energy) * human, 0.9)
@@ -374,11 +490,196 @@
     return out
   }
 
+  function renderBass(spec, sampleRate = synthRate) {
+    const total = Math.max(1, Math.round(spec.seconds * sampleRate))
+    const out = new Float32Array(total)
+    if (!Number.isFinite(spec.bpm) || spec.bpm <= 0) return out
+
+    const style = spec.style ?? 'boombap'
+    const startIntensity = Math.max(0, Math.min(1, spec.intensity ?? 0.65))
+    const endIntensity = Math.max(0, Math.min(1, spec.build ?? startIntensity))
+    const warmth = Math.max(0, Math.min(1, spec.warmth ?? 0.5))
+    const swing = Math.max(0, Math.min(0.4, spec.swing ?? 0.12))
+    const chords = spec.chords ?? []
+    const rand = prng(`bass:${spec.seed}`)
+    const groove = Math.floor(rand() * 4)
+
+    const beatSeconds = 60 / spec.bpm
+    const stepSeconds = beatSeconds / 4
+    const twoPi = Math.PI * 2
+    const invSr = 1 / sampleRate
+
+    const foldBassMidi = (m) => {
+      let x = m
+      while (x < 33) x += 12
+      while (x > 46) x -= 12
+      return x
+    }
+    const baseTonic = foldBassMidi(spec.tonic - 12)
+
+    let chordIdx = 0
+    const chordAt = (t, advance = true) => {
+      let i = chordIdx
+      while (i < chords.length - 1 && t >= chords[i].at + chords[i].seconds) {
+        i++
+      }
+      if (advance) chordIdx = i
+      const active = chords[i]
+      if (active && t >= active.at && (t <= active.at + active.seconds + 0.5 || active.semitone !== undefined)) {
+        if (active.semitone !== undefined) {
+          const root = foldBassMidi(baseTonic + (active.bassSemitone ?? active.semitone))
+          const thirdIv = active.quality === 'major' || active.quality === 'augmented' ? 4 : 3
+          const fifthIv = active.quality === 'diminished' ? 6 : active.quality === 'augmented' ? 8 : 7
+          return { root, third: root + thirdIv, fifth: root + fifthIv, octave: root + 12 }
+        }
+        const deg = active.bass ?? active.root
+        const root = foldBassMidi(degreeToMidi(deg, spec.mode, baseTonic))
+        let third = degreeToMidi(active.root + 2, spec.mode, baseTonic)
+        let fifth = degreeToMidi(active.root + 4, spec.mode, baseTonic)
+        while (third < root) third += 12
+        while (third > root + 12) third -= 12
+        while (fifth < root) fifth += 12
+        while (fifth > root + 12) fifth -= 12
+        return { root, third, fifth, octave: root + 12 }
+      }
+      return {
+        root: baseTonic,
+        third: degreeToMidi(2, spec.mode, baseTonic),
+        fifth: degreeToMidi(4, spec.mode, baseTonic),
+        octave: baseTonic + 12,
+      }
+    }
+
+    const addBassNote = (atSeconds, midi, durSec, vel, slideFrom) => {
+      const start = Math.round(atSeconds * sampleRate)
+      if (start >= total) return
+      const len = Math.min(total - Math.max(0, start), Math.round(durSec * sampleRate))
+      if (len <= 0) return
+      const targetHz = midiToHz(midi)
+      const startHz = slideFrom !== undefined ? midiToHz(slideFrom) : targetHz
+      const releaseStart = Math.max(0.02, durSec - 0.035)
+      let phase = 0
+      let lp = 0
+      for (let k = 0; k < len; k++) {
+        const idx = start + k
+        if (idx < 0) continue
+        const t = k * invSr
+        const attack = Math.min(1, t / 0.011)
+        const sustain = Math.exp(-t / Math.max(0.18, durSec * 0.95))
+        const release = t > releaseStart ? Math.max(0, 1 - (t - releaseStart) / 0.035) : 1
+        const hz = slideFrom !== undefined ? startHz + (targetHz - startHz) * Math.min(1, t / 0.045) : targetHz
+        phase += twoPi * hz * invSr
+        const raw =
+          0.74 * Math.sin(phase) +
+          (0.16 + 0.16 * warmth) * Math.sin(phase * 2) +
+          (0.05 + 0.1 * warmth) * Math.sin(phase * 3) +
+          0.05 * warmth * Math.sin(phase * 4)
+        const pluck = 1 + 1.8 * warmth * Math.exp(-t / 0.055)
+        const cutoff = Math.min(1400, (160 + 420 * warmth) * pluck)
+        const alpha = Math.min(0.92, (twoPi * cutoff) / (twoPi * cutoff + sampleRate))
+        lp += alpha * (raw - lp)
+        out[idx] += lp * attack * sustain * release * vel
+      }
+    }
+
+    const totalSteps = Math.ceil(spec.seconds / stepSeconds)
+    let prevMidi
+    for (let s = 0; s < totalSteps; s++) {
+      const bar = Math.floor(s / 16)
+      const step = s % 16
+      const swingOffset = step % 2 === 1 ? swing * stepSeconds * 0.5 : 0
+      const t0 = s * stepSeconds + swingOffset
+      if (t0 >= spec.seconds) break
+      const progress = t0 / Math.max(0.001, spec.seconds)
+      const energy = Math.max(0, Math.min(1, startIntensity + (endIntensity - startIntensity) * progress))
+      const human = 0.9 + rand() * 0.2
+      const chord = chordAt(t0)
+      const oddBar = bar % 2 === 1
+      if (bar % 8 === 7 && step >= 14) continue
+
+      let midi
+      let stepsLen = 0
+      let vel = 0
+      let slide = false
+
+      if (style === 'sub') {
+        if (step === 0) {
+          midi = chord.root
+          stepsLen = 8.5
+          vel = (0.68 + 0.22 * energy) * human
+          slide = prevMidi !== undefined && prevMidi !== midi
+        } else if (step === 10 && energy >= 0.35) {
+          midi = oddBar && energy >= 0.6 ? chord.fifth - 12 : chord.root
+          if (midi < 31) midi += 12
+          stepsLen = 4.5
+          vel = (0.48 + 0.22 * energy) * human
+        }
+      } else if (style === 'walking') {
+        if (step === 0) {
+          midi = chord.root
+          stepsLen = 3.6
+          vel = (0.64 + 0.2 * energy) * human
+        } else if (step === 4) {
+          midi = groove % 2 === 0 ? chord.third : chord.fifth
+          stepsLen = 3.6
+          vel = (0.5 + 0.18 * energy) * human
+        } else if (step === 8) {
+          midi = groove % 2 === 0 ? chord.fifth : chord.octave
+          stepsLen = 3.6
+          vel = (0.54 + 0.18 * energy) * human
+        } else if (step === 12) {
+          const nextChord = chordAt(t0 + stepSeconds * 4, false)
+          midi = nextChord.root > chord.root ? nextChord.root - 1 : nextChord.root + 1
+          stepsLen = 3.4
+          vel = (0.46 + 0.18 * energy) * human
+        }
+      } else {
+        if (step === 0) {
+          midi = chord.root
+          stepsLen = groove === 1 ? 5.5 : 4.2
+          vel = (0.68 + 0.24 * energy) * human
+        } else if ((groove === 0 && step === 7) || (groove === 2 && step === 6 && energy >= 0.4)) {
+          midi = chord.root
+          stepsLen = 2.4
+          vel = (0.46 + 0.2 * energy) * human
+        } else if (step === 10 && energy >= 0.22) {
+          midi = groove === 3 && oddBar ? chord.fifth : chord.root
+          stepsLen = groove === 1 ? 4.4 : 3.2
+          vel = (0.56 + 0.22 * energy) * human
+        } else if (step === 14 && energy >= 0.45 && (oddBar || groove === 0 || groove === 2)) {
+          midi = groove === 2 ? chord.octave : chord.fifth
+          stepsLen = 1.7
+          vel = (0.42 + 0.18 * energy) * human
+          slide = true
+        } else if (groove === 3 && step === 8 && !oddBar) {
+          midi = chord.root
+          stepsLen = 3.2
+          vel = (0.54 + 0.2 * energy) * human
+        }
+      }
+
+      if (midi !== undefined && stepsLen > 0) {
+        addBassNote(t0, midi, stepsLen * stepSeconds, vel, slide ? prevMidi : undefined)
+        prevMidi = midi
+      }
+    }
+
+    const edge = Math.min(Math.round(0.02 * sampleRate), Math.floor(total / 2))
+    for (let i = 0; i < total; i++) {
+      let env = 1
+      if (i < edge) env = i / edge
+      else if (i >= total - edge) env = (total - 1 - i) / edge
+      out[i] = Math.tanh(out[i] * 1.1) * 0.72 * env
+    }
+    return out
+  }
+
   globalThis.ikuradioSynth = {
     render(spec) {
       if (!spec) return undefined
       if (spec.kind === 'drone') return renderDrone(spec, synthRate)
       if (spec.kind === 'drums') return renderDrums(spec, synthRate)
+      if (spec.kind === 'bass') return renderBass(spec, synthRate)
       return renderPulse(spec, synthRate)
     },
   }

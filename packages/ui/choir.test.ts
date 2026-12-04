@@ -276,4 +276,41 @@ describe('live choir performance (choir.js)', () => {
     expect(bramwell.meanAbs).toBeGreaterThan(verbena.meanAbs + 1.5)
     expect(bramwell.meanSigned).toBeLessThan(-2.5)
   })
+
+  it('keeps fast rhythmic spoken-word (flow) takes crisp, bend-free, bar-locked, and zero-vibrato in live playback', () => {
+    const flowTake = {
+      bpm: 88,
+      lyrics: 'Midnight signal cuts through wire.',
+      delivery: 'flow',
+      t0: 0.05,
+      vibrato: 0,
+      glide: 0.016,
+      drift: 0.4,
+      notes: [
+        [0, 0.25],
+        [49.8, 0.2],
+        [49.1, 0.18],
+        [48.5, 0.22],
+        [47.9, 0.24],
+        [0, 6.91],
+      ],
+    }
+    const syls = sampleSyllables(4)
+    const sess = {
+      mode: 'aeolian',
+      mood: ['swamp blues', 'dark'],
+      tempo: 88,
+      singers: [{ id: 'bramwell-07', body: 'male' }],
+      perspectives: [],
+      recordings: [{ id: 'flow-1', at: 12.0, voice: 0, take: flowTake }],
+    }
+    const plan = planChoirPerformance(sess, 'flow-live-1').get(takeOccurrenceKey(sess.recordings[0]!))!
+    const performed = performTake(flowTake, plan, syls)
+
+    expect(performed.vibrato).toBe(0)
+    expect(performed.notes).toEqual(flowTake.notes)
+    expect(performed.drift).toBe(0.4)
+    expect(performed.glide).toBeLessThanOrEqual(0.024)
+    expect((performed.syllables ?? []).some((s: { melisma?: boolean; pitch?: unknown[] }) => s.melisma || s.pitch?.length)).toBe(false)
+  })
 })

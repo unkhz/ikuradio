@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeWav, speakInto } from './speak.js'
-import { renderDrone, renderDrums, renderPulse, renderSynth, synthRate } from './synth.js'
+import { readFileSync } from 'node:fs'
+import { renderBass, renderDrone, renderDrums, renderPulse, renderSynth, synthRate } from './synth.js'
 
 describe('procedural synth tracks (drone & pulse)', () => {
   it('renders deterministic harmonic drone audio with smooth chord glides and bounded peaks', () => {
@@ -97,7 +98,7 @@ describe('procedural synth tracks (drone & pulse)', () => {
       for (let i = from; i < to; i++) sum += buf[i]! * buf[i]!
       return Math.sqrt(sum / (to - from))
     }
-    for (const style of ['tribal', 'trance', 'ritual'] as const) {
+    for (const style of ['tribal', 'trance', 'ritual', 'boombap'] as const) {
       const spec = {
         kind: 'drums' as const,
         style,
@@ -162,6 +163,80 @@ describe('procedural synth tracks (drone & pulse)', () => {
     expect(peak).toBeLessThanOrEqual(0.6)
     // Chromatic bII -> i produces genuinely distinct frequencies from static i -> i
     expect(chrom).not.toEqual(diatonic)
+  })
+
+  it('renders chord-following bass across boombap, sub, and walking styles and matches browser synth.js bit-for-bit', () => {
+    const chords = [
+      { at: 0, seconds: 2, root: 0, bass: 0 },
+      { at: 2, seconds: 2, root: 5, bass: 5 },
+      { at: 4, seconds: 2, root: 3, bass: 3 },
+      { at: 6, seconds: 2, root: 4, bass: 4 },
+    ]
+    for (const style of ['boombap', 'sub', 'walking'] as const) {
+      const spec = {
+        kind: 'bass' as const,
+        style,
+        mode: 'dorian',
+        tonic: 57,
+        bpm: 88,
+        seconds: 8,
+        chords,
+        intensity: 0.7,
+        build: 0.9,
+        warmth: 0.55,
+        swing: 0.14,
+        seed: `bass-${style}`,
+      }
+      const a = renderBass(spec)
+      const b = renderSynth(spec)
+      expect(a.length).toBe(Math.round(8 * synthRate))
+      expect(a).toEqual(b)
+      let peak = 0
+      for (let i = 0; i < a.length; i++) peak = Math.max(peak, Math.abs(a[i]!))
+      expect(peak).toBeGreaterThan(0.15)
+      expect(peak).toBeLessThanOrEqual(0.8)
+    }
+    const silent = renderBass({ kind: 'bass', style: 'boombap', mode: 'dorian', tonic: 57, bpm: 0, seconds: 1, seed: 'silent-bass' })
+    expect(silent.every((s) => s === 0)).toBe(true)
+
+    // Verify 100% sample-for-sample parity between Studio `synth.ts` and browser `packages/ui/public/synth.js`
+    const browserSource = readFileSync(new URL('../../ui/public/synth.js', import.meta.url), 'utf8')
+    const sandbox: { ikuradioSynth?: { render: (spec: unknown) => Float32Array } } = {}
+    new Function('globalThis', browserSource)(sandbox)
+    expect(sandbox.ikuradioSynth).toBeDefined()
+
+    const boombapSpec = {
+      kind: 'drums' as const,
+      style: 'boombap' as const,
+      mode: 'aeolian',
+      tonic: 45,
+      bpm: 88,
+      seconds: 3,
+      intensity: 0.65,
+      build: 0.92,
+      swing: 0.16,
+      halfTime: 0,
+      seed: 'parity-drums',
+    }
+    const bassSpec = {
+      kind: 'bass' as const,
+      style: 'boombap' as const,
+      mode: 'aeolian',
+      tonic: 57,
+      bpm: 88,
+      seconds: 3,
+      chords: [
+        { at: 0, seconds: 1.5, root: 0, bass: 0 },
+        { at: 1.5, seconds: 1.5, root: 3, bass: 3 },
+      ],
+      intensity: 0.72,
+      build: 0.88,
+      warmth: 0.55,
+      swing: 0.16,
+      seed: 'parity-bass',
+    }
+    expect(sandbox.ikuradioSynth!.render(boombapSpec)).toEqual(renderSynth(boombapSpec))
+    expect(sandbox.ikuradioSynth!.render(bassSpec)).toEqual(renderSynth(bassSpec))
   })
 
   it('encodes valid 16-bit mono RIFF WAV headers', () => {

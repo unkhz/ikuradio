@@ -115,17 +115,18 @@ describe('weighted deterministic Arrangement selection', () => {
     expect(() => drawFrom([{ arrangement: theSong, title: 'The Song as it always was', iterations: 2, weight: 0 }], '1')).toThrow('no active, makeable Arrangement')
   })
 
-  it('poolOf keeps active, makeable, positive-weight Arrangements (40/20/10/10/10/10 split, excluding tempo-turns at 0)', async () => {
+  it('poolOf keeps active, makeable, positive-weight Arrangements (including the-cypher, excluding tempo-turns at 0)', async () => {
     const pool = await poolOf()
     expect(pool.map(({ arrangement, weight }) => [arrangement.id, weight])).toEqual([
       ['the-ascent', 2],
       ['the-clockwork', 2],
+      ['the-cypher', 2],
       ['the-long-breath', 4],
       ['the-nocturne', 2],
       ['the-song', 8],
       ['the-triptych', 2],
     ])
-    for (const id of ['the-ascent', 'the-nocturne', 'the-clockwork', 'the-triptych']) {
+    for (const id of ['the-ascent', 'the-nocturne', 'the-clockwork', 'the-cypher', 'the-triptych']) {
       const one = await chosen(id)
       expect(one.iterations).toBe(1)
       expect(takeOf(one)).toEqual({ id, iterations: 1 })
@@ -142,19 +143,20 @@ describe('weighted deterministic Arrangement selection', () => {
     expect([...counts.keys()].sort()).toEqual([
       'the-ascent',
       'the-clockwork',
+      'the-cypher',
       'the-long-breath',
       'the-nocturne',
       'the-song',
       'the-triptych',
     ])
-    // 40% the-song, 20% the-long-breath, 10% each of the four newer arrangements
-    expect(counts.get('the-song')!).toBeGreaterThan(340)
-    expect(counts.get('the-song')!).toBeLessThan(460)
-    expect(counts.get('the-long-breath')!).toBeGreaterThan(150)
-    expect(counts.get('the-long-breath')!).toBeLessThan(250)
-    for (const id of ['the-ascent', 'the-clockwork', 'the-nocturne', 'the-triptych']) {
-      expect(counts.get(id)!).toBeGreaterThan(65)
-      expect(counts.get(id)!).toBeLessThan(140)
+    // 8/22 (~36%) the-song, 4/22 (~18%) the-long-breath, 2/22 (~9%) each of the five newer arrangements
+    expect(counts.get('the-song')!).toBeGreaterThan(310)
+    expect(counts.get('the-song')!).toBeLessThan(425)
+    expect(counts.get('the-long-breath')!).toBeGreaterThan(140)
+    expect(counts.get('the-long-breath')!).toBeLessThan(230)
+    for (const id of ['the-ascent', 'the-clockwork', 'the-cypher', 'the-nocturne', 'the-triptych']) {
+      expect(counts.get(id)!).toBeGreaterThan(55)
+      expect(counts.get(id)!).toBeLessThan(135)
     }
   })
 

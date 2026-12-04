@@ -306,6 +306,7 @@ describe('Studio support for new parts, voice controls, drone, and pulse', () =>
         ['the-nocturne', ['drone', 'drone']],
         ['the-clockwork', ['pulse', 'pulse', 'pulse', 'drums']],
         ['the-triptych', ['drone', 'drone', 'drone', 'drone', 'pulse', 'drums', 'drums']],
+        ['the-cypher', ['drone', 'drone', 'drone', 'drums', 'drums', 'drums', 'bass', 'bass', 'bass']],
       ] as const) {
         const arr = byId.get(id)!
         const measured = arr.instances.map(() => 2)

@@ -68,6 +68,16 @@ export {
   type Harmony,
 } from './lib/harmony.js'
 export { breatheSparse, decorateMelismas, type MelismaOptions } from './lib/melisma.js'
+export {
+  buildHypeScore,
+  flowVariantOf,
+  scoreFlowLine,
+  styleFlowConsonants,
+  type FlowLineOptions,
+  type FlowScored,
+  type FlowVariant,
+  type HypeLineOptions,
+} from './lib/flow.js'
 export type { Phrase, Key, ModeName }
 export type { Note } from './lib/fit.js'
 export {
@@ -100,6 +110,7 @@ export type PhonemeSegment = {
   wordEnd?: boolean
   aspirated?: boolean
   vot?: number
+  shortRamp?: boolean
 }
 
 /** One explicit IPA syllable for Chimera's vocal tract (bypasses English G2P when present on a Score). */
@@ -111,6 +122,7 @@ export type PhonemeSyllable = {
   melisma?: boolean
   wordEnd: boolean
   phraseEnd: boolean
+  onsetShare?: number
   offglideShare?: number
 }
 
@@ -124,6 +136,8 @@ export type Score = {
   syllables?: PhonemeSyllable[]
   /** [midi, beats]; a midi of 0 is silence. */
   notes: [number, number][]
+  /** Optional vocal delivery hint (`'flow'` keeps live choir playback crisp, bend-free, and zero-vibrato). */
+  delivery?: 'flow'
 }
 
 /** What a Mood tells the tune: which mode to sing in, and how fast. */

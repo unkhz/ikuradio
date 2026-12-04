@@ -203,8 +203,14 @@ export function extraPartsFor(
     const check = async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
-      const phrase = phrases[line % phrases.length] ?? sung.verse[line % sung.verse.length]!
       const cap = counts[line % counts.length]?.most
+      if (part.id === 'flow') {
+        // Fast rhythmic spoken word rides its own 68–145 ms/syl speech grid rather than singing bars
+        const hardMax = cap !== undefined ? cap + 3 : 24
+        if (syllables > hardMax) return 'refused'
+        return cap !== undefined && syllables > cap ? 'grace' : 'fits'
+      }
+      const phrase = phrases[line % phrases.length] ?? sung.verse[line % sung.verse.length]!
       if (cap !== undefined && syllables > cap + 2) return 'refused'
       const words = await stressedLine(text, syllables, { lang })
       if (!words) {

@@ -23,7 +23,7 @@ export const ceiling = -1
  */
 export function levelOf({ kind, gain, loudness }: SessionRecording): number {
   if (!loudness) return gain ?? 1
-  const scaledTrack = kind === 'drone' || kind === 'pulse' || kind === 'drums'
+  const scaledTrack = kind === 'drone' || kind === 'pulse' || kind === 'drums' || kind === 'bass'
   if (scaledTrack && gain !== undefined && gain <= 0) return 0
   const wanted =
     kind === 'voice' || kind === 'spoken'

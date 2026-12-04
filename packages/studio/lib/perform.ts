@@ -10,7 +10,26 @@
 // anyone sings (./written.ts).
 
 import { getEnv } from 'tools'
-import { breatheSparse, chordsHeard, decorateMelismas, harmonizeChoir, keyFor, modes, scoreSeconds, setBridge, setLine, vocalRange, wrongness, type ChordSource, type Phrase, type Score, type Syllables } from 'melody'
+import {
+  breatheSparse,
+  buildHypeScore,
+  chordsHeard,
+  decorateMelismas,
+  flowVariantOf,
+  harmonizeChoir,
+  keyFor,
+  modes,
+  scoreFlowLine,
+  scoreSeconds,
+  setBridge,
+  setLine,
+  vocalRange,
+  wrongness,
+  type ChordSource,
+  type Phrase,
+  type Score,
+  type Syllables,
+} from 'melody'
 import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
 import type { Part as PartDef, WordMode } from 'parts'
 import { usualVoice, type Melody, type VoiceTone } from 'perspectives'
@@ -597,6 +616,158 @@ export async function perform(
     }
   }
 
+  const songFlowVariant = flowVariantOf(`${song.number}:${mood.character.mode}`)
+
+  /**
+   * Performs one fast-paced rhythmic spoken-word (`flow`) line using `uni`'s
+   * speech rules through Chimera's `notes` engine: zero vibrato, crisp consonants,
+   * beat-locked bar lengths, non-rising intra-word F0 declination, and optional
+   * deep hype-voice rhyme punches on the final 1–2 words.
+   */
+  const flowLine = async (
+    part: string,
+    index: number,
+    line: string,
+    lineCount: number,
+    bpm = mood.character.tempo,
+    parameters?: Readonly<Record<string, number>>,
+    voice?: Readonly<Record<string, number | string>>,
+    regionIndex?: number,
+  ): Promise<Omit<SungLine, 'at'>> => {
+    const baseSyls = await resolveAllSyllables(line, lang).catch(() => undefined)
+    if (!baseSyls?.length) {
+      return speakLine(part, index, line, parameters, voice, regionIndex)
+    }
+
+    const voices = singersOf(part, voice)
+    const lead = voices[0]!
+    const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
+    const leadKey = keyFor(lead.body, mood.character.mode)
+    const sectionSeed = `${song.number}:${iteration}:${part}:${regionIndex ?? 0}`
+    const scored = scoreFlowLine({
+      lyrics: line,
+      syllables: baseSyls,
+      bpm,
+      body: lead.body,
+      tonic: leadKey.tonic,
+      lang,
+      pace: parameters?.pace ?? 1.0,
+      lineIndex: index,
+      lineCount,
+      seed: sectionSeed,
+      variant: songFlowVariant,
+    })
+
+    const leadThroat = applyVoiceTone(throatForBreath(lead.throat, breathPreset), settings.voice?.lead)
+    const leadTake: Take = {
+      ...scored.lead,
+      ...(leadThroat ?? {}),
+      t0: 0.05,
+      vibrato: 0,
+      drift: 0.4,
+      glide: 0.016,
+      fry: 0,
+    }
+    // Fast speech runs 68–145 ms/syl (up to ~14.7 syl/s); guard against degenerate collapses
+    keepsPace(leadTake, 16, `"${line}" (flow) in iteration ${iteration}`)
+
+    const candidateTakes: { voice: (typeof choir)[number]; voiceIndex: number; take: Take; gain: number }[] = [
+      { voice: lead, voiceIndex: 0, take: leadTake, gain: lead.gain },
+    ]
+
+    // Optional Hype / Call-and-Response voice punching ONLY the final 1–2 rhyme words
+    const hypeParam = parameters?.hype ?? 0.55
+    const effectiveHype = Math.min(1, hypeParam * songFlowVariant.hypeDensity * 1.45)
+    if (voices.length > 1 && effectiveHype > 0.02) {
+      const hypeRand = wrongness(`flow-hype-pick:${sectionSeed}:${index}`)
+      const isCoupletEnd = index % 2 === 1 || index === lineCount - 1
+      const triggerChance = isCoupletEnd ? Math.min(0.95, effectiveHype * 1.35) : effectiveHype * 0.45
+      if (hypeRand() < triggerChance) {
+        // Pick the deepest secondary singer in `voices` for punchy low-register contrast
+        const bodyRank = (b: string) => (b === 'male' ? 0 : b === 'female' ? 1 : 2)
+        const secondary = voices
+          .slice(1)
+          .map((singer) => ({ singer, choirIdx: choir.indexOf(singer) }))
+          .sort((a, b) => bodyRank(a.singer.body) - bodyRank(b.singer.body))[0]
+        if (secondary) {
+          const hypeScore = buildHypeScore({
+            scored,
+            syllables: baseSyls,
+            lyrics: line,
+            bpm,
+            hypeBody: secondary.singer.body,
+            leadBody: lead.body,
+            tonic: leadKey.tonic,
+            lang,
+            seed: `${sectionSeed}:${index}`,
+          })
+          if (hypeScore) {
+            const baseHypeThroat = applyVoiceTone(
+              throatForBreath(secondary.singer.throat, breathPreset ?? 'pressed'),
+              settings.voice?.harmony,
+            )
+            const hypeTake: Take = {
+              ...hypeScore,
+              ...(baseHypeThroat ?? {}),
+              t0: 0.05,
+              vibrato: 0,
+              drift: 0.4,
+              glide: 0.015,
+              pressure: Math.min(13.5, (baseHypeThroat?.pressure ?? 9.5) + 0.6),
+              tension: Math.min(0.82, (baseHypeThroat?.tension ?? 0.58) + 0.04),
+              fry: 0,
+            }
+            keepsPace(hypeTake, 17, `"${line}" (flow hype) in iteration ${iteration}`)
+            candidateTakes.push({
+              voice: secondary.singer,
+              voiceIndex: secondary.choirIdx >= 0 ? secondary.choirIdx : 1,
+              take: hypeTake,
+              gain: Math.round(lead.gain * 0.78 * 1000) / 1000,
+            })
+          }
+        }
+      }
+    }
+
+    const sung = (
+      await Promise.all(
+        candidateTakes.map(async ({ voice: singer, voiceIndex, take, gain }) => {
+          try {
+            return {
+              file: await record(take, singer.body),
+              gain,
+              voice: voiceIndex,
+              take: throatScore(take),
+            }
+          } catch (error) {
+            console.warn(`a ${singer.body} voice could not speak flow "${line}": ${error}`)
+            return undefined
+          }
+        }),
+      )
+    ).filter((s) => s !== undefined)
+
+    const [lastPitch, lastBeats] = scored.lead.notes.at(-1) ?? [0, 0]
+    const rest = lastPitch === 0 ? (lastBeats * 60) / scored.lead.bpm : 0
+    const file = sung.length > 0 ? await blend(sung).catch(() => '') : ''
+    const recordings = [...new Set([...sung.map((s) => s.file), file])].filter(Boolean)
+    const fastest = quickest(leadTake)
+    return {
+      part,
+      ...(regionIndex !== undefined ? { region: regionIndex } : {}),
+      words: 'written',
+      index,
+      lyrics: line,
+      file,
+      voices: sung,
+      recordings,
+      seconds: scoreSeconds(scored.lead),
+      enters: leadTake.t0,
+      voiced: Math.max(0.2, scoreSeconds(scored.lead) - rest),
+      quickest: Math.round(fastest * 1000) / 1000,
+    }
+  }
+
   /** Every line fitted to its bars first, by its key: the same line in the same place is fitted once. */
   const fits = new Map<string, Promise<Fitted & { hummed: boolean }>>()
   const linesOf = (content: string) =>
@@ -624,7 +795,7 @@ export async function perform(
   }
 
   for (const [s, one] of parts.entries()) {
-    if (wordModeOf(one) !== 'written') continue
+    if (wordModeOf(one) !== 'written' || one.type === 'flow') continue
     const { type: part, content, parameters, tempo, ending, voice } = one
     const bpm = regionBpmOf(tempo)
     const scope = regionScope(part, s, parameters, tempo, ending, voice)
@@ -647,7 +818,7 @@ export async function perform(
       const { type: part, content, parameters, ending, tempo, voice } = one
       const n = counted.get(part) ?? 0
       counted.set(part, n + 1)
-      if (wordModeOf(one) !== 'written') continue
+      if (wordModeOf(one) !== 'written' || part === 'flow') continue
       const bpm = regionBpmOf(tempo)
       const scope = regionScope(part, s, parameters, tempo, ending, voice)
       const progSetting = settings.progression[part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse
@@ -797,6 +968,12 @@ export async function perform(
       continue
     }
     for (const { line, index } of writtenLines) {
+      if (part === 'flow') {
+        const key = lineKey(part, index, line, `${scope || 'base'}@r${s}`)
+        if (!takes.has(key)) takes.set(key, flowLine(part, index, line, writtenLines.length, bpm, parameters, voice, s))
+        order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
+        continue
+      }
       const key = lineKey(part, index, line, scope)
       if (!takes.has(key)) takes.set(key, sing(part, index, line, fits.get(key)!, written.get(key), bpm, key, explicit, voice, s))
       order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))

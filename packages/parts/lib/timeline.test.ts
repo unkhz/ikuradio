@@ -117,7 +117,7 @@ describe('what is refused', () => {
   })
 
   it('a Block on a Track that does not exist', () => {
-    expect(refused({ blocks: [block({ track: 'brass' })] })).toContain('there is no track "brass": the tracks are bed, drone, drums, guide, pulse, voice')
+    expect(refused({ blocks: [block({ track: 'brass' })] })).toContain('there is no track "brass": the tracks are bass, bed, drone, drums, guide, pulse, voice')
     expect(refused({ tracks: ['brass'] })).toContain('names the track "brass", which does not exist')
   })
 
@@ -223,8 +223,8 @@ describe('a Track nobody has told the package of', () => {
 })
 
 describe('the Tracks there are', () => {
-  it('has the voice, the bed, the guide, the drone, the drums and the pulse, each a Track, interchangeably', () => {
-    expect(tracks.map(({ track }) => track.id)).toEqual(['bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
+  it('has the bass, the bed, the drone, the drums, the guide, the pulse and the voice, each a Track, interchangeably', () => {
+    expect(tracks.map(({ track }) => track.id)).toEqual(['bass', 'bed', 'drone', 'drums', 'guide', 'pulse', 'voice'])
     for (const { track, dir } of tracks) {
       expect(track).toBeInstanceOf(Track)
       expect(dir.endsWith(`/${track.id}`)).toBe(true)

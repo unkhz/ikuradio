@@ -798,7 +798,7 @@ const mostRaised = 12
 const ceiling = -1
 function levelOf({ kind, gain, loudness }) {
   if (!loudness) return gain ?? 1
-  const scaledTrack = kind === 'drone' || kind === 'pulse' || kind === 'drums'
+  const scaledTrack = kind === 'drone' || kind === 'pulse' || kind === 'drums' || kind === 'bass'
   if (scaledTrack && gain !== undefined && gain <= 0) return 0
   const wanted =
     kind === 'voice' || kind === 'spoken'
@@ -1153,7 +1153,7 @@ function placeSounds(audioContext) {
           owned.push(lp)
         }
         let stopAt
-        if (recording.kind === 'bed' || recording.kind === 'drone' || recording.kind === 'pulse' || recording.kind === 'drums') {
+        if (recording.kind === 'bed' || recording.kind === 'drone' || recording.kind === 'pulse' || recording.kind === 'drums' || recording.kind === 'bass') {
           const gain = levelOf(recording)
           const now = audioContext.currentTime
           // a bed with a tail is held through its place, then fades out under
@@ -1223,11 +1223,15 @@ function placeSounds(audioContext) {
           if (recording.said) {
             // a DJ speaks to the listener, in the middle, close, and without an echo
             chain.connect(dj(audioContext))
-          } else if (recording.kind === 'spoken' || recording.speech) {
-            // a spoken part sits intimate and dry, without heavy choir echo (unless mix sends it to space)
-            if (mix?.pan) {
+          } else if (recording.kind === 'spoken' || recording.speech || recording.take?.delivery === 'flow') {
+            // spoken and fast rhythmic flow parts sit crisp and upfront, without heavy choir delay smear (unless block mix sends them to space)
+            const panValue =
+              recording.take?.delivery === 'flow'
+                ? standingOf(recording.voice) + (mix?.pan ?? 0)
+                : mix?.pan ?? 0
+            if (panValue) {
               const panner = audioContext.createStereoPanner()
-              panner.pan.value = Math.max(-1, Math.min(1, mix.pan))
+              panner.pan.value = Math.max(-1, Math.min(1, panValue))
               chain.connect(panner).connect(speakers(audioContext))
               owned.push(panner)
             } else {

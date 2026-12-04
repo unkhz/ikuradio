@@ -111,6 +111,7 @@ export type SessionPhoneme = {
   wordEnd?: boolean
   aspirated?: boolean
   vot?: number
+  shortRamp?: boolean
 }
 
 /** One explicit IPA syllable sung by Chimera directly, bypassing G2P. */
@@ -122,6 +123,7 @@ export type SessionSyllable = {
   melisma?: boolean
   wordEnd: boolean
   phraseEnd: boolean
+  onsetShare?: number
   offglideShare?: number
 }
 
@@ -168,6 +170,8 @@ export type SessionTake = {
   ventricular?: number
   /** Continuous vocal-tract body blend override (`{ female, child }`). */
   body?: { female: number; child: number }
+  /** Optional vocal delivery hint (`'flow'` for crisp, zero-vibrato rhythmic spoken word). */
+  delivery?: 'flow'
 }
 
 /**
@@ -237,7 +241,7 @@ export type SessionSynth =
     }
   | {
       kind: 'drums'
-      style: 'tribal' | 'trance' | 'ritual'
+      style: 'tribal' | 'trance' | 'ritual' | 'boombap'
       mode: string
       tonic: number
       bpm: number
@@ -248,6 +252,30 @@ export type SessionSynth =
       build?: number
       swing?: number
       halfTime?: number
+      seed: string
+    }
+  | {
+      kind: 'bass'
+      style: 'sub' | 'boombap' | 'walking'
+      mode: string
+      tonic: number
+      bpm: number
+      seconds: number
+      fadeIn?: number
+      fade?: number
+      chords?: {
+        at: number
+        seconds: number
+        root: number
+        bass?: number
+        semitone?: number
+        bassSemitone?: number
+        quality?: 'major' | 'minor' | 'diminished' | 'augmented'
+      }[]
+      intensity?: number
+      build?: number
+      warmth?: number
+      swing?: number
       seed: string
     }
 

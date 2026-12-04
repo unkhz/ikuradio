@@ -33,7 +33,7 @@ export type Region = {
   seconds?: number
 }
 
-/** What is asked of one iteration: its regions, and every voice, guide, bed, drone, pulse and drums key under them. */
+/** What is asked of one iteration: its regions, and every voice, guide, bed, drone, pulse, drums and bass key under them. */
 export type Asked = {
   regions: Region[]
   voices: ToMake[]
@@ -42,6 +42,7 @@ export type Asked = {
   drones: ToMake[]
   pulses: ToMake[]
   drums: ToMake[]
+  basses: ToMake[]
 }
 
 /** What an Arrangement asks, by iteration. `resolved` is the timeline it was read from, with the lengths it was given. */
@@ -119,6 +120,7 @@ export function askedOf(
       drones: asked.filter((making) => making.track === 'drone' && here(making)),
       pulses: asked.filter((making) => making.track === 'pulse' && here(making)),
       drums: asked.filter((making) => making.track === 'drums' && here(making)),
+      basses: asked.filter((making) => making.track === 'bass' && here(making)),
     })
   }
   return { passes: inPass, resolved, passOf }

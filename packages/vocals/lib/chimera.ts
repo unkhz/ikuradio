@@ -225,13 +225,14 @@ export const recordingName = (file: string) => file.replace(/^.*\//, '').replace
  */
 export async function record(score: Score, singer: Singer): Promise<string> {
   const sung = throatScore(score)
+  const { delivery: _delivery, ...chimeraInput } = sung
   const name = createHash('sha256')
-    .update(JSON.stringify({ singer, ...sung }))
+    .update(JSON.stringify({ singer, ...chimeraInput }))
     .digest('hex')
   const file = `${vocalsDir}/${name}.m4a`
   return makeOnce(file, (partial) => withScratch(async (dir) => {
     const input = join(dir, 'score.json')
-    await writeFile(input, JSON.stringify(sung))
+    await writeFile(input, JSON.stringify(chimeraInput))
     await sing(chimera(), ['render', 'notes', input, join(dir, 'line'), singer])
     await sing('ffmpeg', [
       '-loglevel',
