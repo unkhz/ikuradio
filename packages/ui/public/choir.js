@@ -49,6 +49,13 @@ export function prng(seed) {
 
 const between = (rand, lo, hi) => lo + (hi - lo) * rand()
 
+/** Standard normal N(0, 1) via Box-Muller, clamped at ±2.8σ so pitch variation follows a natural bell curve. */
+function gaussian(rand) {
+  const u1 = Math.max(1e-7, rand())
+  const u2 = rand()
+  return clamp(Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2), -2.8, 2.8)
+}
+
 /** Fresh per-playback performance seed (different in every tab / replay). */
 export function freshSeed() {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -128,8 +135,8 @@ export function effectiveStyleFor(profile, songStyle) {
 
   return {
     moodScale: round3(moodScale),
-    tuningBias: round2(s.tuningBias + overtoneBias * 0.8),
-    pitchScatter: round2(clamp(s.pitchScatter * (0.8 + 0.2 * songStyle.intensity), 0.5, 9.5)),
+    tuningBias: round2(s.tuningBias),
+    pitchScatter: round2(clamp(s.pitchScatter * (0.85 + 0.15 * songStyle.intensity), 0.4, 7.5)),
     leapBias: round3(clamp(s.leapBias, -1, 1)),
     overtoneBias: round3(overtoneBias),
     pocketSec: round4(pocketSec),
@@ -185,8 +192,10 @@ export function planChoirPerformance(session, seed = freshSeed(), { live = true 
     return {
       profile,
       eff,
-      // Singer's habitual pitch center + gentle day-to-day drift
-      tuningDay: eff.tuningBias + between(choirRand, -2.2, 2.2) * lv * (isLead ? 1 : 0.82),
+      // Singer's habitual pitch center + Gaussian day-to-day feel (most days near center, rare bigger drift)
+      tuningDay:
+        eff.tuningBias +
+        gaussian(choirRand) * 0.55 * Math.min(1.4, eff.pitchScatter / 2.0) * lv * (isLead ? 1 : 0.65),
       // Singer's habitual groove pocket + gentle day-to-day feel
       pocketDay:
         eff.pocketSec +
@@ -258,7 +267,7 @@ export function planChoirPerformance(session, seed = freshSeed(), { live = true 
     )
 
     const centerCents = round2(
-      (singer.tuningDay + between(sr, -2.8, 2.8) * lv * (eff.pitchScatter / 3.5)) * (isLead ? 1 : 0.85),
+      (singer.tuningDay + gaussian(sr) * 0.75 * lv * (eff.pitchScatter / 3.0)) * (isLead ? 1 : 0.72),
     )
 
     plans.set(key, {
@@ -299,7 +308,7 @@ export function planChoirPerformance(session, seed = freshSeed(), { live = true 
         ),
         vibratoRateDelta: round2(singer.vibratoRateBias + between(sr, -0.2, 0.2) * lv),
         glideScale: round3(clamp(singer.glideBias * (1 + between(sr, -0.16, 0.16) * lv), 0.65, 1.5)),
-        driftScale: round3(clamp((0.8 + 0.25 * (eff.pitchScatter / 3.5)) * between(sr, 0.82, 1.24), 0.45, 1.9)),
+        driftScale: round3(clamp((0.58 + 0.24 * (eff.pitchScatter / 3.0)) * between(sr, 0.85, 1.18), 0.35, 1.45)),
       },
     })
   }
@@ -382,73 +391,77 @@ export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec
   return { notes, syllables }
 }
 
-/** Builds normalized `[u in 0..1, midi]` microtonal melisma knots for one held vowel. */
+/** Builds normalized `[u in 0..1, midi]` microtonal melisma knots for one held vowel.
+ * Keeps expressive "finding the pitch" entry climbs and release sighs while ensuring the
+ * sustained core of the vowel settles cleanly on `baseMidi` instead of sitting flat or sharp. */
 function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, overtoneBias, phraseRand, singerRand) {
-  const jitter = () => between(singerRand, -0.028, 0.028)
+  const jitter = () => between(singerRand, -0.014, 0.014)
   const s = depthScale
-  const biasShift = overtoneBias * 0.05
+  const biasShift = overtoneBias * 0.012
 
   if (archetype === 'straight_pure') {
-    // Glassy, crystalline choral sustain with whisper-subtle tuning bloom
-    const shimmer = between(phraseRand, 0.015, 0.045) * s
-    const settle = between(phraseRand, -0.02, 0.02) * s + biasShift * 0.4
+    // Glassy, crystalline choral sustain centered cleanly on pitch
+    const shimmer = between(phraseRand, 0.01, 0.025) * s
+    const settle = between(phraseRand, -0.012, 0.012) * s + biasShift * 0.35
     return [
-      [0.0, baseMidi - shimmer * 0.5 + jitter() * 0.3],
-      [0.35, baseMidi + biasShift * 0.3 + jitter() * 0.25],
-      [0.7, baseMidi + shimmer + biasShift * 0.4 + jitter() * 0.25],
+      [0.0, baseMidi - shimmer * 0.4 + jitter() * 0.3],
+      [0.35, baseMidi + biasShift * 0.25 + jitter() * 0.25],
+      [0.7, baseMidi + shimmer * 0.6 + biasShift * 0.3 + jitter() * 0.25],
       [1.0, baseMidi + settle + jitter() * 0.3],
     ]
   }
   if (archetype === 'operatic_bloom') {
-    // Sweeping bel-canto ascent: poised entry, radiant overtone crest, dignified taper
-    const entry = -between(phraseRand, 0.08, 0.18) * s
-    const crest = between(phraseRand, 0.08, 0.18) * s + Math.max(0, overtoneBias) * 0.05
-    const hold = crest * 0.72
-    const taper = between(phraseRand, -0.06, 0.03) * s
+    // Sweeping bel-canto entry that settles squarely on true pitch with radiant ring
+    const entry = -between(phraseRand, 0.08, 0.16) * s
+    const crest = between(phraseRand, 0.015, 0.045) * s + Math.max(0, overtoneBias) * 0.012
+    const hold = crest * 0.45
+    const taper = between(phraseRand, -0.03, 0.015) * s
     return [
-      [0.0, baseMidi + entry + jitter() * 0.6],
-      [0.22, baseMidi + 0.02 * s + jitter() * 0.5],
-      [0.52, baseMidi + crest + jitter() * 0.6],
-      [0.78, baseMidi + hold + jitter() * 0.5],
-      [1.0, baseMidi + taper + jitter() * 0.5],
+      [0.0, baseMidi + entry + jitter() * 0.5],
+      [0.2, baseMidi + jitter() * 0.4],
+      [0.52, baseMidi + crest + jitter() * 0.5],
+      [0.78, baseMidi + hold + jitter() * 0.4],
+      [1.0, baseMidi + taper + jitter() * 0.4],
     ]
   }
   if (archetype === 'blue_climb') {
-    const low = -between(phraseRand, 0.26, 0.48) * s * (0.62 + 0.48 * bluesiness)
-    const blueTarget = -between(phraseRand, 0.08, 0.22) * s * bluesiness
-    const swell = between(phraseRand, 0.03, 0.1) * s + biasShift
-    const dip = blueTarget - between(phraseRand, 0.08, 0.18) * s
-    const release = -between(phraseRand, 0.28, 0.52) * s
+    // Expressive bluesy scoop into pitch, settling cleanly on center (with subtle blue shading on high-blues singers)
+    const low = -between(phraseRand, 0.22, 0.42) * s * (0.58 + 0.42 * bluesiness)
+    const blueTarget = bluesiness > 0.85 ? -between(phraseRand, 0.03, 0.09) * s : -between(phraseRand, 0.0, 0.03) * s
+    const swell = between(phraseRand, 0.01, 0.035) * s + biasShift
+    const dip = blueTarget - between(phraseRand, 0.03, 0.08) * s
+    const release = -between(phraseRand, 0.18, 0.36) * s
     return [
       [0.0, baseMidi + low + jitter()],
-      [0.18, baseMidi + low * 0.72 + jitter()],
-      [0.36, baseMidi + blueTarget + jitter()],
+      [0.16, baseMidi + low * 0.55 + jitter()],
+      [0.34, baseMidi + blueTarget + jitter()],
       [0.58, baseMidi + blueTarget + swell + jitter()],
-      [0.76, baseMidi + dip + jitter()],
+      [0.78, baseMidi + dip + jitter()],
       [1.0, baseMidi + release + jitter()],
     ]
   }
   if (archetype === 'blue_dip') {
-    const dip = -between(phraseRand, 0.2, 0.4) * s * (0.58 + 0.52 * bluesiness)
-    const lift = -between(phraseRand, 0.02, 0.1) * s + biasShift
-    const release = -between(phraseRand, 0.24, 0.45) * s
+    // Expressive early dip that resolves back onto true pitch before a soft release sigh
+    const dip = -between(phraseRand, 0.12, 0.24) * s * (0.52 + 0.48 * bluesiness)
+    const lift = -between(phraseRand, 0.0, 0.03) * s + biasShift
+    const release = -between(phraseRand, 0.14, 0.28) * s
     return [
-      [0.0, baseMidi - 0.08 * s + jitter()],
-      [0.28, baseMidi + dip + jitter()],
-      [0.55, baseMidi + lift + jitter()],
-      [0.78, baseMidi + lift - 0.06 * s + jitter()],
+      [0.0, baseMidi - 0.06 * s + jitter()],
+      [0.24, baseMidi + dip + jitter()],
+      [0.52, baseMidi + lift + jitter()],
+      [0.78, baseMidi + lift - 0.02 * s + jitter()],
       [1.0, baseMidi + release + jitter()],
     ]
   }
-  // warm_swell (works across every genre including Finnish carols)
-  const entry = -between(phraseRand, 0.12, 0.24) * s
-  const peak = between(phraseRand, 0.04, 0.12) * s + biasShift
-  const release = -between(phraseRand, 0.12, 0.26) * s
+  // warm_swell: gentle entry scoop, dead-on pitch center, warm sighing release
+  const entry = -between(phraseRand, 0.1, 0.2) * s
+  const peak = between(phraseRand, 0.01, 0.035) * s + biasShift
+  const release = -between(phraseRand, 0.08, 0.18) * s
   return [
     [0.0, baseMidi + entry + jitter()],
-    [0.24, baseMidi + jitter()],
+    [0.22, baseMidi + jitter()],
     [0.56, baseMidi + peak + jitter()],
-    [0.8, baseMidi - 0.04 * s + jitter()],
+    [0.8, baseMidi - 0.015 * s + jitter()],
     [1.0, baseMidi + release + jitter()],
   ]
 }
@@ -535,13 +548,14 @@ export function performTake(take, plan, syllables) {
 
     const leap = prevNominal === null ? 0 : nominal - prevNominal
     const absLeap = Math.abs(leap)
-    const leapMult = absLeap >= 5 ? 1.65 : absLeap >= 3 ? 1.25 : 1.0
-    const noteWobble = pitchScatter * leapMult * (isLead ? 1 : 0.84)
+    const leapMult = absLeap >= 5 ? 1.35 : absLeap >= 3 ? 1.15 : 1.0
+    // Gaussian per-note intonation: most notes land comfortably near center; rare wide slips on big leaps
+    const noteSigma = pitchScatter * 0.65 * leapMult * (isLead ? 1 : 0.72)
     const directionalLeap =
       absLeap >= 4
-        ? Math.sign(leap) * (leapBias * 4.5 + between(singerRand, -2.0, 2.0) * liveVariance)
+        ? Math.sign(leap) * (leapBias * 2.0 + gaussian(singerRand) * 0.6 * liveVariance) * (isLead ? 1 : 0.65)
         : 0
-    const cents = (plan.centerCents ?? 0) + between(singerRand, -noteWobble, noteWobble) + directionalLeap
+    const cents = (plan.centerCents ?? 0) + gaussian(singerRand) * noteSigma + directionalLeap
     baseNotes[ni][0] = round3(nominal + cents / 100)
     prevNominal = nominal
   }
@@ -727,17 +741,17 @@ export function performTake(take, plan, syllables) {
           })
         }
 
-        // Mid-vowel inflection (`at: 'middle'`): undertone singers dip down; bright overtone singers can swell gently upward
+        // Mid-vowel inflection (`at: 'middle'`): subtle expressive sigh without pulling the held note off-key
         const midChance = durSec >= 0.72 ? clamp(midDipRate, 0, 0.85) : 0
         if (rMid < midChance) {
           const upwardSwell = overtoneBias > 0.35 && rDir < 0.45 + overtoneBias * 0.3
           const sign = upwardSwell ? 1 : -1
-          const mag = between(singerRand, 0.14, 0.34) * (0.55 + 0.5 * bluesiness) * ((scoopDepth + falloffDepth) * 0.5)
-          const st = round2(clamp(sign * mag * voiceBendScale, -0.75, 0.55))
+          const mag = between(singerRand, 0.08, 0.2) * (0.5 + 0.5 * bluesiness) * ((scoopDepth + falloffDepth) * 0.5)
+          const st = round2(clamp(sign * mag * voiceBendScale, -0.42, 0.32))
           bends.push({
             at: 'middle',
-            len: round2(between(singerRand, 0.24, 0.38)),
-            max: round3(between(singerRand, 0.1, 0.19)),
+            len: round2(between(singerRand, 0.18, 0.3)),
+            max: round3(between(singerRand, 0.08, 0.15)),
             st,
           })
         }
@@ -773,7 +787,7 @@ export function performTake(take, plan, syllables) {
     vibrato: round2(clamp(baseVibrato * (effort.vibratoScale ?? 1), 6, 76)),
     vibratoRate: round2(clamp(baseVibRate + (effort.vibratoRateDelta ?? 0), 4.4, 7.2)),
     glide: round4(clamp(baseGlide * (effort.glideScale ?? 1), 0.011, 0.068)),
-    drift: round2(clamp(baseDrift * (effort.driftScale ?? 1), 1.2, 9.5)),
+    drift: round2(clamp(baseDrift * (effort.driftScale ?? 1), 0.8, 5.5)),
     // Explicitly preserve physical vocal-tract anatomy untouched
     ...(take.body !== undefined ? { body: take.body } : {}),
   }

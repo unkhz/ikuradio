@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import {
   expandMicrotonalMelisma,
+  namedSingersFor,
   performTake,
   planChoirPerformance,
   songStyleOf,
@@ -212,5 +213,67 @@ describe('live choir performance (choir.js)', () => {
     // Mannerisms: Bramwell uses far more pitch bends & melismas than pure choral Vespera
     expect(bramwell.avgBends).toBeGreaterThan(vespera.avgBends + 1.5)
     expect(bramwell.melismaCount).toBeGreaterThan(vespera.melismaCount)
+  })
+
+  it('follows a Gaussian bell curve of pitch ear (1 perfect, 8 ok, 1 bad ear per kind) and keeps typical singers cleanly in tune', () => {
+    const main = namedSingersFor('main')
+    for (const body of ['female', 'male', 'child'] as const) {
+      const kind = main.filter((s: { body: string }) => s.body === body)
+      expect(kind).toHaveLength(10)
+      const perfect = kind.filter((s: { style: { pitchScatter: number } }) => s.style.pitchScatter <= 0.8)
+      const middle = kind.filter((s: { style: { pitchScatter: number } }) => s.style.pitchScatter >= 1.2 && s.style.pitchScatter <= 3.0)
+      const badEar = kind.filter((s: { style: { pitchScatter: number } }) => s.style.pitchScatter >= 4.0)
+      expect(perfect).toHaveLength(1)
+      expect(middle).toHaveLength(8)
+      expect(badEar).toHaveLength(1)
+    }
+    expect(main.find((s: { id: string }) => s.id === 'bramwell-07')!.style.pitchScatter).toBeGreaterThanOrEqual(4.5)
+
+    // Verify per-note sustained pitch center across 40 playthroughs
+    const syls = sampleSyllables(6)
+    const avgCentsErr = (singerId: string, body: 'female' | 'male' | 'child') => {
+      const sess = {
+        mode: 'ionian',
+        mood: ['warm evening'],
+        tempo: 84,
+        singers: [{ id: singerId, body }],
+        perspectives: [],
+        recordings: [{ id: 'line-1', at: 10.0, voice: 0, take: sampleTake }],
+      }
+      let absSum = 0
+      let signedSum = 0
+      let count = 0
+      for (let i = 0; i < 40; i++) {
+        const plan = planChoirPerformance(sess, `tune-${i}`).get(takeOccurrenceKey(sess.recordings[0]!))!
+        const out = performTake(sampleTake, plan, syls)
+        // Measure non-melisma notes against their nominal integer MIDI pitch
+        const sounding = out.notes.filter(([m]: [number, number]) => m > 0)
+        for (let k = 0; k < sounding.length; k++) {
+          const syl = out.syllables?.[k]
+          const nextMel = out.syllables?.[k + 1]?.melisma
+          if (syl?.melisma || nextMel) continue
+          const m = sounding[k]![0]
+          const err = (m - Math.round(m)) * 100
+          absSum += Math.abs(err)
+          signedSum += err
+          count++
+        }
+      }
+      return { meanAbs: absSum / count, meanSigned: signedSum / count }
+    }
+
+    const tink = avgCentsErr('tink-07', 'child')
+    const aurelia = avgCentsErr('aurelia-12', 'female')
+    const verbena = avgCentsErr('verbena-22', 'female')
+    const bramwell = avgCentsErr('bramwell-07', 'male')
+
+    // Rare near-perfect ear < typical bell-curve skilled singer < rare delta blues keeper
+    expect(tink.meanAbs).toBeLessThan(1.0)
+    expect(aurelia.meanAbs).toBeLessThan(2.5)
+    expect(Math.abs(aurelia.meanSigned)).toBeLessThan(1.5)
+    expect(verbena.meanAbs).toBeLessThan(3.0)
+    expect(Math.abs(verbena.meanSigned)).toBeLessThan(2.0)
+    expect(bramwell.meanAbs).toBeGreaterThan(verbena.meanAbs + 1.5)
+    expect(bramwell.meanSigned).toBeLessThan(-2.5)
   })
 })
