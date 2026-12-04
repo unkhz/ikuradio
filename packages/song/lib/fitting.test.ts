@@ -3,13 +3,15 @@ import { describe, expect, it, mock } from 'bun:test'
 // the mind, as scripted as a mind can be: it answers with the verses it is given, in turn
 let answers: string[][] = []
 let asked: string[] = []
+let askedLines: number[] = []
 mock.module('./mind.js', () => ({
-  askVerse: async (instruction: string) => {
+  askVerse: async (instruction: string, _verse: string, _temperature: number, lines = 4) => {
     asked.push(instruction)
-    return answers.shift() ?? ['the same old words are sung', 'the same old words are sung', 'the same old words are sung', 'the same old words are sung']
+    askedLines.push(lines)
+    return answers.shift() ?? Array.from({ length: lines }, () => 'the same old words are sung')
   },
 }))
-const { countInstruction, minLineLength, NoVerseFits, writeVerse, wordyCount, wordinessWords } = await import('../index.js')
+const { countInstruction, minLineLength, NoVerseFits, writeExtraPart, writeVerse, wordyCount, wordinessWords } = await import('../index.js')
 const { forgotten } = await import('./memories.js')
 
 // a line fits its bars if it has at most six words, takes a bar of grace up to eight, and is refused beyond
@@ -129,5 +131,22 @@ describe('wordiness', () => {
     expect(minLineLength([{ target: 6, most: 9 }])).toBe(7)
     expect(minLineLength([{ target: 9, most: 12 }])).toBe(10)
     expect(minLineLength(undefined)).toBe(16)
+  })
+
+  it('passes exact line counts (1, 2, 6, 8) to askVerse for writeExtraPart and never emits a hardcoded fallback sentence', async () => {
+    const words = ['alpha', 'bravo', 'cedar', 'delta', 'ember', 'flint', 'glass', 'haven']
+    for (const lines of [1, 2, 6, 8]) {
+      const fresh = Array.from({ length: lines }, (_, i) => `Fresh copper signal glowing across ${words[i]}`)
+      answers = [fresh]
+      askedLines = []
+      const got = await writeExtraPart(
+        { name: `part-${lines}`, part: lines >= 6 ? 'flow' : 'spoken', lines, spoken: lines <= 2 },
+        '',
+        ['dripping cathedral'],
+      )
+      expect(askedLines).toEqual([lines])
+      expect(got.split('\n')).toEqual(fresh)
+      expect(got).not.toContain('holds its breath')
+    }
   })
 })

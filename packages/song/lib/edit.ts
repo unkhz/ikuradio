@@ -10,9 +10,9 @@ export function isSingableLine(line: string): boolean {
   return !nonLyricLeak.test(line)
 }
 
-/** A line the throat can carry in two bars without losing its breath. */
-const fitsLine = (line: string, minLength: number) =>
-  line.length >= minLength && line.length < 81 && isSingableLine(line)
+/** A line the throat can carry without losing its breath. */
+const fitsLine = (line: string, minLength: number, maxLength: number) =>
+  line.length >= minLength && line.length < maxLength && isSingableLine(line)
 
 /** What a small mind sometimes leaves in a verse that does not belong in a song. */
 export function clean(line: string) {
@@ -55,6 +55,8 @@ export type EditOptions = {
   lines?: number
   /** Shortest accepted line in characters (defaults to 16). */
   minLength?: number
+  /** Longest accepted line in characters (defaults to 81; higher for fast spoken-word flow). */
+  maxLength?: number
   /** What else a verse must be to be sung, such as rhyming where it should, or fitting its bars. */
   accept?: (lines: string[]) => boolean | Promise<boolean>
   /** How many unsuitable answers to listen to before singing the verse as it was. */
@@ -88,6 +90,7 @@ export async function editVerse(
     mayRepeat = false,
     lines: expected = 4,
     minLength = 16,
+    maxLength = 81,
     accept = () => true,
     patience: enough = patience,
     advise,
@@ -99,11 +102,11 @@ export async function editVerse(
   const previous = input ? input.split('\n') : []
   while (unsuitable < enough) {
     try {
-      const verse = (await askVerse(note ? `${instruction}\n${note}` : instruction, input, temperature)).map(clean).filter(Boolean)
+      const verse = (await askVerse(note ? `${instruction}\n${note}` : instruction, input, temperature, expected)).map(clean).filter(Boolean)
       const changed = previous.length === 0 || !echoes(verse, previous)
       if (
         verse.length === expected &&
-        verse.every((line) => fitsLine(line, minLength)) &&
+        verse.every((line) => fitsLine(line, minLength, maxLength)) &&
         (changed || mayRepeat) &&
         (await accept(verse))
       ) {

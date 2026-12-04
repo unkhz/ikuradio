@@ -48,8 +48,8 @@ export async function ask<Answer>({
         { role: 'user', content: input },
       ],
       temperature,
-      // a verse, or a few words of weather: never more than this
-      max_tokens: 400,
+      // a verse, spoken-word flow, or a few words of weather: never more than this
+      max_tokens: 600,
       response_format: {
         type: 'json_schema',
         json_schema: { name: 'answer', strict: true, schema },

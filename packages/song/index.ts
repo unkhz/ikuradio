@@ -828,26 +828,16 @@ export async function writeExtraPart(
   guidance?: string,
   seeds?: ExtraSeeds,
 ): Promise<string> {
-  const { name, part, lines, instruction, spoken, counts, check, measure, say } = ask
-  const defaultFiLines = [
-    'Hiljaisen taivaan alla laulu kääntyy,',
-    'valon kajo lepää lumisilla puilla,',
-    'kaukaa yössä sävel jatkaa matkaa,',
-    'lämmin rauha viipyy hiljaisuudessa.',
-  ]
-  const defaultEnLines = [
-    `Under ${mood[0] ?? 'quiet skies'}, the song holds its breath.`,
-    'Far away the melody keeps turning in the dark.',
-  ]
+  const { part, lines, instruction, spoken, counts, check, measure, say } = ask
   const seedPool = seeds?.[part]?.length
     ? seeds[part]!
     : seeds?.default?.length
       ? seeds.default!
-      : lang === 'fi'
-        ? defaultFiLines
-        : defaultEnLines
-  const shapedPool = Array.from({ length: lines }, (_, i) => seedPool[i % seedPool.length]!)
-  const seed = previous || shapedPool.join('\n')
+      : undefined
+  // Never feed a canned cliché sentence as `input` on a fresh part; give the mind a clean cue to write fresh lines
+  const promptInput = previous || (lang === 'fi' ? `Kirjoita ${lines} uutta säettä.` : `Write ${lines} fresh line${lines === 1 ? '' : 's'}.`)
+  const maxLength = spoken || part === 'flow' ? 130 : 81
+  const minLength = spoken ? 6 : Math.min(6, minLineLength(counts))
   const shape =
     lang === 'fi'
       ? `Kirjoita tasan ${lines} säettä suomeksi. Palauta vain säkeet.`
@@ -910,18 +900,48 @@ export async function writeExtraPart(
           }
           return notes.length ? notes.join(' ') : undefined
         }
-  const written = await editVerse(seed, prompt, 1.0, {
+  const written = await editVerse(promptInput, prompt, 1.05, {
     lines,
-    minLength: spoken ? 8 : Math.min(6, minLineLength(counts)),
+    minLength,
+    maxLength,
     accept,
     advise,
-    mayRepeat: !previous,
+    mayRepeat: false,
   })
-  // if the mind gave up and returned the fallback seed, shape it into `lines` lines cleanly
-  const got = written.split('\n').filter((l) => l.trim())
-  if (got.length === lines) return got.join('\n')
+  if (written !== promptInput) {
+    const got = written.split('\n').filter((l) => l.trim())
+    if (got.length === lines) return got.join('\n')
+  }
+  // If strict syllable fitting rejected all attempts, allow a slightly looser pass (still bounded so singing never fails pace)
+  if (!spoken && check) {
+    const relaxed = await editVerse(promptInput, prompt, 1.0, {
+      lines,
+      minLength,
+      maxLength,
+      patience: 4,
+      accept: async (candidate) => {
+        if (lang === 'fi' && candidate.some(hasEnglishDrift)) return false
+        if (counts?.length && measure) {
+          for (let i = 0; i < candidate.length; i++) {
+            const got = await measure(candidate[i]!).catch(() => 0)
+            const cap = counts[i % counts.length]!.most
+            if (got < 1 || got > cap + 4) return false
+          }
+        }
+        return true
+      },
+      mayRepeat: false,
+    })
+    if (relaxed !== promptInput) {
+      const got = relaxed.split('\n').filter((l) => l.trim())
+      if (got.length === lines) return got.join('\n')
+    }
+  }
   if (previous) return previous
-  return shapedPool.join('\n')
+  if (seedPool?.length) {
+    return Array.from({ length: lines }, (_, i) => seedPool[i % seedPool.length]!).join('\n')
+  }
+  throw new Error(`the mind could not write ${lines} line(s) for ${part}`)
 }
 
 /** The words a human wrote, in 2023, before the song began to write itself. */
