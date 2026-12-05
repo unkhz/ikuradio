@@ -38,7 +38,7 @@
         "mood": "workspace:*",
         "parts": "workspace:*",
         "perspectives": "workspace:*",
-        "playwright-core": "1.65.1",
+        "playwright-core": "1.65.2",
         "song": "workspace:*",
         "tides": "workspace:*",
       },
@@ -63,7 +63,7 @@
       "version": "1.0.0",
       "dependencies": {
         "archive": "workspace:*",
-        "playwright-core": "1.65.1",
+        "playwright-core": "1.65.2",
         "shows": "workspace:*",
         "song": "workspace:*",
       },
@@ -225,7 +225,7 @@
 
     "perspectives": ["perspectives@workspace:packages/perspectives"],
 
-    "playwright-core": ["playwright-core@1.65.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw=="],
+    "playwright-core": ["playwright-core@1.65.2", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA=="],
 
     "radio": ["radio@workspace:packages/radio"],
 
