@@ -50,6 +50,20 @@ export function liveRevealOf(history: readonly Airing[], nowMs: number, rawRevea
   return { ceiling: liveCeiling, liveCeiling, preview: false }
 }
 
+/**
+ * Timestamp (UTC epoch ms) of the most recently revealed Song in `history`
+ * (`begins <= nowMs`), or `null` if no Song has begun airing yet.
+ */
+export function liveLastRevealAt(history: readonly Airing[], nowMs: number): number | null {
+  let latest: number | null = null
+  for (const airing of history) {
+    if (airing.begins > nowMs) continue
+    if (!positiveSongId.test(airing.song)) continue
+    if (latest === null || airing.begins > latest) latest = airing.begins
+  }
+  return latest
+}
+
 /** Whether `song` is visible under the effective live reveal `ceiling`. */
 export function isLiveSongRevealed(song: string, ceiling: bigint): boolean {
   if (!positiveSongId.test(song)) return false

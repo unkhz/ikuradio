@@ -76,6 +76,16 @@ export function revealTimeOf(calendar: ShowCalendar, door: number): number {
 }
 
 /**
+ * Returns the UTC epoch milliseconds of the most recently revealed door, or
+ * `null` if no door has opened yet.
+ */
+export function lastRevealAt(calendar: ShowCalendar, nowMs = Date.now(), overrideDay?: number): number | null {
+  const opened = revealedDoors(calendar, nowMs, overrideDay)
+  if (opened <= 0) return null
+  return revealTimeOf(calendar, opened)
+}
+
+/**
  * Returns the UTC epoch milliseconds of the next door reveal, or `null` if all
  * doors are already open.
  */

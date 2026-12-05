@@ -43,7 +43,7 @@ import {
 import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
 import { endOf, Tactus, type Airing } from './lib/tactus.js'
-import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
+import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
 import { SongCache, type Search } from './lib/cache.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
@@ -687,6 +687,7 @@ async function answer(request: Request): Promise<Response> {
         revealed,
         totalDoors: show.calendar.doors,
         doorLabel: show.calendar.doorLabel ?? 'Day',
+        lastRevealAt: todayAiring?.begins ?? null,
         nextRevealAt: nextReveal,
         // Generic Receiver scheduled state refresh: wake up right when the next door opens (disabled while ?reveal= pinned)
         refreshAt: preview ? null : nextReveal,
@@ -706,6 +707,8 @@ async function answer(request: Request): Promise<Response> {
       release: releaseOf,
       archiveVersion,
       revealed: String(live.ceiling),
+      lastRevealAt: liveLastRevealAt(tactus.history, now),
+      nextRevealAt: tactus.next?.begins ?? (tactus.playing ? endOf(tactus.playing) : null),
       playing: told(tactus.playing, archive) ?? null,
       next: told(tactus.next, archive) ?? null,
     })
@@ -887,18 +890,29 @@ async function answer(request: Request): Promise<Response> {
       return json({
         alive: true,
         mode: 'calendar',
+        now: calendarNow(),
+        lastRevealAt: available.at(-1)?.begins ?? null,
+        nextRevealAt: overrideDay === undefined ? nextRevealAt(show.calendar, now) : null,
+        release: releaseOf,
         revealed,
         available: available.length,
         totalDoors: show.calendar.doors,
       })
     }
+    const now = Date.now()
     const pulse = tactus.pulse()
     const playing = tactus.playing
+    const next = tactus.next
     return json(
       {
         ...pulse,
+        now,
+        lastRevealAt: liveLastRevealAt(tactus.history, now),
+        nextRevealAt: next?.begins ?? (playing ? endOf(playing) : null),
+        revealed: String(liveRevealedCeiling(tactus.history, now)),
+        release: releaseOf,
         song: playing ? playing.song : undefined,
-        beganAgo: playing ? Math.round((Date.now() - playing.begins) / 1000) : undefined,
+        beganAgo: playing ? Math.round((now - playing.begins) / 1000) : undefined,
         lasts: playing ? Math.round(playing.seconds) : undefined,
       },
       pulse.alive ? 200 : 503,

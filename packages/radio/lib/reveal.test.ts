@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './reveal.js'
+import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './reveal.js'
 import type { Airing } from './tactus.js'
 
 describe('live n + 1 reveal rules', () => {
@@ -34,6 +34,13 @@ describe('live n + 1 reveal rules', () => {
     expect(liveRevealedCeiling([], 1000)).toBe(0n)
     expect(liveRevealedCeiling([{ song: '1', begins: 20_000, seconds: 300 }], 1000)).toBe(0n)
     expect(isLiveSongRevealed('1', 0n)).toBe(false)
+  })
+
+  it('computes liveLastRevealAt as the most recent begins <= nowMs', () => {
+    expect(liveLastRevealAt([], 7 * minute)).toBeNull()
+    expect(liveLastRevealAt(history, 7 * minute)).toBe(5 * minute)
+    expect(liveLastRevealAt(history, 10 * minute - 1)).toBe(5 * minute)
+    expect(liveLastRevealAt(history, 10 * minute)).toBe(10 * minute)
   })
 
   it('unlocks prepared-ahead songs up to ?reveal=<songId> while keeping higher songs hidden', () => {

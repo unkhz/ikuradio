@@ -160,6 +160,7 @@ export async function createDemoHandler(requestedId = 'joulu') {
           revealed: sessions.length,
           totalDoors: show.calendar.doors,
           doorLabel: show.calendar.doorLabel ?? 'Day',
+          lastRevealAt: startedAt,
           nextRevealAt: null,
           refreshAt: null,
           today: describeDoor(sessions.at(-1)),
@@ -185,17 +186,40 @@ export async function createDemoHandler(requestedId = 'joulu') {
         archive,
         release: release as string,
         archiveVersion: 'demo-1',
+        lastRevealAt: playing.begins,
+        nextRevealAt: next?.begins ?? playing.begins + playing.seconds * 1000,
         playing: tell(playing),
         next: tell(next),
       })
     }
 
     if (url.pathname === '/pulse') {
+      const nowMs = Date.now()
       if (show.calendar) {
-        return json({ alive: true, mode: 'calendar', revealed: sessions.length, totalDoors: show.calendar.doors, demo: true })
+        return json({
+          alive: true,
+          mode: 'calendar',
+          now: nowMs,
+          lastRevealAt: startedAt,
+          nextRevealAt: null,
+          release: release as string,
+          revealed: sessions.length,
+          totalDoors: show.calendar.doors,
+          demo: true,
+        })
       }
-      const { playing } = scheduleAt(Date.now())
-      return json({ alive: true, song: playing.song, lasts: Math.round(playing.seconds), demo: true })
+      const { playing, next } = scheduleAt(nowMs)
+      return json({
+        alive: true,
+        now: nowMs,
+        lastRevealAt: playing.begins,
+        nextRevealAt: next?.begins ?? playing.begins + playing.seconds * 1000,
+        revealed: playing.song,
+        release: release as string,
+        song: playing.song,
+        lasts: Math.round(playing.seconds),
+        demo: true,
+      })
     }
 
     if (url.pathname === '/songs') {

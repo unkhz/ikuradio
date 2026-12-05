@@ -82,6 +82,7 @@ let stateSyncTimer
 
 /** Applies state changes from `/tactus` (calendar reveals, live n + 1 reveals, updated songs, front-page reloads). */
 function applyTactusState(tactus) {
+  recordIdleReveal(tactus)
   if (tactus.mode === 'calendar') {
     const prev = calendarInfo
     const changed =
@@ -94,7 +95,7 @@ function applyTactusState(tactus) {
       // Invalidate cached songs dialog so newly revealed doors appear immediately
       Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
       if (typeof songsDialog !== 'undefined' && songsDialog?.open) loadOptions()
-      if (typeof listening === 'undefined' || !listening) {
+      if ((typeof listening === 'undefined' || !listening) && !idleCtrl?.isIdle()) {
         if (!replay && !playlist) {
           tellReplay()
           if (tactus.today) {
@@ -137,6 +138,7 @@ function scheduleStateSync(tactus) {
   clearTimeout(stateSyncTimer)
   stateSyncTimer = undefined
   if (revealParam) return
+  if (idleCtrl?.isIdle()) return
   if (typeof listening !== 'undefined' && listening) return
   if (typeof capturing !== 'undefined' && capturing) return
   if (typeof looking !== 'undefined' && looking) return
@@ -181,7 +183,7 @@ async function askRadio() {
 // is never cut short, and no next Song is begun until the update is done.
 const running = document.querySelector('meta[name="release"]')?.content
 let seenArchive
-const queued = { radio: false, archive: false, ready: true }
+const queued = { radio: false, archive: false, ready: true, release: undefined }
 let holdUntil = 0 // when the Song that was playing as the update was queued ends, in the Radio's time
 
 /** The Song playing now, if one is: from the Songs this page knows. */
@@ -194,6 +196,7 @@ function noticeVersions({ release, archiveVersion }) {
   const wasQueued = queued.radio || queued.archive
   if (release && running && release !== running && !queued.radio && reloadedFor() !== release) {
     queued.radio = true
+    queued.release = release
     queued.ready = false
     prepareReload()
   }
@@ -237,9 +240,14 @@ function prepareReload() {
     .catch(() => {})
     .finally(() => {
       queued.ready = true
-      if (typeof listening === 'undefined' || !listening) {
+      if (idleCtrl?.isIdle()) {
+        if (queued.radio && !document.hidden && !isIdleDisabled()) {
+          if (isUiBusy()) idleCtrl.checkActiveReturn()
+          else upgradeToFrontPage(queued.release)
+        }
+      } else if (typeof listening === 'undefined' || !listening) {
         if (typeof capturing === 'undefined' || !capturing) {
-          if (queued.radio) reloadForUpdate({ resume: false })
+          if (queued.radio && !document.hidden && !isUiBusy()) reloadForUpdate({ resume: false })
         }
       }
     })
@@ -387,6 +395,242 @@ const mediaMod = import('/media.js')
       pendingMediaActivate = null
       player.activate(ctx, audio)
       if (typeof showing !== 'undefined' && showing) tellDetails()
+    }
+    return m
+  })
+  .catch(() => undefined)
+
+// Idle-state controller: cuts GPU, audio, and polling while idle (ended without autoplay,
+// untouched front page after grace, or quiet/disconnected radio) and wakes cleanly to `/`.
+let idleApiRef = null
+let idleCtrl = null
+let pendingIdleOp = null
+let latestRevealMeta = null
+
+function recordIdleReveal(tactus) {
+  if (!tactus || typeof tactus !== 'object') return
+  const meta = {
+    lastRevealAt: tactus.lastRevealAt,
+    revealed: tactus.revealed,
+  }
+  latestRevealMeta = meta
+  idleCtrl?.recordReveal(meta)
+}
+
+function isIdleDisabled() {
+  return (typeof capturing !== 'undefined' && capturing) || (typeof looking !== 'undefined' && looking)
+}
+
+function isUiBusy() {
+  const panelOpen = typeof panel !== 'undefined' && panel && !panel.hidden
+  const dialogOpen = typeof songsDialog !== 'undefined' && Boolean(songsDialog?.open)
+  return Boolean(panelOpen || dialogOpen)
+}
+
+function clearPendingMediaActivate() {
+  if (!pendingMediaActivate) return
+  try {
+    pendingMediaActivate.audio?.pause?.()
+  } catch {}
+  pendingMediaActivate = null
+}
+
+function handleEnterIdle() {
+  clearTimeout(stateSyncTimer)
+  stateSyncTimer = undefined
+  for (const loop of loops.splice(0)) clearInterval(loop)
+  loopSpecs.length = 0
+  generation++
+  signalFreeze()
+  bridgeEnds()
+  rezzy.away()
+  window.space?.setPaused?.(true)
+  clearPendingMediaActivate()
+  if (listening) {
+    mediaPlayer?.setSkipHandlers({ next: null, prev: null })
+    mediaPlayer?.setPositionState(null)
+    mediaPlayer?.deactivate()
+    stopAllSounds(listening.audioContext)
+    listening.audioContext.suspend().catch(() => {})
+    songs.clear()
+  }
+  if (preloading) {
+    const abandoned = preloading
+    preloading = undefined
+    abandoned.ready.then((r) => r?.prepared && songs.delete(r.prepared.place))
+  }
+  if (preloadingPlaylist) {
+    const abandoned = preloadingPlaylist
+    preloadingPlaylist = undefined
+    abandoned.ready.then((r) => r?.first && songs.delete(r.first.place))
+  }
+}
+
+function handleExitIdle() {
+  window.space?.setPaused?.(false)
+}
+
+function upgradeToFrontPage(nextRelease) {
+  if (reloading) return
+  reloading = true
+  const targetRelease = nextRelease ?? queued.release
+  if (targetRelease) {
+    try {
+      sessionStorage.setItem('ikuradio:reloaded', targetRelease)
+    } catch {}
+  }
+  location.assign(withReveal('/'))
+}
+
+async function returnToLiveFrontPage({ releaseChanged, pulse } = {}) {
+  if (releaseChanged || queued.radio) {
+    upgradeToFrontPage(pulse?.release ?? queued.release)
+    return
+  }
+  clearPendingMediaActivate()
+  const prevCtx = listening?.audioContext
+  if (listening) {
+    stopListening()
+    mediaPlayer?.deactivate()
+    listening = undefined
+  } else {
+    clearTimeout(stateSyncTimer)
+    stateSyncTimer = undefined
+    if (preloading) {
+      const abandoned = preloading
+      preloading = undefined
+      abandoned.ready.then((r) => r?.prepared && songs.delete(r.prepared.place))
+    }
+    if (preloadingPlaylist) {
+      const abandoned = preloadingPlaylist
+      preloadingPlaylist = undefined
+      abandoned.ready.then((r) => r?.first && songs.delete(r.first.place))
+    }
+    songs.clear()
+  }
+  if (prevCtx) {
+    resetAudioBuses()
+    prevCtx.close?.().catch(() => {})
+  }
+
+  replay = undefined
+  playlist = undefined
+  entry = false
+  loadingEnds()
+  signalReset()
+  document.getElementById('output')?.replaceChildren()
+  document.getElementById('status')?.replaceChildren()
+  // Clear any SSR `data-served` locks from `/s/...` or `/p/...` so `/` renders fresh state
+  document.getElementById('details')?.removeAttribute('data-served')
+  document.getElementById('singers')?.removeAttribute('data-served')
+  document.getElementById('parts')?.removeAttribute('data-served')
+  document.getElementById('offered')?.removeAttribute('data-served')
+  showing = undefined
+  const controls = document.getElementById('controls')
+  if (controls) controls.style.display = ''
+  if (location.pathname !== '/') {
+    history.pushState(null, '', withReveal('/'))
+  }
+  calendarInfo = undefined
+  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+  tellReplay()
+  tellDetails()
+  window.space?.setPaused?.(false)
+
+  if (calendarMode) {
+    const prep = document.getElementById('preparing')
+    if (prep) prep.hidden = false
+    document.getElementById('play').hidden = true
+    const tactus = await Promise.race([askRadio().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 4000))])
+    if (tactus?.release && running && tactus.release !== running && reloadedFor() !== tactus.release) {
+      upgradeToFrontPage(tactus.release)
+      return
+    }
+    if (listening) return
+    tellReplay()
+    if (calendarInfo?.today) revealPlay()
+    else if (prep) prep.hidden = true
+    if (!stateSyncTimer) scheduleStateSync(calendarInfo)
+  } else {
+    revealPlay()
+    const tactus = await askRadio().catch(() => undefined)
+    if (tactus?.release && running && tactus.release !== running && reloadedFor() !== tactus.release) {
+      upgradeToFrontPage(tactus.release)
+      return
+    }
+    if (listening) return
+    if (tactus?.playing?.song) tuneSpace(tactus.playing.song)
+  }
+  armCurrentFrontGrace()
+}
+
+function ensureIdleController() {
+  if (idleCtrl || !idleApiRef || isIdleDisabled()) return idleCtrl
+  idleCtrl = idleApiRef.createIdleController({
+    pulseUrl: withReveal(`${radio}/pulse`),
+    calendarMode,
+    currentRelease: running || '',
+    isBusy: isUiBusy,
+    hasQueuedUpgrade: () => queued.radio,
+    reloadedFor,
+    onEnterIdle: handleEnterIdle,
+    onExitIdle: handleExitIdle,
+    onWakeToFront: (detail) => void returnToLiveFrontPage(detail),
+  })
+  if (latestRevealMeta) idleCtrl.recordReveal(latestRevealMeta)
+  return idleCtrl
+}
+
+function enterIdle(reason, opts) {
+  if (isIdleDisabled()) return
+  const ctrl = ensureIdleController()
+  if (ctrl) {
+    pendingIdleOp = null
+    ctrl.enter(reason, opts)
+  } else {
+    pendingIdleOp = { op: 'enter', reason, opts }
+  }
+}
+
+function frontIdleReason() {
+  if (playlist) return 'front-playlist'
+  if (replay) return 'front-song'
+  return 'front-live'
+}
+
+function armCurrentFrontGrace() {
+  if (isIdleDisabled() || listening) return
+  const reason = frontIdleReason()
+  const ctrl = ensureIdleController()
+  if (ctrl) {
+    pendingIdleOp = null
+    ctrl.armFrontGrace(reason)
+  } else {
+    pendingIdleOp = { op: 'arm', reason }
+  }
+}
+
+function exitIdleForPlayback() {
+  pendingIdleOp = null
+  idleCtrl?.exit()
+  if (listening?.audioContext) {
+    listening.audioContext.resume().catch(() => {})
+    if (!capturing) {
+      const player = ensureMediaPlayer()
+      if (player && !player.isActive()) player.activate(listening.audioContext)
+    }
+  }
+}
+
+const idleMod = import('/idle.js')
+  .then((m) => {
+    idleApiRef = m
+    const ctrl = ensureIdleController()
+    if (ctrl && pendingIdleOp) {
+      const queuedOp = pendingIdleOp
+      pendingIdleOp = null
+      if (queuedOp.op === 'enter') ctrl.enter(queuedOp.reason, queuedOp.opts)
+      else if (queuedOp.op === 'arm' && !listening) ctrl.armFrontGrace(queuedOp.reason)
     }
     return m
   })
@@ -994,6 +1238,17 @@ function heardOnce(song, recording) {
 // faded & reset cleanly on mode switches (`stopAllSounds`).
 let reverbSpace
 const echoSpaces = new Map()
+
+/** Releases all cached Web Audio graph nodes tied to a closed AudioContext so a new AudioContext builds fresh buses. */
+function resetAudioBuses() {
+  out = undefined
+  master = undefined
+  voiceBus = undefined
+  djBus = undefined
+  musicBus = undefined
+  reverbSpace = undefined
+  echoSpaces.clear()
+}
 
 function reverbImpulse(audioContext, duration = 3.8) {
   const sr = audioContext.sampleRate
@@ -2246,6 +2501,10 @@ function signalNotice(label) {
   signal.notice = label
   renderSignal()
 }
+function signalFreeze() {
+  clearInterval(signal.timer)
+  signal.timer = undefined
+}
 function signalClearNotice() {
   if (!signal.notice) return
   signal.notice = null
@@ -2537,10 +2796,15 @@ addEventListener('resize', () => drawSongs())
 const knob = document.getElementById('knob')
 const panel = document.getElementById('panel')
 const songsDialog = document.getElementById('songs')
-function showPanel(shown) {
+function showPanel(shown, { flush = true } = {}) {
   panel.hidden = !shown
   knob.setAttribute('aria-expanded', String(shown))
-  if (shown) tellDetails()
+  if (shown) {
+    tellDetails()
+    idleCtrl?.bumpGrace()
+  } else if (flush) {
+    idleCtrl?.flushPendingWake()
+  }
 }
 knob.addEventListener('click', () => showPanel(panel.hidden))
 document.addEventListener('click', (event) => {
@@ -2549,14 +2813,20 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') showPanel(false)
 })
+for (const evt of ['pointerdown', 'keydown']) {
+  document.addEventListener(evt, () => {
+    if (!listening) idleCtrl?.bumpGrace()
+  })
+}
 document.getElementById('open-songs').addEventListener('click', () => {
-  showPanel(false)
+  showPanel(false, { flush: false })
   freshen()
   firstShown = 0
   songsDialog.showModal()
   loadOptions()
 })
 document.getElementById('close-songs').addEventListener('click', () => songsDialog.close())
+songsDialog.addEventListener('close', () => idleCtrl?.flushPendingWake())
 
 // A Song asked for by its name, at /s/<its number>/<the slug its name makes>,
 // is played from its beginning. The Radio serves it only when the slug is the
@@ -2728,6 +2998,7 @@ function stopListening() {
 
 /** Takes up Song `n` from its beginning, in this page, at the link its name makes. */
 function carryOnTo(n, slug, name, { push = true } = {}) {
+  exitIdleForPlayback()
   stopListening()
   playlist = undefined
   const at = `/s/${n}/${slug}`
@@ -2739,6 +3010,7 @@ function carryOnTo(n, slug, name, { push = true } = {}) {
 
 /** Takes up a playlist at `/p/<slug>`, playing every Song in order seamlessly. */
 function carryOnToPlaylist(slug, { push = true } = {}) {
+  exitIdleForPlayback()
   stopListening()
   replay = undefined
   playlist = { slug }
@@ -2749,6 +3021,7 @@ function carryOnToPlaylist(slug, { push = true } = {}) {
 
 /** Takes up live, in this page. */
 function tuneLive({ push = true } = {}) {
+  exitIdleForPlayback()
   stopListening()
   replay = undefined
   playlist = undefined
@@ -2780,6 +3053,7 @@ async function carryOn(song) {
 
 /** On a calendar Show, starts playing from Luukku/Day 1 with autoplay enabled through all revealed doors. */
 async function autoplayFromStart() {
+  exitIdleForPlayback()
   const mine = generation
   setAutoplay(true)
   waiting(`starting from ${doorLabel} 1`)
@@ -2807,7 +3081,24 @@ async function updateAfter(song) {
   await reloadForUpdate()
 }
 
-/** Where a Song heard again has ended: two ways to carry on, in place of the hint. */
+/** Replays a single Song from its beginning (cancelling idle and resuming media inside the user gesture). */
+function replayCurrentSong(song) {
+  exitIdleForPlayback()
+  if (replay && String(replay.index) === String(song)) {
+    stopListening()
+    tellReplay()
+    listenAgain(listening.output, listening.audioContext)
+    return
+  }
+  const slug = replay?.slug || (calendarInfo?.today?.song === String(song) ? calendarInfo.today.slug : undefined)
+  if (slug) {
+    carryOnTo(song, slug, replay?.name ?? calendarInfo?.today?.name, { push: false })
+    return
+  }
+  tuneLive()
+}
+
+/** Where a Song heard again has ended: replay, autoplay, or live, in place of the hint. */
 function offerToCarryOn(song) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
   if (calendarMode) {
@@ -2817,18 +3108,23 @@ function offerToCarryOn(song) {
       textContent: 'ikurad.io ↗',
     })
     document.getElementById('status').replaceChildren(
+      button('replay song', () => replayCurrentSong(song)),
       button('autoplay from start', () => autoplayFromStart()),
       mainStation,
     )
+    enterIdle('ended')
     return
   }
   document.getElementById('status').replaceChildren(
+    button('replay song', () => replayCurrentSong(song)),
     button('autoplay next', () => {
+      exitIdleForPlayback()
       setAutoplay(true)
       carryOn(song)
     }),
     button('tune to live', () => tuneLive()),
   )
+  enterIdle('ended')
 }
 
 /** Where a playlist has ended: loop it with autoplay on, or tune to live. */
@@ -2847,6 +3143,7 @@ function offerToCarryOnPlaylist(slug) {
       }),
       mainStation,
     )
+    enterIdle('ended')
     return
   }
   document.getElementById('status').replaceChildren(
@@ -2856,6 +3153,7 @@ function offerToCarryOnPlaylist(slug) {
     }),
     button('tune to live', () => tuneLive()),
   )
+  enterIdle('ended')
 }
 
 // the knob's way back to live is taken up in this page, once it is switched on
@@ -2875,8 +3173,10 @@ addEventListener('popstate', () => {
     playlist = askedList
     // the page's first entry was not this one
     entry = false
+    idleCtrl?.exit()
     tellReplay()
     revealPlay()
+    armCurrentFrontGrace()
     return
   }
   if (askedList) carryOnToPlaylist(askedList.slug, { push: false })
@@ -3040,12 +3340,14 @@ async function listenAgain(output, audioContext) {
   if (!ready) {
     loadingEnds()
     signalNotice('the radio is quiet')
+    enterIdle('quiet')
     return
   }
   if (!ready.aired) {
     loadingEnds()
     weather(output, calendarMode ? `${doorLabel} ${named} has not opened yet` : `Song ${named} has not been received yet`)
     waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
+    enterIdle('ended')
     return
   }
   const { tactus, airing, prepared } = ready
@@ -3139,6 +3441,7 @@ async function listenPlaylist(output, audioContext) {
   if (!loaded || !loaded.found) {
     weather(output, 'this playlist cannot be found')
     waiting('tune to live from the knob')
+    enterIdle('ended')
     return
   }
   const { archive, items, first } = loaded
@@ -3192,6 +3495,7 @@ async function listenPlaylist(output, audioContext) {
     loadingEnds()
     weather(output, 'none of the Songs in this playlist could be found')
     waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
+    enterIdle('ended')
     return
   }
 
@@ -3362,6 +3666,8 @@ async function listenPlaylist(output, audioContext) {
 
 /** The first click: the page may sound from now on, and takes up the playlist, Song asked for, today's calendar Song, or live. */
 async function listen() {
+  pendingIdleOp = null
+  idleCtrl?.exit()
   clearTimeout(stateSyncTimer)
   stateSyncTimer = undefined
   promoClock = Date.now()
@@ -3438,6 +3744,10 @@ async function listenLive(output, audioContext) {
         loadingEnds()
         signalNotice('the radio is quiet')
       }
+      // Once playback is silent and the Radio cannot be reached, enter 'quiet' idle
+      if (!isAudioPlaying() && quietStrikes >= 2) {
+        enterIdle('quiet')
+      }
     }
   }
   await ask()
@@ -3503,6 +3813,7 @@ if (preloadingPlaylist) {
       if (playlist?.slug === waitingSlug) {
         tellReplay()
         revealPlay()
+        armCurrentFrontGrace()
       }
     })
 } else if (calendarMode && !replay && !playlist) {
@@ -3518,15 +3829,20 @@ if (preloadingPlaylist) {
         if (prep) prep.hidden = true
       }
       if (!stateSyncTimer) scheduleStateSync(calendarInfo)
+      armCurrentFrontGrace()
     })
 } else {
   revealPlay()
-  if (!capturing && !looking) scheduleStateSync()
+  if (!capturing && !looking) {
+    scheduleStateSync()
+    armCurrentFrontGrace()
+  }
 }
 
-// Re-sync front-page state immediately when returning to a visible tab (e.g. after midnight or laptop sleep)
+// Re-sync front-page state immediately when returning to a visible tab while still in the grace window
+// (once idle, `idleCtrl` owns visibility/focus/pageshow wakeup & cheap `/pulse` checks)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !listening && !capturing && !looking) {
+  if (!document.hidden && !listening && !capturing && !looking && !idleCtrl?.isIdle()) {
     askRadio().catch(() => scheduleStateSync(calendarInfo))
   }
 })

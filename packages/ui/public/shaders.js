@@ -448,6 +448,8 @@ export function createSpaceRenderer({
     unbindTextures()
   }
 
+  let paused = false
+
   function drift(now) {
     frame = requestAnimationFrame(drift)
     if (now - last < 50) return
@@ -457,7 +459,7 @@ export function createSpaceRenderer({
 
   function play() {
     cancelAnimationFrame(frame)
-    if (heldAt === undefined && !still.matches && !document.hidden) frame = requestAnimationFrame(drift)
+    if (gl && sceneProg && !paused && heldAt === undefined && !still.matches && !document.hidden) frame = requestAnimationFrame(drift)
   }
 
   if (gl) {
@@ -491,6 +493,19 @@ export function createSpaceRenderer({
     },
     pan() {
       return [pan[0], pan[1]]
+    },
+    paused() {
+      return paused
+    },
+    setPaused(next) {
+      const want = Boolean(next)
+      if (want === paused) return
+      paused = want
+      if (paused) cancelAnimationFrame(frame)
+      else {
+        draw()
+        play()
+      }
     },
     setFrost(amount) {
       frostOverride = amount === undefined || amount === null ? undefined : Math.max(0, Math.min(1, Number(amount)))
