@@ -75,6 +75,7 @@ function isAudioPlaying() {
 
 const calendarMode = document.querySelector('meta[name="show-mode"]')?.content === 'calendar'
 const doorLabel = document.querySelector('meta[name="show-door-label"]')?.content || (calendarMode ? 'Day' : 'Song')
+const showSite = document.querySelector('meta[name="show-site"]')?.content || 'ikuradio'
 let calendarInfo
 let liveRevealedSong
 let stateSyncTimer
@@ -2658,7 +2659,6 @@ function tellReplay() {
   // the Radio titled the served page; the page titles itself only after client navigation
   if (titled) titled = false
   else {
-    const showSite = document.querySelector('meta[name="show-site"]')?.content || 'ikuradio'
     document.title = playlist
       ? playlist.items?.length
         ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ${showSite}`
