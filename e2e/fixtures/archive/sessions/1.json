@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "song": "1",
+  "name": "Copper Dawn",
+  "arrangement": "the-song",
+  "arrangementTitle": "The Song as it always was",
+  "tracks": [
+    "voice",
+    "bed",
+    "drone"
+  ],
+  "mood": [
+    "bright",
+    "curious"
+  ],
+  "mode": "dorian",
+  "tempo": 112,
+  "sound": "warm analog synth pad",
+  "choir": "three voices in warm harmony",
+  "thought": "First morning light across the copper coils.",
+  "singers": [
+    {
+      "id": "aria",
+      "name": "Aria",
+      "body": "female",
+      "harmony": 0
+    },
+    {
+      "id": "milo",
+      "name": "Milo",
+      "body": "male",
+      "harmony": -2
+    }
+  ],
+  "seconds": 3.2,
+  "iterations": [
+    {
+      "iteration": "1",
+      "at": 0,
+      "seconds": 3.2,
+      "variation": 1,
+      "of": {
+        "at": 1,
+        "of": 1
+      },
+      "parts": [
+        {
+          "type": "verse",
+          "at": 0,
+          "seconds": 3.2,
+          "lines": [
+            {
+              "text": "Copper dawn wakes the wire",
+              "at": 0.1,
+              "typing": [
+                0,
+                42,
+                85,
+                127,
+                169,
+                212,
+                254,
+                296,
+                338,
+                381,
+                423,
+                465,
+                508,
+                550,
+                592,
+                635,
+                677,
+                719,
+                762,
+                804,
+                846,
+                888,
+                931,
+                973,
+                1015,
+                1058,
+                1100
+              ]
+            },
+            {
+              "text": "Soft light hums through the glass",
+              "at": 1.4,
+              "typing": [
+                0,
+                36,
+                73,
+                109,
+                145,
+                182,
+                218,
+                255,
+                291,
+                327,
+                364,
+                400,
+                436,
+                473,
+                509,
+                545,
+                582,
+                618,
+                655,
+                691,
+                727,
+                764,
+                800,
+                836,
+                873,
+                909,
+                945,
+                982,
+                1018,
+                1055,
+                1091,
+                1127,
+                1164,
+                1200
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "recordings": [
+    {
+      "id": "e2e-bed.wav",
+      "kind": "music",
+      "at": 0,
+      "seconds": 3.2,
+      "gain": 0.4,
+      "loudness": {
+        "lufs": -18,
+        "peak": -6
+      }
+    },
+    {
+      "id": "e2e-drone-1",
+      "kind": "music",
+      "at": 0,
+      "seconds": 3,
+      "gain": 0.35,
+      "synth": {
+        "kind": "drone",
+        "mode": "dorian",
+        "tonic": 62,
+        "seconds": 3,
+        "seed": "e2e-1"
+      }
+    },
+    {
+      "id": "e2e-voice-1",
+      "kind": "voice",
+      "voice": 0,
+      "at": 0.1,
+      "seconds": 2.6,
+      "gain": 1,
+      "take": {
+        "bpm": 112,
+        "lyrics": "copper dawn wakes the wire",
+        "notes": [
+          [
+            62,
+            0.5
+          ],
+          [
+            64,
+            0.5
+          ],
+          [
+            65,
+            0.5
+          ],
+          [
+            67,
+            0.5
+          ],
+          [
+            65,
+            0.5
+          ],
+          [
+            64,
+            0.5
+          ]
+        ]
+      }
+    }
+  ]
+}

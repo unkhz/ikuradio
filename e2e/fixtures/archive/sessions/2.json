@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "song": "2",
+  "name": "Velvet Orbit",
+  "arrangement": "the-song",
+  "arrangementTitle": "The Song as it always was",
+  "tracks": [
+    "voice",
+    "bed",
+    "drone"
+  ],
+  "mood": [
+    "gentle",
+    "dreamy"
+  ],
+  "mode": "lydian",
+  "tempo": 108,
+  "sound": "glass bells and soft tape strings",
+  "choir": "two voices drifting slowly",
+  "thought": "A quiet arc around the sleeping planet.",
+  "singers": [
+    {
+      "id": "aria",
+      "name": "Aria",
+      "body": "female",
+      "harmony": 0
+    },
+    {
+      "id": "nova",
+      "name": "Nova",
+      "body": "child",
+      "harmony": 2
+    }
+  ],
+  "seconds": 3.2,
+  "iterations": [
+    {
+      "iteration": "2",
+      "at": 0,
+      "seconds": 3.2,
+      "variation": 1,
+      "of": {
+        "at": 1,
+        "of": 1
+      },
+      "parts": [
+        {
+          "type": "chorus",
+          "at": 0,
+          "seconds": 3.2,
+          "lines": [
+            {
+              "text": "Velvet orbit turns without sound",
+              "at": 0.1,
+              "typing": [
+                0,
+                34,
+                69,
+                103,
+                138,
+                172,
+                206,
+                241,
+                275,
+                309,
+                344,
+                378,
+                413,
+                447,
+                481,
+                516,
+                550,
+                584,
+                619,
+                653,
+                688,
+                722,
+                756,
+                791,
+                825,
+                859,
+                894,
+                928,
+                963,
+                997,
+                1031,
+                1066,
+                1100
+              ]
+            },
+            {
+              "text": "Silver bells answer the tide",
+              "at": 1.4,
+              "typing": [
+                0,
+                43,
+                86,
+                129,
+                171,
+                214,
+                257,
+                300,
+                343,
+                386,
+                429,
+                471,
+                514,
+                557,
+                600,
+                643,
+                686,
+                729,
+                771,
+                814,
+                857,
+                900,
+                943,
+                986,
+                1029,
+                1071,
+                1114,
+                1157,
+                1200
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "recordings": [
+    {
+      "id": "e2e-bed.wav",
+      "kind": "music",
+      "at": 0,
+      "seconds": 3.2,
+      "gain": 0.4,
+      "loudness": {
+        "lufs": -18,
+        "peak": -6
+      }
+    },
+    {
+      "id": "e2e-drone-2",
+      "kind": "music",
+      "at": 0,
+      "seconds": 3,
+      "gain": 0.35,
+      "synth": {
+        "kind": "drone",
+        "mode": "lydian",
+        "tonic": 60,
+        "seconds": 3,
+        "seed": "e2e-2"
+      }
+    },
+    {
+      "id": "e2e-voice-2",
+      "kind": "voice",
+      "voice": 0,
+      "at": 0.1,
+      "seconds": 2.6,
+      "gain": 1,
+      "take": {
+        "bpm": 108,
+        "lyrics": "velvet orbit turns without sound",
+        "notes": [
+          [
+            60,
+            0.5
+          ],
+          [
+            62,
+            0.5
+          ],
+          [
+            64,
+            0.5
+          ],
+          [
+            66,
+            0.5
+          ],
+          [
+            67,
+            0.5
+          ],
+          [
+            64,
+            0.5
+          ],
+          [
+            62,
+            0.5
+          ],
+          [
+            60,
+            0.5
+          ]
+        ]
+      }
+    }
+  ]
+}

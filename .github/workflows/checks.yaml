@@ -30,3 +30,12 @@ jobs:
 
       - name: Lint
         run: bun run lint
+
+      - name: Ensure Chromium for E2E
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            bunx playwright-core install chromium --with-deps
+          fi
+
+      - name: E2E
+        run: bun run test:e2e

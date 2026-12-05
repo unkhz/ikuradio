@@ -1,0 +1,469 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { encodePlaylist } from '../packages/radio/lib/playlist.js'
+
+const e2eDir = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(e2eDir, '..')
+const archiveFixtureRoot = join(e2eDir, 'fixtures', 'archive')
+const radioEntry = join(repoRoot, 'packages', 'radio', 'index.ts')
+
+const mimeTypes: Record<string, string> = {
+  '.json': 'application/json; charset=utf-8',
+  '.wav': 'audio/wav',
+}
+
+async function findFreePort(): Promise<number> {
+  return await new Promise((resolvePort, reject) => {
+    const srv = createServer()
+    srv.once('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      srv.close((err) => (err ? reject(err) : resolvePort(port)))
+    })
+  })
+}
+
+/** Lightweight static HTTP Archive server serving `e2e/fixtures/archive/` with CORS & HEAD support. */
+function startMockArchive() {
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      const url = new URL(req.url)
+      // Support both root (`/sessions/1.json`) and themed Show prefixes (`/shows/joulu/sessions/1.json`)
+      const rel = url.pathname.replace(/^\/shows\/[^/]+/, '').replace(/^\/+/, '')
+      if (!rel || rel.includes('..')) {
+        return new Response('not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } })
+      }
+      const filePath = join(archiveFixtureRoot, rel)
+      const file = Bun.file(filePath)
+      if (!(await file.exists())) {
+        return new Response('not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } })
+      }
+      const headers = {
+        'Content-Type': mimeTypes[extname(filePath)] ?? 'application/octet-stream',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      }
+      if (req.method === 'HEAD') return new Response(null, { status: 200, headers })
+      return new Response(file, { status: 200, headers })
+    },
+  })
+  return {
+    server,
+    url: `http://127.0.0.1:${server.port}/`,
+  }
+}
+
+type RunningRadio = {
+  url: string
+  stop: () => Promise<void>
+}
+
+async function waitForPulse(url: string, ready: (pulse: Record<string, unknown>) => boolean, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs
+  let lastError = 'no response'
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${url}/pulse`, { cache: 'no-store' })
+      if (res.ok) {
+        const body = (await res.json()) as Record<string, unknown>
+        if (ready(body)) return body
+        lastError = `pulse not ready: ${JSON.stringify(body)}`
+      } else {
+        lastError = `HTTP ${res.status}`
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err)
+    }
+    await Bun.sleep(100)
+  }
+  throw new Error(`Radio at ${url} did not become ready in ${timeoutMs}ms (${lastError})`)
+}
+
+/** Spawns the real `packages/radio/index.ts` server against the mock Archive in an isolated temp directory. */
+async function startRealRadio({
+  cwd,
+  archiveUrl,
+  extraEnv = {},
+  ready,
+}: {
+  cwd: string
+  archiveUrl: string
+  extraEnv?: Record<string, string>
+  ready: (pulse: Record<string, unknown>) => boolean
+}): Promise<RunningRadio> {
+  const port = await findFreePort()
+  const url = `http://127.0.0.1:${port}`
+  const proc = Bun.spawn(['bun', radioEntry], {
+    cwd,
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: {
+      ...process.env,
+      SERVER_PORT: String(port),
+      ARCHIVE_URL: archiveUrl,
+      PUBLIC_ARCHIVE_URL: archiveUrl,
+      CACHE_PATH: ':memory:',
+      ...extraEnv,
+    },
+  })
+
+  try {
+    await waitForPulse(url, ready)
+  } catch (err) {
+    proc.kill('SIGTERM')
+    const stderr = await new Response(proc.stderr).text().catch(() => '')
+    const stdout = await new Response(proc.stdout).text().catch(() => '')
+    throw new Error(`${(err as Error).message}\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+  }
+
+  return {
+    url,
+    async stop() {
+      try {
+        proc.kill('SIGTERM')
+        await Promise.race([proc.exited, Bun.sleep(3000)])
+      } catch {}
+    },
+  }
+}
+
+async function launchBrowser(): Promise<Browser> {
+  const args = [
+    '--autoplay-policy=no-user-gesture-required',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    ...(process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []),
+  ]
+  try {
+    return await chromium.launch({ headless: true, args })
+  } catch {
+    return await chromium.launch({ channel: 'chrome', headless: true, args })
+  }
+}
+
+const optional404Pattern = /\/sessions\/(?:intro|dj-[^/]+)-[^/]+\.json$|\/favicon\.ico$/
+
+type TrackedPage = {
+  context: BrowserContext
+  page: Page
+  pageErrors: string[]
+  consoleErrors: string[]
+  failedRequests: string[]
+  assertClean: () => void
+  close: () => Promise<void>
+}
+
+async function openTrackedPage(browser: Browser): Promise<TrackedPage> {
+  // Compact viewport keeps full WebGL + frosted-glass shaders + 512x512 artwork snapshots fast on CPU-only CI runners
+  const context = await browser.newContext({
+    viewport: { width: 640, height: 480 },
+    reducedMotion: 'reduce',
+  })
+  const page = await context.newPage()
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  const failedRequests: string[] = []
+
+  page.on('pageerror', (err) => pageErrors.push(err.stack || err.message))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text()
+      // Ignore browser-logged 404 resource messages only when they correspond to optional intro/dj probes
+      if (/status of 404/i.test(text)) return
+      consoleErrors.push(text)
+    }
+  })
+  page.on('response', (res) => {
+    const status = res.status()
+    if (status < 400) return
+    const reqUrl = res.url()
+    if (status === 404 && optional404Pattern.test(new URL(reqUrl).pathname)) return
+    failedRequests.push(`${status} ${reqUrl}`)
+  })
+
+  return {
+    context,
+    page,
+    pageErrors,
+    consoleErrors,
+    failedRequests,
+    assertClean() {
+      expect(pageErrors).toEqual([])
+      expect(consoleErrors).toEqual([])
+      expect(failedRequests).toEqual([])
+    },
+    async diagnose(label: string) {
+      const snap = await page
+        .evaluate(() => ({
+          url: location.href,
+          controlsDisplay: document.getElementById('controls')?.style.display,
+          playHidden: document.getElementById('play')?.hidden,
+          offered: document.getElementById('offered')?.textContent,
+          output: document.getElementById('output')?.textContent,
+          status: document.getElementById('status')?.textContent,
+          signal: document.getElementById('signal')?.textContent,
+        }))
+        .catch(() => null)
+      return `${label} | snap=${JSON.stringify(snap)} | pageErrors=${JSON.stringify(pageErrors)} | consoleErrors=${JSON.stringify(consoleErrors)} | failedRequests=${JSON.stringify(failedRequests)}`
+    },
+    async close() {
+      await context.close()
+    },
+  }
+}
+
+describe('Receiver E2E against real Radio and static mock Archive', () => {
+  let workDir = ''
+  let archive: ReturnType<typeof startMockArchive>
+  let mainRadio: RunningRadio
+  let jouluRadio: RunningRadio
+  let browser: Browser
+
+  beforeAll(async () => {
+    workDir = await mkdtemp(join(tmpdir(), 'ikuradio-e2e-'))
+    const mainDir = join(workDir, 'main')
+    const jouluDir = join(workDir, 'joulu')
+    await mkdir(join(mainDir, 'memory'), { recursive: true })
+    await mkdir(join(jouluDir, 'memory'), { recursive: true })
+
+    // Seed live Tactus history: Songs 1 & 2 already aired (replay/playlist), Song 3 live right now (120s)
+    const now = Date.now()
+    const tactusLines = [
+      { song: '1', begins: now - 120_000, seconds: 3.2 },
+      { song: '2', begins: now - 60_000, seconds: 3.2 },
+      { song: '3', begins: now - 1_000, seconds: 120 },
+    ]
+    await writeFile(join(mainDir, 'memory', 'tactus.jsonl'), `${tactusLines.map((l) => JSON.stringify(l)).join('\n')}\n`)
+
+    archive = startMockArchive()
+
+    ;[mainRadio, jouluRadio, browser] = await Promise.all([
+      startRealRadio({
+        cwd: mainDir,
+        archiveUrl: archive.url,
+        ready: (p) => p.alive === true && p.song === '3',
+      }),
+      startRealRadio({
+        cwd: jouluDir,
+        archiveUrl: archive.url,
+        extraEnv: { SHOW: 'joulu', CALENDAR_DAY: '2' },
+        ready: (p) => p.alive === true && p.mode === 'calendar' && Number(p.available) >= 2,
+      }),
+      launchBrowser(),
+    ])
+  })
+
+  afterAll(async () => {
+    await Promise.allSettled([browser?.close(), mainRadio?.stop(), jouluRadio?.stop()])
+    archive?.server?.stop(true)
+    if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {})
+  })
+
+  it('live radio (/): plays live Song, renders lyrics, knob details, and songs list without errors', async () => {
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${mainRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      const play = page.locator('#play')
+      await play.waitFor({ state: 'visible', timeout: 10_000 })
+      await play.click()
+
+      // Live Song 3 lyrics must render into #output
+      await page.waitForFunction(
+        () => (document.getElementById('output')?.textContent ?? '').includes('Lanterns drift across the quiet bay'),
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+
+      // Open knob panel and verify metadata, singers, parts, and thought populated cleanly
+      await page.locator('#knob').click()
+      await page.locator('#panel').waitFor({ state: 'visible', timeout: 5_000 })
+      const detailsText = await page.locator('#details').innerText()
+      expect(detailsText).toContain('Lantern Drift')
+      expect(detailsText).toContain('The Cypher')
+      expect(detailsText).toContain('aeolian')
+      expect(detailsText).toContain('solo lead over midnight pulse')
+      await page.locator('#singers summary').click()
+      expect(await page.locator('#singers').innerText()).toContain('lead · male')
+      expect(await page.locator('#thought').innerText()).toContain('Lanterns drifting over still dark water.')
+
+      // Open Songs dialog and confirm all three songs are listed
+      await page.locator('#open-songs').click()
+      await page.locator('#songs[open]').waitFor({ state: 'visible', timeout: 5_000 })
+      await page.waitForFunction(
+        () => (document.getElementById('songs')?.textContent ?? '').includes('Copper Dawn'),
+        undefined,
+        { polling: 150, timeout: 10_000 },
+      )
+      const songsText = await page.locator('#songs').innerText()
+      expect(songsText).toContain('Song 3')
+      expect(songsText).toContain('tune to live')
+      expect(songsText).toContain('Velvet Orbit')
+      expect(songsText).toContain('Copper Dawn')
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
+
+  it('single song (/s/1/copper-dawn): renders SSR header, lyrics, ended CTAs with replay song first, and replays cleanly', async () => {
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${mainRadio.url}/s/1/copper-dawn`, { waitUntil: 'domcontentloaded' })
+      expect(await page.title()).toContain('Copper Dawn')
+      expect(await page.locator('#offered').innerText()).toContain('Copper Dawn')
+
+      const play = page.locator('#play')
+      await play.waitFor({ state: 'visible', timeout: 10_000 })
+      await play.click()
+
+      // Both verse lines render during the 3.2s song
+      await page.waitForFunction(
+        () => {
+          const text = document.getElementById('output')?.textContent ?? ''
+          return text.includes('Copper dawn wakes the wire') && text.includes('Soft light hums through the glass')
+        },
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+
+      // Song finishes and shows 'replay song' CTA before 'autoplay next' and 'tune to live'
+      await page.waitForFunction(
+        () => {
+          const out = document.getElementById('output')?.textContent ?? ''
+          const status = document.getElementById('status')
+          return out.includes('Song 1 has ended') && (status?.querySelectorAll('.carry').length ?? 0) >= 3
+        },
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      const ctas = await page.locator('#status .carry').allInnerTexts()
+      expect(ctas).toEqual(['replay song', 'autoplay next', 'tune to live'])
+
+      // Clicking 'replay song' exits idle, clears ended state, and plays Song 1 again cleanly
+      await page.locator('#status .carry', { hasText: 'replay song' }).click()
+      await page.waitForFunction(
+        () => {
+          const text = document.getElementById('output')?.textContent ?? ''
+          return !text.includes('Song 1 has ended') && text.includes('Copper dawn wakes the wire')
+        },
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
+
+  it('playlist (/p/<slug>): plays Song 1 -> Song 2 seamlessly and finishes with playlist CTAs', async () => {
+    const slug = encodePlaylist(['1', '2'])
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${mainRadio.url}/p/${slug}`, { waitUntil: 'domcontentloaded' })
+      expect(await page.title()).toContain('Playlist')
+      expect(await page.locator('#offered').innerText()).toContain('Playlist · 2')
+
+      const play = page.locator('#play')
+      await play.waitFor({ state: 'visible', timeout: 10_000 })
+      await play.click()
+
+      // Track 1 lyrics render first
+      await page.waitForFunction(
+        () => (document.getElementById('output')?.textContent ?? '').includes('Copper dawn wakes the wire'),
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      // Seamless handoff clears #output and renders Track 2 lyrics
+      await page.waitForFunction(
+        () => (document.getElementById('output')?.textContent ?? '').includes('Velvet orbit turns without sound'),
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      // Playlist finishes cleanly with end-of-playlist CTAs
+      await page.waitForFunction(
+        () => {
+          const text = document.getElementById('output')?.textContent ?? ''
+          return text.includes('playlist ended') && (document.getElementById('status')?.querySelectorAll('.carry').length ?? 0) >= 2
+        },
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      const ctas = await page.locator('#status .carry').allInnerTexts()
+      expect(ctas).toEqual(['autoplay again', 'tune to live'])
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
+
+  it('calendar show (joulu): shows revealed door, plays lyrics, and offers replay song before autoplay from start', async () => {
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${jouluRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      const play = page.locator('#play')
+      await play.waitFor({ state: 'visible', timeout: 10_000 })
+      expect(await page.locator('#offered').innerText()).toContain('Luukku 2 · Velvet Orbit')
+
+      await play.click()
+      await page
+        .waitForFunction(
+          () => (document.getElementById('output')?.textContent ?? '').includes('Velvet orbit turns without sound'),
+          undefined,
+          { polling: 150, timeout: 15_000 },
+        )
+        .catch(async (err) => {
+          throw new Error(`${(err as Error).message}\n${await tracked.diagnose('joulu-lyrics')}`)
+        })
+
+      await page.waitForFunction(
+        () => (document.getElementById('status')?.querySelectorAll('.carry').length ?? 0) >= 3,
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      const ctas = await page.locator('#status .carry').allInnerTexts()
+      expect(ctas).toEqual(['replay song', 'autoplay from start', 'ikurad.io ↗'])
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
+
+  it('cheap /pulse endpoint reports alive, lastRevealAt, and release on both main and joulu', async () => {
+    const [mainPulse, jouluPulse] = await Promise.all([
+      fetch(`${mainRadio.url}/pulse`).then((r) => {
+        expect(r.status).toBe(200)
+        return r.json()
+      }),
+      fetch(`${jouluRadio.url}/pulse`).then((r) => {
+        expect(r.status).toBe(200)
+        return r.json()
+      }),
+    ])
+    expect(mainPulse.alive).toBe(true)
+    expect(typeof mainPulse.lastRevealAt).toBe('number')
+    expect(typeof mainPulse.release).toBe('string')
+    expect(mainPulse.revealed).toBe('3')
+
+    expect(jouluPulse.alive).toBe(true)
+    expect(jouluPulse.mode).toBe('calendar')
+    expect(typeof jouluPulse.lastRevealAt).toBe('number')
+    expect(typeof jouluPulse.release).toBe('string')
+    expect(jouluPulse.revealed).toBe(2)
+  })
+})
