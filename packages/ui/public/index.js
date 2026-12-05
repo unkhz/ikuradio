@@ -264,6 +264,8 @@ function takeUpdate(then) {
   }
   if (queued.radio) {
     if (!queued.ready) return true
+    // Never reload a locked/hidden mobile tab mid-drive: background reloads lose the audio gesture and silence Bluetooth playback
+    if (typeof document !== 'undefined' && document.hidden) return false
     reloadForUpdate()
     return true
   }
@@ -322,6 +324,68 @@ const choirMod = import('/choir.js')
   .then((m) => {
     choirApiRef = m
     if (typeof showing !== 'undefined' && showing) tellDetails()
+    return m
+  })
+  .catch(() => undefined)
+
+let mediaApiRef = null
+let mediaPlayer = null
+let pendingMediaActivate = null
+const mediaArtwork = [
+  { src: new URL('/icon-192.png', location.href).href, sizes: '192x192', type: 'image/png' },
+  { src: new URL('/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' },
+]
+function ensureMediaPlayer() {
+  if (mediaPlayer || !mediaApiRef) return mediaPlayer
+  mediaPlayer = mediaApiRef.createMediaPlayer({
+    capturing,
+    artworkUrls: mediaArtwork,
+    onWake: () => {
+      if (!listening?.audioContext || mediaPlayer?.isPaused()) return
+      placeSounds(listening.audioContext)
+      singSoon()
+    },
+    onTick: () => {
+      if (!listening || mediaPlayer?.isPaused()) return
+      const t = Date.now()
+      for (const spec of loopSpecs) {
+        if (t - spec.lastAt >= spec.ms) {
+          spec.lastAt = t
+          try {
+            spec.then()
+          } catch {}
+        }
+      }
+    },
+    onResume: (pausedMs) => {
+      if (!listening?.audioContext) return
+      if (replay || playlist) {
+        // Shift active Song timelines forward by the exact pause duration so replay/playlist resumes seamlessly
+        for (const song of songs.values()) {
+          if (Number.isFinite(song.airing.begins)) song.airing.begins += pausedMs
+        }
+        placeSounds(listening.audioContext)
+        singSoon()
+      } else if (pausedMs > 2000) {
+        // Live radio paused for >2s: rejoin cleanly at the current live broadcast moment
+        const { output, audioContext } = listening
+        stopListening()
+        listenLive(output, audioContext)
+      }
+    },
+  })
+  return mediaPlayer
+}
+const mediaMod = import('/media.js')
+  .then((m) => {
+    mediaApiRef = m
+    const player = ensureMediaPlayer()
+    if (pendingMediaActivate && player) {
+      const { ctx, audio } = pendingMediaActivate
+      pendingMediaActivate = null
+      player.activate(ctx, audio)
+      if (typeof showing !== 'undefined' && showing) tellDetails()
+    }
     return m
   })
   .catch(() => undefined)
@@ -1095,7 +1159,13 @@ function stopAllSounds(audioContext) {
  * apart for long. A sound already under way is joined where it would be.
  */
 function placeSounds(audioContext) {
+  if (mediaPlayer?.isPaused()) return
   const gen = generation
+  const windowAhead = mediaApiRef?.lookaheadSeconds
+    ? mediaApiRef.lookaheadSeconds(Boolean(document.hidden))
+    : document.hidden
+      ? 35
+      : ahead
   for (const song of songs.values()) {
     if (!song.startable) continue
     const { begins } = song.airing
@@ -1106,7 +1176,7 @@ function placeSounds(audioContext) {
       const plan = recording.take ? song.plans?.get(key) : undefined
       const starts = begins + (recording.at + (plan?.timingOffsetSec ?? 0)) * 1000
       const until = (starts - now()) / 1000
-      if (until > ahead) return
+      if (until > windowAhead) return
       // a line whose place is already over is not decoded at all
       const local = Boolean(recording.take || recording.said || recording.speech || recording.synth)
       if (recording.seconds !== undefined && until + recording.seconds + (recording.fade ?? 0) <= 0) {
@@ -1971,6 +2041,11 @@ function tellDetails() {
   tellSingers(session, part)
   tellParts(session, part)
   tellThought(session.thought)
+  mediaPlayer?.updateMetadata({
+    title: session.name || `${doorLabel} ${number(session.song)}`,
+    artist: session.choir || showSite,
+    album: `${arrangementName(session.arrangement, session.arrangementTitle)} · ${showSite}`,
+  })
 }
 
 // Bridges. A bridge has no words, so while the music carries the song
@@ -2584,13 +2659,25 @@ tellReplay()
 // its words go, and the loops that keep it going, stopped when it carries on.
 let listening
 const loops = []
+const loopSpecs = []
 let generation = 0
 function every(ms, then) {
-  loops.push(setInterval(then, ms))
+  const spec = { ms, then, lastAt: Date.now() }
+  loopSpecs.push(spec)
+  loops.push(
+    setInterval(() => {
+      if (mediaPlayer?.isPaused()) return
+      spec.lastAt = Date.now()
+      then()
+    }, ms),
+  )
 }
 /** Stops whatever is being listened to, so something else may be taken up. */
 function stopListening() {
   for (const loop of loops.splice(0)) clearInterval(loop)
+  loopSpecs.length = 0
+  mediaPlayer?.setSkipHandlers({ next: null, prev: null })
+  mediaPlayer?.setPositionState(null)
   generation++
   bridgeEnds()
   signalReset()
@@ -3124,6 +3211,35 @@ async function listenPlaylist(output, audioContext) {
   }
 
   startSlot(current, now() + 1200)
+  const jumpToSlot = (targetIdx) => {
+    if (ended || targetIdx < 0) return
+    stopAllSounds(audioContext)
+    bridgeEnds()
+    for (const [idx, s] of slots) {
+      if (idx !== targetIdx) {
+        songs.delete(s.place)
+        slots.delete(idx)
+      }
+    }
+    current = targetIdx
+    skippedInRow = 0
+    const next = prepareSlot(current, Infinity)
+    if (next.startable) startSlot(current, now() + 150)
+  }
+  const skipHandlers = {
+    next: () => {
+      if (ended) return
+      if (isLastInPass(current) && !autoplayOn) return
+      jumpToSlot(current + 1)
+    },
+    prev: () => {
+      if (ended) return
+      if (current > 0) jumpToSlot(current - 1)
+      else jumpToSlot(0)
+    },
+  }
+  mediaPlayer?.setSkipHandlers(skipHandlers)
+  if (!mediaPlayer) mediaMod.then(() => { if (mine === generation) mediaPlayer?.setSkipHandlers(skipHandlers) })
   if (!capturing) every(5000, () => askRadio().catch(() => {}))
   let ended = false
   let skippedInRow = 0
@@ -3177,7 +3293,7 @@ async function listenPlaylist(output, audioContext) {
           finishPlaylist()
           break
         }
-        if (queued.radio) {
+        if (queued.radio && !document.hidden) {
           ended = true
           reloadForUpdate()
           return
@@ -3235,7 +3351,28 @@ async function listen() {
   if (capturing && !introOff) rezzy.comeIn(true)
   document.getElementById('controls').style.display = 'none'
   announce('started')
-  listening = { output: document.getElementById('output'), audioContext: new AudioContext() }
+  const audioContext = new AudioContext()
+  listening = { output: document.getElementById('output'), audioContext }
+  // Activate OS Media Player session synchronously inside the Play gesture (keeps mobile & car Bluetooth alive when locked)
+  if (!capturing) {
+    try {
+      if (navigator.audioSession && 'type' in navigator.audioSession) navigator.audioSession.type = 'playback'
+    } catch {}
+    const player = ensureMediaPlayer()
+    if (player) {
+      player.activate(audioContext)
+    } else {
+      // If media.js is still finishing its initial import, unlock an <audio> element synchronously inside the user gesture
+      let earlyAudio = null
+      try {
+        earlyAudio = new Audio('data:audio/wav;base64,UklGRi0AAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQkAAACAgICAgICAgIA=')
+        earlyAudio.playsInline = true
+        earlyAudio.loop = true
+        earlyAudio.play().catch(() => {})
+      } catch {}
+      pendingMediaActivate = { ctx: audioContext, audio: earlyAudio }
+    }
+  }
   // the first page of Songs comes with the first Song, so the dialog opens full
   received.at = Date.now()
   if (!capturing) loadPage(0)
@@ -3385,7 +3522,11 @@ if (resuming && !capturing && !looking) {
     setTimeout(() => {
       if (!context || context.state === 'running') return
       waiting('touch the screen to hear the receiver')
-      const wake = () => context.resume().then(() => context.state === 'running' && ['pointerdown', 'keydown'].forEach((name) => removeEventListener(name, wake)))
+      const wake = () =>
+        context.resume().then(() => {
+          mediaPlayer?.wake()
+          return context.state === 'running' && ['pointerdown', 'keydown'].forEach((name) => removeEventListener(name, wake))
+        })
       for (const name of ['pointerdown', 'keydown']) addEventListener(name, wake)
     }, 1000)
   })
