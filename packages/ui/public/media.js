@@ -102,6 +102,182 @@ export function startBackgroundTicker(intervalMs, onTick, env = globalThis) {
   return () => {}
 }
 
+/** Small deterministic PRNG for procedural cover fallbacks when WebGL is unavailable. */
+function artPrng(seed) {
+  let h = 2166136261
+  const text = String(seed ?? '0')
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  let s = h >>> 0 || 0x9e3779b9
+  return () => {
+    s ^= s << 13
+    s ^= s >>> 17
+    s ^= s << 5
+    return (s >>> 0) / 4294967296
+  }
+}
+
+/** Wraps `text` into at most `maxLines` lines fitting within `maxWidth` pixels. */
+function wrapCoverTitle(ctx, text, maxWidth, maxLines = 2) {
+  const words = String(text ?? '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const lines = []
+  let line = ''
+  for (let wi = 0; wi < words.length; wi++) {
+    const word = words[wi]
+    const test = line ? `${line} ${word}` : word
+    if (ctx.measureText(test).width <= maxWidth || !line) {
+      line = test
+    } else {
+      lines.push(line)
+      line = word
+      if (lines.length >= maxLines - 1) {
+        let rest = words.slice(wi).join(' ')
+        while (rest.length > 1 && ctx.measureText(rest).width > maxWidth) {
+          rest = `${rest.slice(0, -2).trimEnd()}…`
+        }
+        lines.push(rest)
+        return lines
+      }
+    }
+  }
+  if (line) lines.push(line)
+  return lines.slice(0, maxLines)
+}
+
+/**
+ * Renders a crisp square (`512×512`) album cover for the currently playing Song
+ * using its live `space.js` cosmic/winter WebGL snapshot (or a Song-seeded deep
+ * cosmic gradient + starfield fallback when WebGL is unavailable).
+ * Returns a `MediaImage` entry (`{ src, sizes, type }`) or `null` if canvas is unavailable.
+ */
+export function renderSongArtwork({
+  song = '0',
+  title = '',
+  subtitle = '',
+  badge = '',
+  showSite = 'ikuradio',
+  snapshotCanvas = null,
+  size = 512,
+  env = globalThis,
+} = {}) {
+  const doc = env.document
+  if (!doc || typeof doc.createElement !== 'function') return null
+  try {
+    const canvas = doc.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext?.('2d')
+    if (!ctx) return null
+
+    // 1. Background: live WebGL space/winter frame or deterministic deep-space fallback
+    if (snapshotCanvas) {
+      ctx.drawImage(snapshotCanvas, 0, 0, size, size)
+    } else {
+      const rand = artPrng(`cover:${song}`)
+      const hueA = Math.floor(rand() * 360)
+      const hueB = (hueA + 45 + Math.floor(rand() * 90)) % 360
+      const grad = ctx.createRadialGradient(
+        size * (0.28 + rand() * 0.44),
+        size * (0.22 + rand() * 0.36),
+        size * 0.04,
+        size * 0.5,
+        size * 0.5,
+        size * 0.85,
+      )
+      grad.addColorStop(0, `hsl(${hueA}, 58%, 28%)`)
+      grad.addColorStop(0.55, `hsl(${hueB}, 46%, 13%)`)
+      grad.addColorStop(1, '#06070c')
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, size, size)
+      // Subtle starfield dots
+      for (let i = 0; i < 64; i++) {
+        const x = rand() * size
+        const y = rand() * size
+        const r = 0.6 + rand() * 1.4
+        ctx.fillStyle = `rgba(255,255,255,${(0.18 + rand() * 0.55).toFixed(2)})`
+        ctx.beginPath()
+        ctx.arc(x, y, r, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
+    // 2. Subtle top & bottom editorial scrims so typography stays crisp on bright scenes & car screens
+    const topScrim = ctx.createLinearGradient(0, 0, 0, size * 0.22)
+    topScrim.addColorStop(0, 'rgba(4, 6, 12, 0.58)')
+    topScrim.addColorStop(1, 'rgba(4, 6, 12, 0)')
+    ctx.fillStyle = topScrim
+    ctx.fillRect(0, 0, size, size * 0.22)
+
+    const botScrim = ctx.createLinearGradient(0, size * 0.54, 0, size)
+    botScrim.addColorStop(0, 'rgba(4, 6, 12, 0)')
+    botScrim.addColorStop(0.55, 'rgba(4, 6, 12, 0.62)')
+    botScrim.addColorStop(1, 'rgba(4, 6, 12, 0.86)')
+    ctx.fillStyle = botScrim
+    ctx.fillRect(0, size * 0.54, size, size * 0.46)
+
+    const pad = Math.round(size * 0.065)
+
+    // 3. Minimal top bar: Show brand left, Song/Day badge right
+    ctx.save()
+    ctx.font = `600 ${Math.round(size * 0.032)}px ui-monospace, SFMono-Regular, Menlo, monospace`
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)'
+    ctx.textBaseline = 'top'
+    ctx.textAlign = 'left'
+    ctx.fillText(String(showSite).toUpperCase(), pad, pad)
+    if (badge) {
+      ctx.textAlign = 'right'
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)'
+      ctx.fillText(String(badge).toUpperCase(), size - pad, pad)
+    }
+
+    // 4. Bottom-left Song title & subtle arrangement/mode caption
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'alphabetic'
+    const titleSize = Math.round(size * 0.072)
+    const subSize = Math.round(size * 0.03)
+    const maxW = size - pad * 2
+
+    let bottomY = size - pad
+    if (subtitle) {
+      ctx.font = `500 ${subSize}px ui-monospace, SFMono-Regular, Menlo, monospace`
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
+      ctx.fillText(String(subtitle).toUpperCase().slice(0, 42), pad, bottomY)
+      bottomY -= Math.round(subSize * 1.65)
+    }
+
+    if (title) {
+      ctx.font = `600 ${titleSize}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+      ctx.fillStyle = '#ffffff'
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
+      ctx.shadowBlur = 10
+      const lines = wrapCoverTitle(ctx, title, maxW, 2)
+      const lineStep = Math.round(titleSize * 1.18)
+      for (let i = lines.length - 1; i >= 0; i--) {
+        ctx.fillText(lines[i], pad, bottomY - (lines.length - 1 - i) * lineStep)
+      }
+    }
+    ctx.restore()
+
+    // Compact JPEG (~35 KB) transfers swiftly over Car Bluetooth AVRCP Cover Art; fall back to PNG if unsupported
+    let src = ''
+    let type = 'image/jpeg'
+    if (typeof canvas.toDataURL === 'function') {
+      src = canvas.toDataURL('image/jpeg', 0.88)
+      if (!src || !src.startsWith('data:image/jpeg')) {
+        src = canvas.toDataURL('image/png')
+        type = 'image/png'
+      }
+    }
+    if (!src) return null
+    return { src, sizes: `${size}x${size}`, type }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Creates the mobile / Car Bluetooth Media Player controller.
  * Injectable `env` (`navigator`, `document`, `Audio`, `MediaMetadata`, `Worker`, `now`)
@@ -345,13 +521,16 @@ export function createMediaPlayer(options = {}) {
       }
     },
 
-    /** Updates lock-screen & car Bluetooth dashboard metadata when the Song changes. */
-    updateMetadata({ title, artist, album } = {}) {
+    /** Updates lock-screen & car Bluetooth dashboard metadata (and optional per-Song artwork) when the Song changes. */
+    updateMetadata({ title, artist, album, artwork } = {}) {
       if (!active || options.capturing || !nav?.mediaSession) return
       const cleanTitle = title || 'ikuradio'
       const cleanArtist = artist || 'ikuradio'
       const cleanAlbum = album || 'ikuradio'
-      const key = `${cleanTitle}\0${cleanArtist}\0${cleanAlbum}`
+      const resolvedArtwork = Array.isArray(artwork) && artwork.length ? artwork : artworkUrls
+      const src0 = resolvedArtwork[0]?.src ?? ''
+      const artKey = `${src0.length}:${src0.slice(-48)}`
+      const key = `${cleanTitle}\0${cleanArtist}\0${cleanAlbum}\0${artKey}`
       if (key === lastMetaKey) return
       lastMetaKey = key
       try {
@@ -361,7 +540,7 @@ export function createMediaPlayer(options = {}) {
             title: cleanTitle,
             artist: cleanArtist,
             album: cleanAlbum,
-            artwork: artworkUrls,
+            artwork: resolvedArtwork,
           })
         }
       } catch {}

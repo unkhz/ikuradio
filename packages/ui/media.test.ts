@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { createMediaPlayer, createSilentWavBytes, lookaheadSeconds } from './public/media.js'
+import { createMediaPlayer, createSilentWavBytes, lookaheadSeconds, renderSongArtwork } from './public/media.js'
 
 function createFakeEnv() {
   const docListeners = new Map<string, Set<() => void>>()
@@ -271,5 +271,79 @@ describe('mobile & car Bluetooth media player (media.js)', () => {
     expect(player.isPaused()).toBe(false)
     expect(ctx.state).toBe('running')
     expect(fake.mediaSession.playbackState).toBe('playing')
+  })
+
+  it('generates per-Song 512x512 album art (from WebGL snapshot or fallback) and publishes it to MediaMetadata', () => {
+    const drawnTexts: string[] = []
+    let drewSnapshot = false
+    const fakeGrad = { addColorStop() {} }
+    const fakeCtx = {
+      font: '',
+      fillStyle: '' as unknown,
+      textBaseline: '',
+      textAlign: '',
+      shadowColor: '',
+      shadowBlur: 0,
+      drawImage() {
+        drewSnapshot = true
+      },
+      createRadialGradient: () => fakeGrad,
+      createLinearGradient: () => fakeGrad,
+      fillRect() {},
+      beginPath() {},
+      arc() {},
+      fill() {},
+      save() {},
+      restore() {},
+      measureText: (t: string) => ({ width: t.length * 18 }),
+      fillText(t: string) {
+        drawnTexts.push(t)
+      },
+    }
+    const fakeEnv = {
+      document: {
+        createElement: () => ({
+          width: 0,
+          height: 0,
+          getContext: () => fakeCtx,
+          toDataURL: (mime: string) => `data:${mime};base64,FAKECOVER`,
+        }),
+      },
+    }
+
+    const cover = renderSongArtwork({
+      song: '4225',
+      title: 'Midnight Copper Wire Reverie',
+      subtitle: 'The Cypher · dorian',
+      badge: '#4,225',
+      showSite: 'ikuradio',
+      snapshotCanvas: { width: 512, height: 512 },
+      env: fakeEnv,
+    })
+
+    expect(drewSnapshot).toBe(true)
+    expect(cover).toEqual({
+      src: 'data:image/jpeg;base64,FAKECOVER',
+      sizes: '512x512',
+      type: 'image/jpeg',
+    })
+    expect(drawnTexts).toContain('IKURADIO')
+    expect(drawnTexts).toContain('#4,225')
+    expect(drawnTexts.some((t) => t.includes('Midnight'))).toBe(true)
+
+    // Verify updateMetadata publishes dynamic per-Song artwork instead of static fallback
+    const fake = createFakeEnv()
+    const player = createMediaPlayer({
+      env: fake.env,
+      artworkUrls: [{ src: 'https://ikurad.io/icon-512.png', sizes: '512x512', type: 'image/png' }],
+    })
+    player.activate(fake.createFakeContext())
+    player.updateMetadata({
+      title: 'Midnight Copper Wire Reverie',
+      artist: 'Tessa-07',
+      album: 'The Cypher · ikuradio',
+      artwork: [cover!],
+    })
+    expect((fake.mediaSession.metadata as { artwork: unknown[] }).artwork).toEqual([cover])
   })
 })

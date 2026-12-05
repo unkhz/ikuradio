@@ -509,6 +509,29 @@ export function createSpaceRenderer({
       draw()
       notify()
     },
+    /**
+     * Renders a fresh synchronous frame and center-crops it into a square 2D canvas
+     * for per-Song lock-screen / Car Bluetooth album art (works even when screen-locked).
+     */
+    snapshot(size = 512) {
+      if (!gl || !sceneProg || !sceneTarget || !canvas || gl.isContextLost?.()) return null
+      if (!canvas.width || !canvas.height) return null
+      try {
+        draw()
+        const out = document.createElement('canvas')
+        out.width = size
+        out.height = size
+        const ctx = out.getContext('2d')
+        if (!ctx) return null
+        const side = Math.min(canvas.width, canvas.height)
+        const sx = Math.floor((canvas.width - side) / 2)
+        const sy = Math.floor((canvas.height - side) / 2)
+        ctx.drawImage(canvas, sx, sy, side, side, 0, 0, size, size)
+        return out
+      } catch {
+        return null
+      }
+    },
     tune(song) {
       if (!sceneProg) return
       const n = Number(BigInt(song) % 4294967291n) >>> 0

@@ -331,6 +331,7 @@ const choirMod = import('/choir.js')
 let mediaApiRef = null
 let mediaPlayer = null
 let pendingMediaActivate = null
+let songArtCache = { song: null, artwork: null }
 const mediaArtwork = [
   { src: new URL('/icon-192.png', location.href).href, sizes: '192x192', type: 'image/png' },
   { src: new URL('/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' },
@@ -2041,11 +2042,28 @@ function tellDetails() {
   tellSingers(session, part)
   tellParts(session, part)
   tellThought(session.thought)
-  mediaPlayer?.updateMetadata({
-    title: session.name || `${doorLabel} ${number(session.song)}`,
-    artist: session.choir || showSite,
-    album: `${arrangementName(session.arrangement, session.arrangementTitle)} · ${showSite}`,
-  })
+  if (mediaPlayer?.isActive()) {
+    const title = session.name || `${doorLabel} ${number(session.song)}`
+    const arrName = arrangementName(session.arrangement, session.arrangementTitle)
+    if (songArtCache.song !== session.song) {
+      const snap = window.space?.snapshot?.(512) ?? null
+      const cover = mediaApiRef?.renderSongArtwork?.({
+        song: session.song,
+        title,
+        subtitle: [arrName, session.mode].filter(Boolean).join(' · '),
+        badge: calendarMode ? `${doorLabel} ${number(session.song)}` : `#${number(session.song)}`,
+        showSite,
+        snapshotCanvas: snap,
+      })
+      songArtCache = { song: session.song, artwork: cover ? [cover] : null }
+    }
+    mediaPlayer.updateMetadata({
+      title,
+      artist: session.choir || showSite,
+      album: `${arrName} · ${showSite}`,
+      artwork: songArtCache.artwork ?? undefined,
+    })
+  }
 }
 
 // Bridges. A bridge has no words, so while the music carries the song
