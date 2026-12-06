@@ -430,6 +430,8 @@ export function writeOverGuideChromatic({
   fromMidi,
   closes = false,
   previousMidi,
+  anchorMidi,
+  anchorWeight = 0,
   sprinkle = 1,
   pull = 1,
   ceiling = 2,
@@ -449,6 +451,10 @@ export function writeOverGuideChromatic({
   fromMidi?: number
   closes?: boolean
   previousMidi?: readonly number[]
+  /** Optional baseline MIDI line to stay anchored to when modifying a seeded demo song in-place. */
+  anchorMidi?: readonly number[]
+  /** Strength of pull toward `anchorMidi` (0 = off). */
+  anchorWeight?: number
   sprinkle?: number
   pull?: number
   ceiling?: number
@@ -607,6 +613,15 @@ export function writeOverGuideChromatic({
     }
     if (i === summit) cost += summitPull * Math.max(0, highMidi - ceilingSemi - m)
     cost += (c.overCeiling * 0.6) * Math.max(0, m - (highMidi - ceilingSemi + 3))
+    if (anchorWeight > 0 && anchorMidi && anchorMidi[i] !== undefined) {
+      const dist = Math.abs(m - anchorMidi[i]!)
+      if (dist > 0) {
+        // Keep the modified melody anchored to the seeded base demo song while still yielding smoothly
+        // to blue inflections or chord-tone arpeggio leaps when those sliders rise.
+        const relief = blueFitsHere ? 1 - 0.65 * bl : isTone && lp > 0 ? 1 - 0.55 * lp : 1
+        cost += anchorWeight * relief * (0.4 + Math.min(5, dist) * 0.35)
+      }
+    }
     return cost
   }
 

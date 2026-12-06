@@ -51,8 +51,9 @@ function drawEdit(root, data) {
   const endSel = el('select', { id: 'bench-ending' }, el('option', { value: 'full', textContent: 'full (comes home)' }), el('option', { value: 'half', textContent: 'half (stays open)' }))
   const tempoRange = el('input', { id: 'bench-tempo-range', type: 'range', min: 60, max: 150, step: 2 })
   const tempoNum = el('input', { id: 'bench-tempo', type: 'number', min: 20, max: 300, step: 1, className: 'short' })
-  const rollBtn = el('button', { id: 'bench-roll', type: 'button', textContent: '↻ Another roll' })
-  const backBtn = el('button', { id: 'bench-sample', type: 'button', textContent: 'Reset sample' })
+  const rollBtn = el('button', { id: 'bench-roll', type: 'button', textContent: '↻ Reroll base song' })
+  const seedBadge = el('span', { className: 'facts seed-badge', textContent: `seed #${state.seed}` })
+  const backBtn = el('button', { id: 'bench-sample', type: 'button', textContent: 'Zero sliders' })
 
   const sliderSpecs = [
     { key: 'clarity', label: 'Harmony clarity', lo: 'ii / iii / vi wandering', hi: 'I / IV / V & pedals' },
@@ -145,7 +146,7 @@ function drawEdit(root, data) {
       el('label', {}, 'Mode ', modeSel),
       el('label', {}, 'Cadence ', endSel),
       el('label', { className: 'tempo-slider' }, 'Tempo ', tempoRange, tempoNum, ' bpm'),
-      el('div', { className: 'bench-actions' }, rollBtn, backBtn),
+      el('div', { className: 'bench-actions' }, rollBtn, seedBadge, backBtn),
     ),
     sliderGrid,
   )
@@ -169,6 +170,7 @@ function drawEdit(root, data) {
     endSel.value = state.ending
     tempoRange.value = String(Math.min(150, Math.max(60, state.tempo)))
     tempoNum.value = String(state.tempo)
+    seedBadge.textContent = `seed #${state.seed}`
     for (const spec of sliderSpecs) {
       const ref = sliderRefs[spec.key]
       const v = state[spec.key]
@@ -278,10 +280,10 @@ function drawEdit(root, data) {
   tempoRange.addEventListener('change', () => { state.tempo = Number(tempoRange.value); syncControls(); flushAsk() })
   tempoNum.addEventListener('input', () => { const n = Number(tempoNum.value); if (Number.isFinite(n) && n >= 20 && n <= 300) { state.tempo = n; tempoRange.value = String(Math.min(150, Math.max(60, n))); markDirtyAndSchedule() } })
   tempoNum.addEventListener('change', () => { const n = Number(tempoNum.value); if (Number.isFinite(n) && n >= 20 && n <= 300) { state.tempo = n; tempoRange.value = String(Math.min(150, Math.max(60, n))); flushAsk() } })
-  rollBtn.addEventListener('click', () => { state.seed = (state.seed + 1) % 1000; show() })
+  rollBtn.addEventListener('click', () => { state.seed = (state.seed + 1) % 1000; syncControls(); show() })
   backBtn.addEventListener('click', () => {
     if (typeof choirPlayer !== 'undefined') choirPlayer.stop()
-    Object.assign(state, { part: samplePart, mode: 'aeolian', ending: 'half', tempo: data.tempo, clarity: 0, grounding: 0, color: 0, lift: 0, tension: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0, seed: 0 })
+    Object.assign(state, { clarity: 0, grounding: 0, color: 0, lift: 0, tension: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0 })
     syncControls()
     show()
   })

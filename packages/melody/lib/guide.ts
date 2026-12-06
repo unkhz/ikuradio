@@ -366,9 +366,11 @@ export function chordPath(
   if (known?.length) return laidByPlace(count, known, fixed)
   const clarity = clamp01(progression.clarity)
   const color = clamp01(progression.color)
+  // Draw cadence roll unconditionally when color > 0 so crossing 0.45 never shifts downstream draws
+  // (while keeping color === 0 bit-for-bit identical to fixtures/chord-paths.json).
+  const cadRoll = color > 0 ? random() : 1
   if (color >= 0.45 && ending === 'full' && count >= 4) {
     // At higher harmonic color, open cadences to blues V -> IV -> I turnarounds or jazz ii -> V -> I
-    const cadRoll = random()
     const bluesShare = 0.35 * color * (0.5 + 0.7 * clarity)
     if (cadRoll < bluesShare) {
       fixed.set(count - 3, 4)

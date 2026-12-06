@@ -662,7 +662,15 @@ describe('harmony integrity across baseline, color, and blue settings', () => {
                   random: wrongness(`integrity:m:${modeName}:${color}:${blue}:${seed}`),
                   semitones: (a, b) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey)),
                 }).map((d) => degreeToMidi(d, leadKey))
-          const lead = { bpm: 88, lyrics: 'test', notes: midi.map((m): [number, number] => [m, 1]) }
+          const leadNotes: [number, number][] = []
+          let cursor = 0
+          for (let i = 0; i < midi.length; i++) {
+            const gap = syllables[i]!.at - cursor
+            if (gap > 1e-6) leadNotes.push([0, gap])
+            leadNotes.push([midi[i]!, syllables[i]!.beats])
+            cursor = syllables[i]!.at + syllables[i]!.beats
+          }
+          const lead = { bpm: 88, lyrics: 'test', notes: leadNotes }
           const chords = chordsHeard(guide, mode, { offset: 0, bpm: 88, lineBpm: 88 })
           const scores = harmonizeChoir({
             lead,
@@ -676,28 +684,32 @@ describe('harmony integrity across baseline, color, and blue settings', () => {
           })
           const h1 = scores[0]!.notes
           const h2 = scores[1]!.notes
-          for (let i = 0; i < midi.length; i++) {
-            const lm = midi[i]!
+          let beatAt = 0
+          for (let i = 0; i < leadNotes.length; i++) {
+            const [lm, dur] = leadNotes[i]!
             const m1 = h1[i]![0]
             const m2 = h2[i]![0]
-            const ctones = chords(i)
-            const inHarm = (m: number) => modeSet.has(((m % 12) + 12) % 12) || Boolean(ctones?.includes(((m % 12) + 12) % 12))
-            // With blue=0, lead must stay strictly in (active mode U active chord tones)
-            if (blue === 0) expect(inHarm(lm)).toBe(true)
-            // Choir voices must ALWAYS stay strictly in (active mode U active chord tones)
-            expect(inHarm(m1)).toBe(true)
-            expect(inHarm(m2)).toBe(true)
-            // At tension=0, zero raw semitones, major-7th clashes, or tritones between ANY voice pair (including H1 vs H2!)
-            for (const [a, b] of [
-              [lm, m1],
-              [lm, m2],
-              [m1, m2],
-            ] as const) {
-              const diff = Math.abs(a - b)
-              const iv = diff % 12
-              expect(diff).not.toBe(1)
-              expect([1, 6, 11]).not.toContain(iv)
+            if (lm > 0) {
+              const ctones = chords(beatAt)
+              const inHarm = (m: number) => modeSet.has(((m % 12) + 12) % 12) || Boolean(ctones?.includes(((m % 12) + 12) % 12))
+              // With blue=0, lead must stay strictly in (active mode U active chord tones)
+              if (blue === 0) expect(inHarm(lm)).toBe(true)
+              // Choir voices must ALWAYS stay strictly in (active mode U active chord tones)
+              expect(inHarm(m1)).toBe(true)
+              expect(inHarm(m2)).toBe(true)
+              // At tension=0, zero raw semitones, major-7th clashes, or tritones between ANY voice pair (including H1 vs H2!)
+              for (const [a, b] of [
+                [lm, m1],
+                [lm, m2],
+                [m1, m2],
+              ] as const) {
+                const diff = Math.abs(a - b)
+                const iv = diff % 12
+                expect(diff).not.toBe(1)
+                expect([1, 6, 11]).not.toContain(iv)
+              }
             }
+            beatAt += dur
           }
         }
       }

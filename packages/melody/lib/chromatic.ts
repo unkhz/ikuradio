@@ -523,19 +523,26 @@ export function colorizeSpecs(
   const isMixolydian = mode[2] === 4 && mode[6] === 10
   const out = specs.map((s) => ({ ...s }))
 
+  // Pre-draw fixed random thresholds per chord so sweeping `color` from 0 -> 1 adds
+  // extensions monotonically in place instead of scrambling the PRNG stream!
+  const subTriggerRoll = random()
+  const subKindRoll = random()
+  const subNineRoll = random()
+  const chordRolls = out.map(() => [random(), random(), random(), random()] as const)
+
   // At high color, occasionally replace a penultimate V -> I with tritone-sub bII7 -> I or backdoor bVII7 -> I
   if (col >= 0.62 && ending === 'full' && out.length >= 3) {
     const pen = out[out.length - 2]!
     const last = out[out.length - 1]!
     const penRel = mod12(pen.semitone - last.center)
-    if (penRel === 7 && random() < 0.45 * Math.min(1, (col - 0.5) * 2)) {
-      const useTritoneSub = random() < 0.62
+    if (penRel === 7 && subTriggerRoll < 0.45 * Math.min(1, (col - 0.5) * 2)) {
+      const useTritoneSub = subKindRoll < 0.62
       const subSemi = mod12(last.center + (useTritoneSub ? 1 : 10))
       out[out.length - 2] = {
         ...pen,
         semitone: subSemi,
         quality: 'major',
-        extension: col >= 0.8 && random() < 0.45 ? '9' : '7',
+        extension: col >= 0.8 && subNineRoll < 0.45 ? '9' : '7',
         function: 'tension',
         grounded: true,
         leadClass: mod12(subSemi + 10),
@@ -546,6 +553,7 @@ export function colorizeSpecs(
   for (let i = 0; i < out.length; i++) {
     const spec = out[i]!
     const next = out[i + 1]
+    const [r0, r1, r2, r3] = chordRolls[i]!
     const rel = mod12(spec.semitone - spec.center)
     const resolvesDownFifth = next !== undefined && mod12(spec.semitone - next.semitone) === 7
     let quality = spec.quality
@@ -554,12 +562,12 @@ export function colorizeSpecs(
     if (!extension) {
       if (rel === 7 || rel === 1 || (spec.function === 'tension' && quality !== 'diminished')) {
         // Dominant V / bII: raise minor v to dominant V7 as color rises (minor blues/jazz)
-        if (rel === 7 && quality === 'minor' && col >= 0.35 && random() < Math.min(1, (col - 0.2) * 1.4)) {
+        if (rel === 7 && quality === 'minor' && col >= 0.35 && r0 < Math.min(1, (col - 0.2) * 1.4)) {
           quality = 'major'
         }
-        if (quality === 'major' && random() < Math.min(1, col * 2.2)) {
-          extension = col >= 0.65 && random() < 0.42 * col ? '9' : '7'
-        } else if (quality === 'minor' && random() < Math.min(0.95, col * 1.8)) {
+        if (quality === 'major' && r1 < Math.min(1, col * 2.2)) {
+          extension = col >= 0.65 && r2 < 0.42 * col ? '9' : '7'
+        } else if (quality === 'minor' && r1 < Math.min(0.95, col * 1.8)) {
           extension = 'min7'
         }
       } else if (quality === 'diminished') {
@@ -574,33 +582,30 @@ export function colorizeSpecs(
               : isMixolydian && col >= 0.25
                 ? col * 0.9
                 : 0
-          if (domChance > 0 && random() < domChance) {
-            extension = col >= 0.75 && random() < 0.38 ? '9' : '7'
+          if (domChance > 0 && r0 < domChance) {
+            extension = col >= 0.75 && r2 < 0.38 ? '9' : '7'
           } else if (isMixolydian && rel === 0) {
             // Mixolydian's tonic naturally carries a b7 (never maj7, which clashes with the mode's b7)
-            if (random() < Math.min(0.95, col * 1.75)) {
-              const pick = random()
-              extension = col >= 0.72 && pick < 0.35 ? '9' : pick > 0.75 ? '6' : '7'
+            if (r1 < Math.min(0.95, col * 1.75)) {
+              extension = col >= 0.72 && r3 < 0.35 ? '9' : r3 > 0.75 ? '6' : '7'
             }
-          } else if (random() < Math.min(0.95, col * 1.75)) {
-            const pick = random()
-            extension = col >= 0.68 && pick < 0.35 ? 'maj9' : pick > 0.8 ? '6' : 'maj7'
+          } else if (r1 < Math.min(0.95, col * 1.75)) {
+            extension = col >= 0.68 && r3 < 0.35 ? 'maj9' : r3 > 0.8 ? '6' : 'maj7'
           }
         } else if (quality === 'minor') {
-          if (random() < Math.min(0.95, col * 1.75)) {
-            const pick = random()
-            extension = col >= 0.68 && pick < 0.35 ? 'min9' : pick > 0.84 ? '6' : 'min7'
+          if (r1 < Math.min(0.95, col * 1.75)) {
+            extension = col >= 0.68 && r3 < 0.35 ? 'min9' : r3 > 0.84 ? '6' : 'min7'
           }
         }
       } else if (quality === 'minor') {
-        if (random() < Math.min(0.95, col * 1.85)) {
-          extension = col >= 0.68 && random() < 0.32 ? 'min9' : 'min7'
+        if (r1 < Math.min(0.95, col * 1.85)) {
+          extension = col >= 0.68 && r2 < 0.32 ? 'min9' : 'min7'
         }
       } else if (quality === 'major') {
         // Secondary dominant when moving down a fifth (e.g. VI7 -> ii7, II7 -> V7), else maj7/7
-        if (resolvesDownFifth && col >= 0.45 && random() < Math.min(0.85, col)) {
-          extension = col >= 0.72 && random() < 0.35 ? '9' : '7'
-        } else if (random() < Math.min(0.9, col * 1.65)) {
+        if (resolvesDownFifth && col >= 0.45 && r0 < Math.min(0.85, col)) {
+          extension = col >= 0.72 && r2 < 0.35 ? '9' : '7'
+        } else if (r1 < Math.min(0.9, col * 1.65)) {
           extension = rel === 10 && col >= 0.4 ? '7' : 'maj7'
         }
       }
