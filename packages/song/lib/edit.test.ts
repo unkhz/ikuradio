@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { clean, echoes, isSingableLine } from './edit.js'
+import { clean, echoes, editVerse, isSingableLine } from './edit.js'
 
 describe('clean', () => {
   it('lets go of what a small mind leaves in a verse that does not belong in a song', () => {
@@ -50,5 +50,21 @@ describe('isSingableLine', () => {
     expect(isSingableLine('tuottaa ylimääräisen tavun, sen voi poistaa:')).toBe(false)
     expect(isSingableLine('poistetaan} ->')).toBe(false)
     expect(isSingableLine('Line has 10 syllables')).toBe(false)
+  })
+})
+
+describe('editVerse unreachable guard', () => {
+  it('throws cleanly after maxUnreachable consecutive connection failures instead of hanging forever', async () => {
+    let calls = 0
+    await expect(
+      editVerse('one\ntwo\nthree\nfour', 'rewrite', 1, {
+        maxUnreachable: 2,
+        ask: async () => {
+          calls++
+          throw new TypeError('ECONNREFUSED')
+        },
+      }),
+    ).rejects.toThrow(/the mind could not be reached after 2 attempts/)
+    expect(calls).toBe(2)
   })
 })

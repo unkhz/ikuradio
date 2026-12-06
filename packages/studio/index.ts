@@ -11,6 +11,7 @@
 //
 //   bun run studio
 
+import { existsSync } from 'node:fs'
 import { getEnv, pieces, Sleeper } from 'tools'
 import { attentions, keepThought, namelessOf, nameSong, readMemories, readThoughts, recall, words, writeThought } from 'song'
 import { wrongness } from 'melody'
@@ -55,6 +56,7 @@ const {
   SYLLABLES_PER_SECOND,
   VARIATION_COUNT,
   MIND_CONTEXT,
+  MIND_MODEL,
   PORO_MODEL,
 } = getEnv()
 
@@ -157,7 +159,12 @@ const peekedLang: 'en' | 'fi' = !lastBeforeWake
 
 // the words, all of them, while the mind is awake
 const mind = new Sleeper()
-await mind.wake(peekedLang === 'fi' ? PORO_MODEL : undefined)
+const wantedModel = peekedLang === 'fi' && existsSync(PORO_MODEL) ? PORO_MODEL : MIND_MODEL
+const mindAwake = await mind.wake(peekedLang === 'fi' ? PORO_MODEL : undefined)
+if (!mindAwake && existsSync(wantedModel)) {
+  await mind.rest()
+  throw new Error(`the mind did not wake (${wantedModel}); see memory/mind.log`)
+}
 // what the mind remembers at this sitting, as much as fits: its own thoughts,
 // and, now and then, the robot's, heard as if by telepathy
 const own = (await readThoughts(thoughtsDir)).map(({ thought }) => thought)

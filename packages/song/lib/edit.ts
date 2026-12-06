@@ -61,6 +61,10 @@ export type EditOptions = {
   accept?: (lines: string[]) => boolean | Promise<boolean>
   /** How many unsuitable answers to listen to before singing the verse as it was. */
   patience?: number
+  /** How many consecutive connection failures before giving up so the Heart can retry cleanly (defaults to 12, ~6 min). */
+  maxUnreachable?: number
+  /** Optional override for `askVerse` (for tests). */
+  ask?: typeof askVerse
   /**
    * What to tell the mind about a verse that was not accepted, so that its
    * next try may do better: said with the next asking, and only that one.
@@ -93,6 +97,8 @@ export async function editVerse(
     maxLength = 81,
     accept = () => true,
     patience: enough = patience,
+    maxUnreachable = 12,
+    ask = askVerse,
     advise,
   }: EditOptions = {},
 ) {
@@ -102,7 +108,8 @@ export async function editVerse(
   const previous = input ? input.split('\n') : []
   while (unsuitable < enough) {
     try {
-      const verse = (await askVerse(note ? `${instruction}\n${note}` : instruction, input, temperature, expected)).map(clean).filter(Boolean)
+      const verse = (await ask(note ? `${instruction}\n${note}` : instruction, input, temperature, expected)).map(clean).filter(Boolean)
+      unreachable = 0
       const changed = previous.length === 0 || !echoes(verse, previous)
       if (
         verse.length === expected &&
@@ -118,13 +125,18 @@ export async function editVerse(
     } catch (error) {
       if (error instanceof Unshapely) {
         // the mind is there, and only said too much; it is asked again at once
+        unreachable = 0
         unsuitable++
         continue
       }
-      if (unreachable % 10 === 0) {
-        console.warn(`waiting for the mind (${unreachable + 1}): ${error}`)
+      unreachable++
+      if (unreachable >= maxUnreachable) {
+        throw new Error(`the mind could not be reached after ${unreachable} attempts: ${error}`)
       }
-      await wait(Math.min(60_000, 100 * 2 ** unreachable++))
+      if ((unreachable - 1) % 10 === 0) {
+        console.warn(`waiting for the mind (${unreachable}): ${error}`)
+      }
+      await wait(Math.min(60_000, 100 * 2 ** (unreachable - 1)))
     }
   }
   return input
