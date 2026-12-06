@@ -90,9 +90,22 @@ describe('what a bench changes', () => {
     expect((await ask('/bench/lyrics', { part: 'nothing', line: 0 })).refusal).toContain('there is no part')
   })
 
-  it('has no guide for a part with no words, which is hummed from the parts either side of it', async () => {
+  it('lets wordless parts be auditioned with all ten sliders, while silent parts stay empty', async () => {
+    const learn = await ask('/beds.json?tempo=72')
+    const activeIds = records.filter(({ state }) => state === 'active').map(({ part }) => part.id)
+    expect(learn.parts.map((p: { id: string }) => p.id)).toEqual(activeIds)
+
     const hummed = records.find(({ part }) => part.words === 'none')!.part.id
-    expect((await ask('/bench/beds?tempo=72', { part: hummed })).guide).toBeUndefined()
+    const plain = await ask('/bench/beds?tempo=88', { part: hummed, mode: 'dorian', seed: 1 })
+    const jazzy = await ask('/bench/beds?tempo=88', { part: hummed, mode: 'dorian', color: 0.9, swing: 0.8, push: 0.75, blue: 0.5, tension: 0.75, seed: 1 })
+    expect(plain.guide.beats).toBeGreaterThan(0)
+    expect(plain.choir.voices).toHaveLength(3)
+    expect(jazzy.choir.metrics.extendedPct).toBeGreaterThan(40)
+    expect(jazzy.choir.metrics.pushPct).toBeGreaterThan(0)
+    expect(jazzy.choir.metrics.swingRatio).not.toBe('50/50')
+
+    const silent = records.find(({ part }) => part.words === 'silent')
+    if (silent) expect((await ask('/bench/beds?tempo=72', { part: silent.part.id })).guide).toBeUndefined()
   })
 
   it("gives each name its own words by name, whatever the Arrangement lists or in what order", async () => {

@@ -3,7 +3,11 @@
 // choir-only progressions immediately in the browser. Nothing here is saved.
 
 function drawEdit(root, data) {
-  const ids = [...new Set(data.kinds.map((kind) => kind.part))]
+  const partList = data.parts?.length
+    ? data.parts
+    : [...new Set(data.kinds.map((kind) => kind.part))].map((id) => ({ id, words: 'written', ending: 'half' }))
+  const ids = partList.map((p) => p.id)
+  const partById = new Map(partList.map((p) => [p.id, p]))
   const samplePart = data.guide ? (ids.find((id) => data.kinds.some((kind) => kind.part === id && kind.kind === id)) ?? ids[0]) : ids[0]
   const modeNames = data.modes ?? ['ionian', 'aeolian', 'dorian', 'mixolydian', 'lydian', 'phrygian', 'locrian']
   const presets = [
@@ -273,7 +277,13 @@ function drawEdit(root, data) {
     }
   }
 
-  partSel.addEventListener('change', () => { state.part = partSel.value; show() })
+  partSel.addEventListener('change', () => {
+    state.part = partSel.value
+    const meta = partById.get(state.part)
+    if (meta?.ending) state.ending = meta.ending
+    syncControls()
+    show()
+  })
   modeSel.addEventListener('change', () => { state.mode = modeSel.value; show() })
   endSel.addEventListener('change', () => { state.ending = endSel.value; show() })
   tempoRange.addEventListener('input', () => { state.tempo = Number(tempoRange.value); syncControls(); markDirtyAndSchedule() })

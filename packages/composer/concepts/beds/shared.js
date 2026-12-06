@@ -287,11 +287,34 @@ function drawVoicesPanel() {
   )
 }
 
+let activePlayToggle = null
+
+if (typeof window !== 'undefined' && !window.__bedsSpaceBound) {
+  window.__bedsSpaceBound = true
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+    const target = e.target
+    const tag = target?.tagName
+    const type = target?.type
+    const yieldToTarget =
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      tag === 'BUTTON' ||
+      tag === 'A' ||
+      target?.isContentEditable ||
+      (tag === 'INPUT' && type !== 'range' && type !== 'checkbox')
+    if (yieldToTarget || !activePlayToggle) return
+    e.preventDefault()
+    activePlayToggle()
+  })
+}
+
 /** Interactive Choir + Harmony + Guide stage with separated Playback & Voices controls and live progress indicators. */
 function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody & choir preview' }) {
   if (!guide) {
+    activePlayToggle = null
     container.replaceChildren(
-      el('p', { className: 'pending', textContent: 'This part has no words: it is hummed from the parts either side of it, and no guide is composed from words here.' }),
+      el('p', { className: 'pending', textContent: 'This part holds stillness with no melody or harmony.' }),
     )
     return
   }
@@ -300,8 +323,9 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
   const roll = choir ? choirRollSvg(choir, guide.beats) : null
 
   let isActive = false
-  const playBtn = el('button', { type: 'button', className: 'chip play-btn primary', textContent: '▶ Play' })
-  const stopBtn = el('button', { type: 'button', className: 'chip play-btn', textContent: '■ Stop', disabled: true })
+  const playBtn = el('button', { type: 'button', className: 'chip play-btn primary', textContent: '▶ Play', title: 'Play / Stop (Space)' })
+  const stopBtn = el('button', { type: 'button', className: 'chip play-btn', textContent: '■ Stop', disabled: true, title: 'Stop (Space)' })
+  const spaceHint = el('kbd', { className: 'kbd', textContent: 'Space' })
   const spinner = el('span', { className: 'spinner', 'aria-hidden': 'true' })
   const statusText = el('span', { className: 'status-text' })
   const statusPill = el('span', { className: 'audio-status', hidden: true, role: 'status', 'aria-live': 'polite' }, spinner, statusText)
@@ -327,6 +351,7 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
 
   const startPlay = () => {
     if (!choir || typeof choirPlayer === 'undefined') return
+    if (playBtn.disabled && !isActive) return
     if (isActive) {
       choirPlayer.stop()
       return
@@ -347,6 +372,7 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
       },
     })
   }
+  activePlayToggle = startPlay
 
   playBtn.addEventListener('click', startPlay)
   stopBtn.addEventListener('click', () => typeof choirPlayer !== 'undefined' && choirPlayer.stop())
@@ -401,6 +427,7 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
           { className: 'transport-bar', role: 'group', 'aria-label': 'Playback controls' },
           playBtn,
           stopBtn,
+          spaceHint,
           statusPill,
         )
       : '',

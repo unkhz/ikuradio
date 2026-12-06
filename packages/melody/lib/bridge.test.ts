@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'bun:test'
-import { bridgeForm, journey, opening } from './bridge.js'
+import { bridgeForm, journey, opening, parameterizeBridge } from './bridge.js'
 import { degreeToMidi, modes } from './scale.js'
 import { chorusHook, verseWalk } from './hooks.js'
+import { roaming } from './guide.js'
+import { wrongness } from './wrongness.js'
+import { chordPitchClasses } from './chromatic.js'
+import { bluePitchClasses } from './writer.js'
 
 const key = { tonic: 57, mode: modes.aeolian }
 const midi = (degree: number) => degreeToMidi(degree, key)
@@ -122,5 +126,65 @@ describe('opening', () => {
     const arrival = verseWalk[0].notes[0]![0]
     expect(Math.abs(intoVerse.at(-1)![0] - midi(arrival))).toBeGreaterThan(0)
     expect(Math.abs(intoVerse.at(-1)![0] - midi(arrival))).toBeLessThanOrEqual(3)
+  })
+})
+
+describe('parameterizeBridge', () => {
+  it('leaves the base bridge untouched at all-zero parameters while composing a matching guide', () => {
+    const base = journey({ from: verseWalk.at(-1)!, fromKey: key, to: chorusHook[0], toKey: key, beats: 16 })
+    const res = parameterizeBridge({
+      baseNotes: base,
+      bpm: 96,
+      mode: modes.aeolian,
+      tonic: key.tonic,
+      lowMidi: 55,
+      highMidi: 76,
+      random: wrongness('bridge:zero'),
+    })
+    expect(res.notes).toEqual(base)
+    expect(total(res.notes)).toBeCloseTo(16, 4)
+    expect(res.guide.beats).toBeCloseTo(16, 4)
+  })
+
+  it('transforms a hardcoded bridge into syncopated jazz/blues honoring mode, extensions, swing, and push', () => {
+    for (const modeName of ['dorian', 'mixolydian'] as const) {
+      const mode = modes[modeName]
+      const mKey = { tonic: 57, mode }
+      const base = journey({ from: verseWalk.at(-1)!, fromKey: mKey, to: chorusHook[0], toKey: mKey, beats: 16 })
+      const res = parameterizeBridge({
+        baseNotes: base,
+        bpm: 96,
+        mode,
+        tonic: mKey.tonic,
+        lowMidi: 55,
+        highMidi: 76,
+        progression: { ...roaming, color: 0.9, grounding: 0.5 },
+        melody: { bounce: 0.35, leap: 0.4, blue: 0.7, swing: 0.85, push: 0.75 },
+        random: wrongness(`bridge:jazz:${modeName}`),
+      })
+      expect(total(res.notes)).toBeCloseTo(16, 3)
+      expect(res.guide.chords.some((c) => Boolean(c.extension))).toBe(true)
+      // Syncopated push shifts entries onto off-beat '&' slots
+      let at = 0
+      let pushed = 0
+      for (const [, b] of res.straightNotes) {
+        if (Math.abs((at % 1) - 0.5) < 1e-6 && b >= 1.0 - 1e-6) pushed++
+        at += b
+      }
+      expect(pushed).toBeGreaterThan(0)
+      // Every pitch honors mode U active chord tones U blue notes
+      const modeSet = new Set(mode.map((s) => (((mKey.tonic + s) % 12) + 12) % 12))
+      const blues = new Set(bluePitchClasses(mKey.tonic))
+      let cursor = 0
+      for (const [m, b] of res.straightNotes) {
+        if (m > 0) {
+          const ch = res.guide.chords.findLast((c) => c.at <= cursor + 1e-6) ?? res.guide.chords[0]!
+          const tones = chordPitchClasses(ch, mode, mKey.tonic)
+          const pc = ((m % 12) + 12) % 12
+          expect(modeSet.has(pc) || tones.includes(pc) || blues.has(pc)).toBe(true)
+        }
+        cursor += b
+      }
+    }
   })
 })

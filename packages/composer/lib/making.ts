@@ -19,9 +19,11 @@ import {
   growOnReciting,
   harmonizeChoir,
   isChromaticGuide,
+  journey,
   keyFor,
   modes,
   nearestDegree,
+  parameterizeBridge,
   placementOf,
   profileForBounce,
   roaming,
@@ -855,6 +857,273 @@ async function buildSectionSample({
   }
 }
 
+const wordlessBaseCache = new Map<string, ReturnType<typeof composeGuide>>()
+
+/**
+ * Builds a playable, parameterized harmony/melody/choir preview for a wordless or spoken part
+ * (e.g. a 4-bar transitional journey or an 8-bar instrumental section), anchored to a seeded base
+ * journey so all 10 continuous sliders modify it monotonically in-place.
+ */
+function buildWordlessSample({
+  partId,
+  beats,
+  tempo,
+  mode = 'aeolian',
+  ending = 'half',
+  clarity = 0,
+  grounding = 0,
+  color = 0,
+  lift = 0,
+  tension = 0,
+  bounce = 0,
+  leap = 0,
+  blue = 0,
+  swing = 0,
+  push = 0,
+  seed = 0,
+}: {
+  partId: string
+  beats: number
+  tempo: number
+} & ChoirSampleOptions) {
+  const clamp01 = (x: number) => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0))
+  const cl = clamp01(clarity)
+  const gr = clamp01(grounding)
+  const col = clamp01(color)
+  const li = clamp01(lift)
+  const ten = clamp01(tension)
+  const bo = clamp01(bounce)
+  const lp = clamp01(leap)
+  const bl = clamp01(blue)
+  const sw = clamp01(swing)
+  const psh = clamp01(push)
+
+  const leadKey = keyFor('female', mode)
+  const frame = keyFor('female', mode)
+  const [low, high] = leadCompass(mode, 'female')
+  const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
+  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+
+  const form = seed % 2 === 1 ? 'walk' : 'foreshadow'
+  const baseNotes = journey({
+    from: firstTune.verse.at(-1)!,
+    fromKey: leadKey,
+    to: firstTune.chorus[0]!,
+    toKey: leadKey,
+    beats,
+    form,
+  })
+
+  const baseKey = `${partId}|${beats}|${mode}|${ending}|${tempo}|${seed}`
+  const seedTag = seed ? `:${seed}` : ''
+  let baseGuide = wordlessBaseCache.get(baseKey)
+  if (!baseGuide) {
+    baseGuide = parameterizeBridge({
+      baseNotes,
+      bpm: tempo,
+      mode: modes[mode],
+      tonic: leadKey.tonic,
+      lowMidi,
+      highMidi,
+      ending,
+      progression: roaming,
+      random: wrongness(`composer:wordless${seedTag}`),
+    }).guide
+    wordlessBaseCache.set(baseKey, baseGuide)
+    while (wordlessBaseCache.size > MAX_BASE_CACHE) {
+      const oldest = wordlessBaseCache.keys().next().value
+      if (oldest !== undefined) wordlessBaseCache.delete(oldest)
+    }
+  }
+
+  const allZero = cl === 0 && gr === 0 && col === 0 && bo === 0 && lp === 0 && bl === 0 && sw === 0 && psh === 0
+  const parameterized = allZero
+    ? { notes: baseNotes.map(([m, b]): [number, number] => [m, b]), straightNotes: baseNotes.map(([m, b]): [number, number] => [m, b]), guide: baseGuide, timed: [] }
+    : parameterizeBridge({
+        baseNotes,
+        bpm: tempo,
+        mode: modes[mode],
+        tonic: leadKey.tonic,
+        lowMidi,
+        highMidi,
+        ending,
+        previousGuide: baseGuide,
+        progression: {
+          ...roaming,
+          clarity: cl,
+          grounding: gr,
+          color: col,
+          pull: 1.8 * (1 - 0.55 * cl),
+          temperature: 0.12,
+        },
+        melody: { bounce: bo, leap: lp, blue: bl, swing: sw, push: psh },
+        random: wrongness(`composer:wordless${seedTag}`),
+        minSwingBeats: ((tempo / 60) / 6) * 1.15,
+      })
+
+  const guide = parameterized.guide
+  const leadNotes = parameterized.notes
+  const straightNotes = parameterized.straightNotes
+  const placement = placementOf({ placement: 'below', lift: li })
+  const harmony = { ...traditional, lift: li, tension: ten }
+  const choirBodies: { name: string; body: Singer; harmony: number }[] =
+    placement === 'above'
+      ? [
+          { name: 'Harmony 1 (child)', body: 'child', harmony: 2 },
+          { name: 'Harmony 2 (female)', body: 'female', harmony: 4 },
+        ]
+      : [
+          { name: 'Harmony 1 (child)', body: 'child', harmony: -2 },
+          { name: 'Harmony 2 (male)', body: 'male', harmony: -4 },
+        ]
+
+  const leadScore: Score = { bpm: tempo, notes: leadNotes, lyrics: '' }
+  const chords = chordsHeard(guide, modes[mode], { offset: 0, bpm: tempo, lineBpm: tempo })
+  const harmonized = harmonizeChoir({
+    lead: leadScore,
+    leadKey,
+    frame,
+    keyOf: (body) => keyFor(body, mode),
+    voices: choirBodies,
+    harmony,
+    random: () => 0.5,
+    chords,
+  })
+  const harmNotes = harmonized.map((score) => score.notes.map(([m, b]): [number, number] => [m, b]))
+
+  const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
+  const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
+  let repeatMoves = 0
+  let triadLeapMoves = 0
+  let totalMoves = 0
+  let blueCount = 0
+  let soundingLead = 0
+  let tensionIntervals = 0
+  let totalHarmIntervals = 0
+  let pushedTies = 0
+  let totalStraightNotes = 0
+  let cursor = 0
+  for (const [m, b] of straightNotes) {
+    if (m > 0) {
+      totalStraightNotes++
+      if (Math.abs((cursor % 1) - 0.5) < 1e-6 && b >= 1.0 - 1e-6) pushedTies++
+    }
+    cursor += b
+  }
+  const soundingPitches = leadNotes.filter(([m]) => m > 0).map(([m]) => m)
+  for (let j = 0; j < soundingPitches.length; j++) {
+    soundingLead++
+    if (blueSet.has(((soundingPitches[j]! % 12) + 12) % 12)) blueCount++
+    if (j > 0) {
+      totalMoves++
+      const diff = Math.abs(soundingPitches[j]! - soundingPitches[j - 1]!)
+      if (diff === 0) repeatMoves++
+      if (diff >= 3 && diff <= 7) triadLeapMoves++
+    }
+  }
+  for (const h of harmNotes) {
+    for (let i = 0; i < h.length; i++) {
+      const hm = h[i]![0]
+      const lm = leadNotes[i]?.[0] ?? 0
+      if (hm > 0 && lm > 0) {
+        totalHarmIntervals++
+        const apart = Math.abs(hm - lm) % 12
+        if (apart === 2 || apart === 6 || apart === 10 || apart === 11) tensionIntervals++
+      }
+    }
+  }
+
+  const annotatedChords = guide.chords.map((chord) => ({
+    ...chord,
+    ...chordLabel(chord, modes[mode]),
+  }))
+  const primaryCount = annotatedChords.filter((c) => {
+    const r = ((c.root % 7) + 7) % 7
+    return r === 0 || r === 3 || r === 4
+  }).length
+  const minorCount = annotatedChords.filter((c) => c.quality === 'minor').length
+  const extendedCount = annotatedChords.filter((c) => Boolean(c.extension)).length
+  let rootBass = 0
+  for (const c of guide.chords) {
+    if (c.semitone !== undefined && c.bassSemitone !== undefined) {
+      if ((((c.bassSemitone - c.semitone) % 12) + 12) % 12 === 0) rootBass++
+      continue
+    }
+    let pos = 0
+    for (const [deg, b] of guide.lower) {
+      if (pos <= c.at + 1e-6 && pos + b > c.at + 1e-6) {
+        if (((deg % 7) + 7) % 7 === ((c.root % 7) + 7) % 7) rootBass++
+        break
+      }
+      pos += b
+    }
+  }
+  const avgMidi = (ns: readonly [number, number][]) => {
+    const sounding = ns.filter(([m]) => m > 0)
+    return sounding.length ? sounding.reduce((s, [m]) => s + m, 0) / sounding.length : 0
+  }
+  const leadAvg = avgMidi(leadNotes)
+  const aboveLead = harmNotes.filter((ns) => avgMidi(ns) > leadAvg).length
+  const swingPct = Math.round((0.5 + sw / 6) * 100)
+  const guideLowerMidi: [number, number][] = isChromaticGuide(guide)
+    ? guide.chords.map((c): [number, number] => [chordBassMidi(c, modes[mode], frame.tonic), c.beats])
+    : guide.lower.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
+  const guideUpperMidi: [number, number][] = isChromaticGuide(guide)
+    ? guide.chords.map((c): [number, number] => [chordUpperMidi(c, modes[mode], frame.tonic), c.beats])
+    : guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
+
+  return {
+    guide: {
+      beats: guide.beats,
+      chords: annotatedChords,
+      furthest: guide.furthest,
+      lower: guide.lower,
+      upper: guide.upper,
+      syllables: soundingLead,
+    },
+    choir: {
+      tempo,
+      mode,
+      part: partId,
+      ending,
+      profile: profileForBounce(bo).name,
+      placement,
+      params: { clarity: cl, grounding: gr, color: col, lift: li, tension: ten, bounce: bo, leap: lp, blue: bl, swing: sw, push: psh, seed },
+      voices: [
+        { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
+        ...choirBodies.map((voice, v) => ({
+          name: voice.name,
+          body: voice.body,
+          role: 'harmony' as const,
+          notes: harmNotes[v]!,
+        })),
+      ],
+      lines: [{ offset: 0, beats: guide.beats, tracks: [leadNotes, ...harmNotes] }],
+      guideVoices: {
+        lower: guideLowerMidi,
+        upper: guideUpperMidi,
+      },
+      metrics: {
+        primaryPct: Math.round((100 * primaryCount) / Math.max(1, annotatedChords.length)),
+        minorPct: Math.round((100 * minorCount) / Math.max(1, annotatedChords.length)),
+        extendedPct: Math.round((100 * extendedCount) / Math.max(1, annotatedChords.length)),
+        rootBassPct: Math.round((100 * rootBass) / Math.max(1, annotatedChords.length)),
+        passingFills: Math.max(0, guide.upper.length - guide.chords.length),
+        repeatPct: Math.round((100 * repeatMoves) / Math.max(1, totalMoves)),
+        triadLeapPct: Math.round((100 * triadLeapMoves) / Math.max(1, totalMoves)),
+        bluePct: Math.round((100 * blueCount) / Math.max(1, soundingLead)),
+        tensionPct: Math.round((100 * tensionIntervals) / Math.max(1, totalHarmIntervals)),
+        pushPct: Math.round((100 * pushedTies) / Math.max(1, totalStraightNotes)),
+        swingRatio: `${swingPct}/${100 - swingPct}`,
+        aboveLead,
+        avgHold: Math.round((leadNotes.at(-1)?.[1] ?? 0) * 100) / 100,
+        avgRest: 0,
+        seconds: Math.round(((guide.beats * 60) / tempo) * 10) / 10,
+      },
+    },
+  }
+}
+
 /** The kinds of bed an Arrangement asks for, the guide a section makes, and an audible choir sample over that guide. */
 export async function bedsAnswer(
   records: readonly PartRecord[],
@@ -864,6 +1133,9 @@ export async function bedsAnswer(
   options?: ChoirSampleOptions & { includeExamples?: boolean },
 ) {
   const parts = new Map(records.map(({ part }) => [part.id, part]))
+  const activeParts = records
+    .filter(({ state }) => state === 'active')
+    .map(({ part }) => ({ id: part.id, words: part.words, ending: part.ending }))
   const first = await theSong(records, arrangementsDir)
   const layout = first ? layoutOf(first.arrangement, parts, firstTune, tempo) : undefined
   const kinds = layout?.instances.map((instance) => ({ instance: instance.name, part: instance.part, kind: kindOf(parts.get(instance.part)!, instance.before, instance.after), beats: instance.beats, seconds: instance.seconds })) ?? []
@@ -872,26 +1144,45 @@ export async function bedsAnswer(
   const fullWritten = records.find(({ part }) => part.words === 'written' && part.ending === 'full')?.part ?? defaultWritten
   const activePart = asked ?? defaultWritten
   const phrases: readonly Phrase[] = asked ? asked.phrases(firstTune, { iteration: 1n, last: false }) : firstTune.verse
+  const sharedOpts = {
+    mode: options?.mode ?? 'aeolian',
+    ending: options?.ending ?? (partId === undefined ? 'half' : asked?.ending ?? 'half'),
+    clarity: options?.clarity ?? 0,
+    grounding: options?.grounding ?? 0,
+    color: options?.color ?? 0,
+    lift: options?.lift ?? 0,
+    tension: options?.tension ?? 0,
+    bounce: options?.bounce ?? 0,
+    leap: options?.leap ?? 0,
+    blue: options?.blue ?? 0,
+    swing: options?.swing ?? 0,
+    push: options?.push ?? 0,
+    seed: options?.seed ?? 0,
+  }
+  const wordlessBeatsOf = (part: Part) => {
+    if (part.beats && part.beats > 0) return part.beats
+    const secs = part.durationSeconds?.(tempo, {})
+    if (secs && secs > 0) {
+      const bars = Math.max(4, Math.min(8, Math.round((secs * tempo) / 240)))
+      return bars * 4
+    }
+    return bridgeBeats
+  }
   const built = phrases.length
     ? await buildSectionSample({
         partId: activePart?.id ?? 'part',
         phrases,
         tempo,
-        mode: options?.mode ?? 'aeolian',
-        ending: options?.ending ?? (partId === undefined ? 'half' : asked?.ending ?? 'half'),
-        clarity: options?.clarity ?? 0,
-        grounding: options?.grounding ?? 0,
-        color: options?.color ?? 0,
-        lift: options?.lift ?? 0,
-        tension: options?.tension ?? 0,
-        bounce: options?.bounce ?? 0,
-        leap: options?.leap ?? 0,
-        blue: options?.blue ?? 0,
-        swing: options?.swing ?? 0,
-        push: options?.push ?? 0,
-        seed: options?.seed ?? 0,
+        ...sharedOpts,
       })
-    : undefined
+    : activePart && activePart.words !== 'silent'
+      ? buildWordlessSample({
+          partId: activePart.id,
+          beats: wordlessBeatsOf(activePart),
+          tempo,
+          ...sharedOpts,
+        })
+      : undefined
 
   const presetsWithPart = harmonyPresets.map((preset) => ({
     ...preset,
@@ -934,6 +1225,7 @@ export async function bedsAnswer(
   return {
     tempo,
     kinds,
+    parts: activeParts,
     bridgeBeats,
     modes: Object.keys(modes),
     presets: presetsWithPart,

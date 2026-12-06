@@ -19,6 +19,8 @@ import {
   harmonizeChoir,
   keyFor,
   modes,
+  nearestDegree,
+  parameterizeBridge,
   scoreFlowLine,
   scoreSeconds,
   setBridge,
@@ -32,6 +34,7 @@ import {
   type Progression,
   type Score,
   type Syllables,
+  type TwoVoiceGuide,
 } from 'melody'
 import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
 import type { Part as PartDef, WordMode } from 'parts'
@@ -353,6 +356,7 @@ export async function perform(
     regionTempo?: number | null,
     regionSeconds?: number,
     regionIndex?: number,
+    parameters?: Readonly<Record<string, number>>,
   ): Promise<Omit<SungLine, 'at'>> => {
     const [lead] = choir
     // the lead hums, or, in a Song heard that way, the whole choir in its harmonies
@@ -370,6 +374,54 @@ export async function perform(
       tune,
       song: song.number,
     })
+
+    // Upgrade bridge with continuous harmony & melody parameters (clarity, grounding, color, bounce, leap, blue, swing, push)
+    const bridgeProg = await progressionOf(progressionFor(settings.progression.bridge, parameters), {
+      part: 'bridge',
+      place: section,
+      song: song.number,
+    })
+    const bridgeMel = regionMelody('bridge', parameters)
+    const hasBridgeParams =
+      (bridgeProg.clarity ?? 0) > 0 ||
+      (bridgeProg.grounding ?? 0) > 0 ||
+      (bridgeProg.color ?? 0) > 0 ||
+      bridgeProg.style !== 'roaming' ||
+      (bridgeProg.shift ?? 0) !== 0 ||
+      (bridgeMel.bounce ?? 0) > 0 ||
+      (bridgeMel.leap ?? 0) > 0 ||
+      (bridgeMel.blue ?? 0) > 0 ||
+      (bridgeMel.swing ?? 0) > 0 ||
+      (bridgeMel.push ?? 0) > 0
+    let bridgeGuide: TwoVoiceGuide | undefined
+    let bridgeChords: ChordSource | undefined
+    if (hasBridgeParams) {
+      const leadKey = keyFor(lead.body, mood.character.mode)
+      const [lowMidi, highMidi] = vocalRange[lead.body]
+      const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.15 : 0
+      const parameterized = parameterizeBridge({
+        baseNotes: led.notes,
+        bpm: bridgeBpm,
+        mode: modes[mood.character.mode],
+        tonic: leadKey.tonic,
+        lowMidi,
+        highMidi,
+        ending: 'half',
+        progression: bridgeProg,
+        melody: bridgeMel,
+        random: wrongness(`bridge:guide:${iteration}:${section}`),
+        minSwingBeats,
+      })
+      bridgeGuide = parameterized.guide
+      const soundingCount = parameterized.notes.filter(([m]) => m > 0).length
+      led = {
+        ...led,
+        notes: parameterized.notes,
+        lyrics: sound(soundingCount),
+      }
+      bridgeChords = chordsHeard(bridgeGuide, modes[mood.character.mode], { offset: 0, bpm: bridgeBpm, lineBpm: bridgeBpm })
+    }
+
     // a bridge in free time lasts its own seconds: scale its notes to span them smoothly
     if (regionTempo === null && regionSeconds !== undefined && regionSeconds > 0) {
       const current = scoreSeconds(led)
@@ -383,7 +435,7 @@ export async function perform(
       const scatted = composeScat(scatSyllables, led.notes, wrongness(`scat:${song.number}:${section}`))
       led = { ...led, lyrics: scatted.lyrics, syllables: scatted.syllables }
     }
-    const scores = choirOf(led, hummers, `bridge:${section}`)
+    const scores = choirOf(led, hummers, `bridge:${section}`, bridgeChords)
     const hums = hummers.map((voice, v) => {
       const score = scores[v]!
       const take = {
@@ -424,6 +476,20 @@ export async function perform(
         console.warn(`the bridge could not be hummed: ${error}`)
       }
     }
+    const leadKeyForWritten = keyFor(lead.body, mood.character.mode)
+    const bridgeWritten: Written | undefined = bridgeGuide
+      ? {
+          section: `bridge:${section}`,
+          guide: bridgeGuide,
+          degrees: led.notes.filter(([m]) => m > 0).map(([m]) => nearestDegree(m, leadKeyForWritten)),
+          midi: led.notes.filter(([m]) => m > 0).map(([m]) => m),
+          offset: 0,
+          standing: 0,
+          onChord: 0,
+          run: 1,
+          progression: bridgeProg,
+        }
+      : undefined
     return {
       part: 'bridge',
       ...(regionIndex !== undefined ? { region: regionIndex } : {}),
@@ -437,6 +503,7 @@ export async function perform(
       enters: take.t0,
       voiced: heard ? seconds - (rest * 60) / score.bpm : 0,
       ...(heard ? {} : { unheard: true }),
+      ...(bridgeWritten ? { written: bridgeWritten } : {}),
     }
   }
 
@@ -988,7 +1055,7 @@ export async function perform(
       const from = parts[section - 1]?.type === 'chorus' ? 'chorus' : 'verse'
       const to = parts[section + 1]?.type === 'chorus' ? 'chorus' : 'verse'
       const key = lineKey('bridge', section, '')
-      if (!takes.has(key)) takes.set(key, bridge(section, from, to, tempo, seconds, s))
+      if (!takes.has(key)) takes.set(key, bridge(section, from, to, tempo, seconds, s, parameters))
       order.push(takes.get(key)!)
       continue
     }

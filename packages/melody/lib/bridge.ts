@@ -29,8 +29,10 @@
 // from Song to Song, their bridges change with them.
 
 import { degreeToMidi, type Key } from './scale.js'
-import { guideStep, slowPhrase } from './guide.js'
+import { composeGuide, guideStep, roaming, slowPhrase, type Ending, type Progression, type TimedSyllable, type TwoVoiceGuide } from './guide.js'
 import type { Note, Phrase } from './fit.js'
+import { writeOverGuideChromatic } from './writer.js'
+import { swingNotes } from './rhythm.js'
 
 export type BridgeForm = 'foreshadow' | 'walk'
 
@@ -237,4 +239,174 @@ export function opening({
     ...second.map((degree, i): [number, number] => [out(degree), headTimes[i]!]),
     ...leadIn.map((degree, i): [number, number] => [out(degree), leadInTimes[i]!]),
   ])
+}
+
+const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFinite(x) ? x! : 0))
+
+/**
+ * Reshapes a wordless bridge/interlude melody's rhythm for `bounce` (subdividing long
+ * holds into crisp rhythmic cells) and `push` (syncopating strong-beat arrivals onto
+ * the preceding `&` of 2 / `&` of 4), conserving exact total beats.
+ */
+function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: number, push: number): [number, number][] {
+  const bo = clamp01(bounce)
+  const psh = clamp01(push)
+  if (bo <= 0.05 && psh <= 0.05) return baseNotes.map(([m, b]): [number, number] => [m, b])
+
+  // 1. Subdivide long holds when bounce or push is active so swing & syncopation have eighths to grip
+  const sub: [number, number][] = []
+  for (let i = 0; i < baseNotes.length; i++) {
+    const [midi, beats] = baseNotes[i]!
+    const isLast = i === baseNotes.length - 1
+    if (midi <= 0 || isLast) {
+      sub.push([midi, beats])
+      continue
+    }
+    if (bo >= 0.65 && beats >= 2 - 1e-6) {
+      // Crisp march/gallop subdivision: dotted-eighth + sixteenth + quarter (or 0.5 + 0.5 + rest)
+      const head = bo >= 0.85 ? 0.75 : 0.5
+      const tail = bo >= 0.85 ? 0.25 : 0.5
+      sub.push([midi, head], [midi, tail], [midi, beats - 1])
+    } else if ((bo >= 0.25 || psh >= 0.45) && beats >= 2 - 1e-6) {
+      // Split 2+ beat holds into lively 1-beat or 0.5+1.5 cells
+      sub.push([midi, 1], [midi, beats - 1])
+    } else if (bo >= 0.5 && beats >= 1.5 - 1e-6) {
+      sub.push([midi, 0.5], [midi, beats - 0.5])
+    } else {
+      sub.push([midi, beats])
+    }
+  }
+
+  // 2. Syncopated push: anticipate strong-beat entries (on beat 0 or 2 of a bar) by an eighth (0.5 beat)
+  if (psh >= 0.2 && sub.length >= 2) {
+    let at = sub[0]![1]
+    for (let i = 1; i < sub.length; i++) {
+      const prev = sub[i - 1]!
+      const cur = sub[i]!
+      const barPos = ((at % 4) + 4) % 4
+      const isBarline = Math.abs(barPos) < 1e-6 || Math.abs(barPos - 4) < 1e-6
+      const isHalfBar = Math.abs(barPos - 2) < 1e-6
+      const eligible = isBarline || (psh >= 0.45 && isHalfBar)
+      if (eligible && prev[0] > 0 && cur[0] > 0 && prev[1] >= 1.0 - 1e-6) {
+        // Borrow 0.5 beat from preceding note so the incoming note lands on the '&' and ties across the beat!
+        prev[1] -= 0.5
+        cur[1] += 0.5
+      }
+      at += cur[1] - (eligible && prev[0] > 0 && cur[0] > 0 ? 0.5 : 0)
+    }
+  }
+  return sub
+}
+
+/**
+ * Applies the full 10-axis continuous parameterization (`clarity`, `grounding`, `color`,
+ * `bounce`, `leap`, `blue`, `swing`, `push`) in-place to a hardcoded bridge or wordless
+ * melody (`baseNotes`), honoring the Song's `mode` and keeping its recognizable melodic
+ * shape via `anchorMidi`.
+ *
+ * At all-zero parameters, `baseNotes` pitches and rhythm stay completely untouched while
+ * still composing a matching two-voice guide.
+ */
+export function parameterizeBridge({
+  baseNotes,
+  bpm,
+  mode,
+  tonic,
+  lowMidi,
+  highMidi,
+  ending = 'half',
+  progression = roaming,
+  previousGuide,
+  anchorWeight = 1.2,
+  melody = {},
+  random,
+  minSwingBeats = 0,
+}: {
+  baseNotes: readonly [number, number][]
+  bpm: number
+  mode: readonly number[]
+  tonic: number
+  lowMidi: number
+  highMidi: number
+  ending?: Ending
+  progression?: Progression
+  previousGuide?: TwoVoiceGuide
+  anchorWeight?: number
+  melody?: { bounce?: number; leap?: number; blue?: number; swing?: number; push?: number }
+  random: () => number
+  minSwingBeats?: number
+}): { notes: [number, number][]; straightNotes: [number, number][]; guide: TwoVoiceGuide; timed: TimedSyllable[] } {
+  const bo = clamp01(melody.bounce)
+  const lp = clamp01(melody.leap)
+  const bl = clamp01(melody.blue)
+  const sw = clamp01(melody.swing)
+  const psh = clamp01(melody.push)
+  const cl = clamp01(progression.clarity)
+  const col = clamp01(progression.color)
+
+  const shaped = shapeBridgeRhythm(baseNotes, bo, psh)
+  const totalBeats = shaped.reduce((sum, [, b]) => sum + b, 0)
+
+  const timed: TimedSyllable[] = []
+  const anchorMidi: number[] = []
+  let cursor = 0
+  for (let i = 0; i < shaped.length; i++) {
+    const [midi, beats] = shaped[i]!
+    if (midi > 0) {
+      const barPos = ((cursor % 4) + 4) % 4
+      const strong = Math.abs(barPos) < 1e-6 || Math.abs(barPos - 2) < 1e-6
+      timed.push({
+        at: cursor,
+        beats,
+        stress: strong || beats >= 1.5 ? 1 : 0,
+        begins: true,
+        comma: i > 0 && Math.abs(barPos) < 1e-6,
+        lineEnd: false,
+      })
+      anchorMidi.push(midi)
+    }
+    cursor += beats
+  }
+  if (timed.length) timed[timed.length - 1]!.lineEnd = true
+
+  const guide = composeGuide({
+    syllables: timed,
+    beats: totalBeats,
+    bpm,
+    mode,
+    ending,
+    previous: previousGuide,
+    random,
+    progression,
+  })
+
+  const needsPitchRewrite =
+    cl > 0 || col > 0 || lp > 0 || bl > 0 || psh > 0 || bo > 0 || progression.style !== 'roaming' || (progression.shift ?? 0) !== 0
+
+  let straightNotes: [number, number][]
+  if (!needsPitchRewrite || timed.length === 0) {
+    straightNotes = shaped.map(([m, b]): [number, number] => [m, b])
+  } else {
+    const rewritten = writeOverGuideChromatic({
+      syllables: timed,
+      guide,
+      mode,
+      tonic,
+      lowMidi,
+      highMidi,
+      random: () => 0.5,
+      closes: ending === 'full',
+      anchorMidi,
+      anchorWeight,
+      sprinkle: 0,
+      leap: lp,
+      blue: bl,
+      push: psh,
+    })
+    let sIdx = 0
+    straightNotes = shaped.map(([m, b]): [number, number] => [m > 0 ? (rewritten[sIdx++] ?? m) : 0, b])
+  }
+
+  const notes = sw > 0 ? swingNotes(straightNotes, sw, minSwingBeats) : straightNotes.map(([m, b]): [number, number] => [m, b])
+  return { notes, straightNotes, guide, timed }
 }
