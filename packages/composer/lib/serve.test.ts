@@ -169,3 +169,21 @@ describe('POST /check', () => {
     expect(((await refused.json()) as { refusal: string }).refusal).toContain('/echoes')
   })
 })
+
+describe('Chimera throat assets for the audio bench', () => {
+  const answer = composer()
+  it('serves chimera.wasm, throat.js, and the bench throat worker', async () => {
+    const wasm = await get(answer, '/throat/chimera.wasm')
+    expect(wasm.status).toBe(200)
+    expect(wasm.headers.get('content-type')).toBe('application/wasm')
+    expect((await wasm.arrayBuffer()).byteLength).toBeGreaterThan(100_000)
+
+    const loader = await get(answer, '/throat/throat.js')
+    expect(loader.status).toBe(200)
+    expect(loader.headers.get('content-type')).toContain('text/javascript')
+
+    const worker = await get(answer, '/throat-worker.js')
+    expect(worker.status).toBe(200)
+    expect(worker.headers.get('content-type')).toContain('text/javascript')
+  })
+})

@@ -15,7 +15,7 @@ function drawConcept(root, data) {
       choir: ex.choir,
       heading: `${ex.title} — ${ex.mode} @ ${ex.tempo} bpm`,
     })
-    if (autoPlay && controls?.startPlay) controls.startPlay('choir')
+    if (autoPlay && controls?.startPlay) controls.startPlay()
   }
 
   const exampleGrid = examples.length

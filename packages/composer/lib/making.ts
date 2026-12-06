@@ -559,6 +559,7 @@ async function buildSectionSample({
 
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
+  const choirLines: { offset: number; beats: number; tracks: [number, number][][] }[] = []
   const useChromaticWriter = isChromaticGuide(guide) || bl > 0
   const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
   // Count genuine blue-note inflections outside the active mode's scale (b5 in Aeolian/Dorian; b3/b5/b7 in Ionian)
@@ -651,6 +652,7 @@ async function buildSectionSample({
       chords,
     })
     leadNotes.push(...lineScore.notes)
+    const lineHarmTracks: [number, number][][] = []
     harmonized.forEach((score, v) => {
       for (let nIdx = 0; nIdx < score.notes.length; nIdx++) {
         const [hm] = score.notes[nIdx]!
@@ -661,7 +663,14 @@ async function buildSectionSample({
           if (apart === 2 || apart === 6 || apart === 10 || apart === 11) tensionIntervals++
         }
       }
-      harmNotes[v]!.push(...score.notes.map(([m, b]): [number, number] => [m, b]))
+      const mapped = score.notes.map(([m, b]): [number, number] => [m, b])
+      lineHarmTracks.push(mapped)
+      harmNotes[v]!.push(...mapped)
+    })
+    choirLines.push({
+      offset: entry.offset,
+      beats: entry.beats,
+      tracks: [lineScore.notes.map(([m, b]): [number, number] => [m, b]), ...lineHarmTracks],
     })
   }
 
@@ -734,6 +743,7 @@ async function buildSectionSample({
           notes: harmNotes[v]!,
         })),
       ],
+      lines: choirLines,
       guideVoices: {
         lower: guideLowerMidi,
         upper: guideUpperMidi,

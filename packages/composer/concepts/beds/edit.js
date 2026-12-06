@@ -119,26 +119,37 @@ function drawEdit(root, data) {
   })
 
   const stage = el('section', { id: 'bench-stage', className: 'block-section stage' })
+  const stageLoading = el(
+    'div',
+    { className: 'bench-busy', hidden: true, role: 'status', 'aria-live': 'polite' },
+    el('span', { className: 'spinner', 'aria-hidden': 'true' }),
+    el('span', { textContent: 'Updating harmony & choir…' }),
+  )
+  const outputCol = el('div', { className: 'beds-output-col' }, stageLoading, stage)
+  const controlsCol = el(
+    'div',
+    { className: 'beds-controls-col' },
+    el(
+      'div',
+      { className: 'controls bench-meta-controls' },
+      el('label', {}, 'Part ', partSel),
+      el('label', {}, 'Mode ', modeSel),
+      el('label', {}, 'Cadence ', endSel),
+      el('label', { className: 'tempo-slider' }, 'Tempo ', tempoRange, tempoNum, ' bpm'),
+      el('div', { className: 'bench-actions' }, rollBtn, backBtn),
+    ),
+    sliderGrid,
+  )
+  const benchLayout = el('div', { className: 'beds-bench-layout' }, controlsCol, outputCol)
   const kindsBox = el('div', { id: 'bench-kinds' })
 
   root.replaceChildren(
     el('p', {
       className: 'hint',
-      textContent: 'A harmony & choir bench: nothing is saved and no MusicGen is run. Drag the sliders or pick a preset, then press Play choir to hear the real voiced progression.',
+      textContent: 'A harmony & choir bench: nothing is saved and no MusicGen is run. Adjust controls on the left to inspect and audition Chimera harmony on the right.',
     }),
     el('div', { className: 'controls preset-bar' }, el('span', { className: 'facts', textContent: 'Presets:' }), ...presetButtons),
-    el(
-      'div',
-      { className: 'controls' },
-      el('label', {}, 'Part ', partSel),
-      el('label', {}, 'Mode ', modeSel),
-      el('label', {}, 'Cadence ', endSel),
-      el('label', { className: 'tempo-slider' }, 'Tempo ', tempoRange, tempoNum, ' bpm'),
-      rollBtn,
-      backBtn,
-    ),
-    sliderGrid,
-    stage,
+    benchLayout,
     kindsBox,
   )
 
@@ -180,16 +191,28 @@ function drawEdit(root, data) {
 
   async function show() {
     const mine = ++asking
-    const answer = await fetch('/bench/beds', { method: 'POST', body: JSON.stringify(state) }).then((r) => r.json())
-    if (mine !== asking) return
-    drawHarmonyStage(stage, {
-      guide: answer.guide,
-      choir: answer.choir,
-      heading: answer.choir
-        ? `${answer.choir.part} · ${answer.choir.mode} @ ${answer.choir.tempo} bpm (${answer.choir.profile}, choir ${answer.choir.placement})`
-        : 'The guide a section is grown from',
-    })
-    kindsBox.replaceChildren(drawKindsTable(answer))
+    if (typeof choirPlayer !== 'undefined' && choirPlayer.isPlaying()) choirPlayer.stop()
+    stageLoading.hidden = false
+    stage.classList.add('is-updating')
+    stage.setAttribute('aria-busy', 'true')
+    try {
+      const answer = await fetch('/bench/beds', { method: 'POST', body: JSON.stringify(state) }).then((r) => r.json())
+      if (mine !== asking) return
+      drawHarmonyStage(stage, {
+        guide: answer.guide,
+        choir: answer.choir,
+        heading: answer.choir
+          ? `${answer.choir.part} · ${answer.choir.mode} @ ${answer.choir.tempo} bpm (${answer.choir.profile}, choir ${answer.choir.placement})`
+          : 'The guide a section is grown from',
+      })
+      kindsBox.replaceChildren(drawKindsTable(answer))
+    } finally {
+      if (mine === asking) {
+        stageLoading.hidden = true
+        stage.classList.remove('is-updating')
+        stage.removeAttribute('aria-busy')
+      }
+    }
   }
 
   partSel.addEventListener('change', () => { state.part = partSel.value; show() })

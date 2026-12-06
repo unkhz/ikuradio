@@ -226,7 +226,68 @@ function chordStripSvg(guide) {
   }
 }
 
-/** Interactive Choir + Harmony + Guide stage with instant browser audition controls and quantitative metrics. */
+/** Builds the separated Voices & Clarity bar (Lead / Choir / Guide on-off + presets + pure-pitch toggle). */
+function drawVoicesPanel() {
+  if (typeof choirPlayer === 'undefined') return null
+  const current = choirPlayer.getSettings()
+  const presets = choirPlayer.presets
+
+  const makeChannel = (label, onKey, presetKey, options) => {
+    const check = el('input', { type: 'checkbox', checked: Boolean(current[onKey]) })
+    const select = el(
+      'select',
+      { 'aria-label': `${label} singer preset` },
+      ...options.map((p) => el('option', { value: p.id, textContent: p.label, selected: current[presetKey] === p.id })),
+    )
+    select.disabled = !check.checked
+    const item = el(
+      'div',
+      { className: `voice-channel${check.checked ? ' is-on' : ''}` },
+      el('label', { className: 'voice-toggle' }, check, el('span', { textContent: label })),
+      select,
+    )
+    check.addEventListener('change', () => {
+      const on = check.checked
+      select.disabled = !on
+      item.classList.toggle('is-on', on)
+      choirPlayer.updateSettings({ [onKey]: on })
+    })
+    select.addEventListener('change', () => {
+      choirPlayer.updateSettings({ [presetKey]: select.value })
+    })
+    return item
+  }
+
+  const pureCheck = el('input', { type: 'checkbox', checked: Boolean(current.purePitch) })
+  pureCheck.addEventListener('change', () => {
+    choirPlayer.updateSettings({ purePitch: pureCheck.checked })
+  })
+  const pureToggle = el(
+    'label',
+    {
+      className: 'voice-clarity-toggle',
+      title: 'Disables vibrato, pitch drift, roughness, and excess breathiness so harmonic intervals stay crystal-clear.',
+    },
+    pureCheck,
+    el('span', { textContent: 'Pure pitch (no vibrato / drift)' }),
+  )
+
+  return el(
+    'div',
+    { className: 'voices-panel', role: 'group', 'aria-label': 'Voice settings' },
+    el('span', { className: 'voices-title', textContent: 'Voices' }),
+    el(
+      'div',
+      { className: 'voices-channels' },
+      makeChannel('Lead', 'leadOn', 'leadPreset', presets.lead),
+      makeChannel('Choir', 'choirOn', 'choirPreset', presets.choir),
+      makeChannel('Guide', 'guideOn', 'guidePreset', presets.guide),
+    ),
+    pureToggle,
+  )
+}
+
+/** Interactive Choir + Harmony + Guide stage with separated Playback & Voices controls and live progress indicators. */
 function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody & choir preview' }) {
   if (!guide) {
     container.replaceChildren(
@@ -238,25 +299,43 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
   const strip = chordStripSvg(guide)
   const roll = choir ? choirRollSvg(choir, guide.beats) : null
 
-  const buttons = []
-  let playingMode = null
-  const setButtonState = (mode) => {
-    playingMode = mode
-    for (const btn of buttons) {
-      btn.classList.toggle('lit', btn.dataset.mode === mode)
-    }
-    stopBtn.disabled = !mode
+  let isActive = false
+  const playBtn = el('button', { type: 'button', className: 'chip play-btn primary', textContent: '▶ Play' })
+  const stopBtn = el('button', { type: 'button', className: 'chip play-btn', textContent: '■ Stop', disabled: true })
+  const spinner = el('span', { className: 'spinner', 'aria-hidden': 'true' })
+  const statusText = el('span', { className: 'status-text' })
+  const statusPill = el('span', { className: 'audio-status', hidden: true, role: 'status', 'aria-live': 'polite' }, spinner, statusText)
+
+  const setStatus = ({ phase = 'idle', text = '', busy = false } = {}) => {
+    statusPill.hidden = !text
+    statusPill.classList.toggle('is-busy', Boolean(busy))
+    statusPill.classList.toggle('is-playing', phase === 'playing' || phase === 'playing-rendering')
+    statusPill.classList.toggle('is-error', phase === 'error')
+    spinner.hidden = !busy
+    statusText.textContent = text
+    playBtn.classList.toggle('is-busy', Boolean(busy && phase !== 'playing-rendering'))
+    const activePhase = phase !== 'idle' && phase !== 'error'
+    setActiveState(activePhase)
   }
 
-  const startPlay = (mode) => {
+  const setActiveState = (on) => {
+    isActive = on
+    playBtn.classList.toggle('lit', on)
+    playBtn.textContent = on ? '▶ Playing' : '▶ Play'
+    stopBtn.disabled = !on
+  }
+
+  const startPlay = () => {
     if (!choir || typeof choirPlayer === 'undefined') return
-    if (playingMode === mode) {
+    if (isActive) {
       choirPlayer.stop()
       return
     }
-    setButtonState(mode)
+    setActiveState(true)
     choirPlayer.play(choir, {
-      mode,
+      onStatus(st) {
+        setStatus(st)
+      },
       onProgress(beat) {
         strip.setBeat(beat)
         roll?.setBeat(beat)
@@ -264,19 +343,12 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
       onDone() {
         strip.setBeat(null)
         roll?.setBeat(null)
-        setButtonState(null)
+        setActiveState(false)
       },
     })
   }
 
-  const makePlayBtn = (label, mode, primary = false) => {
-    const btn = el('button', { type: 'button', className: primary ? 'chip play-btn primary' : 'chip play-btn', textContent: label })
-    btn.dataset.mode = mode
-    btn.addEventListener('click', () => startPlay(mode))
-    buttons.push(btn)
-    return btn
-  }
-  const stopBtn = el('button', { type: 'button', className: 'chip play-btn', textContent: '■ Stop', disabled: true })
+  playBtn.addEventListener('click', startPlay)
   stopBtn.addEventListener('click', () => typeof choirPlayer !== 'undefined' && choirPlayer.stop())
 
   const m = choir?.metrics
@@ -311,7 +383,7 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
   const voiceRoll = (notes) => rollSvg({ phrases: [{ notes, rest: 0 }], grid: true, beat: 680 / Math.max(1, guide.beats) })
   const guideDetails = el(
     'details',
-    { className: 'details', open: true },
+    { className: 'details' },
     el('summary', { textContent: 'Two-voice guide (lower bass & upper counterpoint)' }),
     el('p', { className: 'facts', textContent: 'the lower voice (bass)' }),
     el('div', { className: 'roll-box' }, voiceRoll(guide.lower)),
@@ -326,17 +398,19 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
     choir
       ? el(
           'div',
-          { className: 'play-controls' },
-          makePlayBtn('▶ Play choir', 'choir', true),
-          makePlayBtn('▶ Lead only', 'lead'),
-          makePlayBtn('▶ Choir + guide', 'guide'),
+          { className: 'transport-bar', role: 'group', 'aria-label': 'Playback controls' },
+          playBtn,
           stopBtn,
+          statusPill,
         )
       : '',
   )
 
+  const voicesPanel = choir ? drawVoicesPanel() : null
+
   container.replaceChildren(
     headerRow,
+    ...(voicesPanel ? [voicesPanel] : []),
     ...(metricChips ? [metricChips] : []),
     el('p', {
       className: 'facts',

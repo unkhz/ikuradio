@@ -19,8 +19,15 @@ import { measureOf } from './measure.js'
 import { whereOf } from './where.js'
 
 const publicHome = fileURLToPath(new URL('../public/', import.meta.url))
+const uiPublicHome = fileURLToPath(new URL('../../ui/public/', import.meta.url))
 
-const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' }
+const types: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.gz': 'application/octet-stream',
+}
 
 /** The tempo a request asks for: a number from 20 to 300, else the usual 72. */
 function tempoOf(url: URL): number {
@@ -157,6 +164,20 @@ export function composer({ partsHome, arrangementsDir = arrangementsHome, concep
         if (rest.endsWith('.js')) return file(join(found.dir, rest.slice(1)))
         return json(await found.data({ records, arrangementsDir, tempo: tempoOf(url), query: url.searchParams }))
       }
+    }
+
+    // Shared Chimera WASM throat and loader from packages/ui/public/
+    if (url.pathname === '/throat/chimera.wasm') {
+      try {
+        return new Response(readFileSync(join(uiPublicHome, 'throat/chimera.wasm')), {
+          headers: { 'content-type': 'application/wasm', 'cache-control': 'public, max-age=3600' },
+        })
+      } catch {
+        return new Response(null, { status: 404 })
+      }
+    }
+    if (url.pathname === '/throat/throat.js') {
+      return file(join(uiPublicHome, 'throat.js'))
     }
 
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
