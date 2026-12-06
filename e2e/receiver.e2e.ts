@@ -283,6 +283,47 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
         { polling: 150, timeout: 15_000 },
       )
 
+      // Verify in-progress bar spinner replaces bottom-left #status stamp without borders (while center mode stays fixed)
+      const signalLayout = await page.evaluate(() => {
+        const sig = document.getElementById('signal')!
+        const status = document.getElementById('status')!
+        const statusBefore = status.getBoundingClientRect()
+        sig.dataset.mode = 'bar'
+        sig.dataset.tone = 'loading'
+        sig.querySelector('.signal-art')!.textContent = '[~:......]'
+        sig.querySelector('.signal-label')!.textContent = 'readying the next Song · 1 / 4'
+        sig.hidden = false
+        const sigRect = sig.getBoundingClientRect()
+        const sigStyle = getComputedStyle(sig)
+        const sigPosition = sigStyle.position
+        const sigBorder = sigStyle.borderTopStyle
+        const sigBg = sigStyle.backgroundColor
+        const statusDisplayWhileSignal = getComputedStyle(status).display
+        sig.dataset.mode = 'center'
+        const centerPosition = getComputedStyle(sig).position
+        sig.hidden = true
+        const statusDisplayAfter = getComputedStyle(status).display
+        return {
+          statusBottom: statusBefore.bottom,
+          sigBottom: sigRect.bottom,
+          sigLeft: sigRect.left,
+          sigPosition,
+          sigBorder,
+          sigBg,
+          statusDisplayWhileSignal,
+          centerPosition,
+          statusDisplayAfter,
+        }
+      })
+      expect(signalLayout.sigPosition).toBe('relative')
+      expect(signalLayout.sigBorder).toBe('none')
+      expect(signalLayout.sigBg).toBe('rgba(0, 0, 0, 0)')
+      expect(Math.abs(signalLayout.sigBottom - signalLayout.statusBottom)).toBeLessThan(8)
+      expect(signalLayout.sigLeft).toBeLessThan(10)
+      expect(signalLayout.statusDisplayWhileSignal).toBe('none')
+      expect(signalLayout.centerPosition).toBe('fixed')
+      expect(signalLayout.statusDisplayAfter).not.toBe('none')
+
       // Open knob panel and verify metadata, singers, parts, and thought populated cleanly
       await page.locator('#knob').click()
       await page.locator('#panel').waitFor({ state: 'visible', timeout: 5_000 })

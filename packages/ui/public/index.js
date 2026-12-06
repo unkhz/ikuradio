@@ -2433,11 +2433,25 @@ const quietFrames =
 
 const signal = { loading: null, notice: null, tone: null, timer: undefined, frameIdx: 0 }
 
+function signalFrameText(frames, idx, mode, tone) {
+  const frame = frames[idx] ?? frames[0] ?? ''
+  // Keep the wide trailing sparkle when centered on opening; use the compact animated bracket in the bottom-left stamp
+  return mode === 'bar' && tone === 'loading' ? frame.slice(0, 10) : frame
+}
+
 function syncSignalMode() {
   const box = document.getElementById('signal')
   if (!box || box.hidden) return
   const hasOutput = (document.getElementById('output')?.childElementCount ?? 0) > 0
-  box.dataset.mode = hasOutput ? 'bar' : 'center'
+  const mode = hasOutput ? 'bar' : 'center'
+  if (box.dataset.mode === mode) return
+  box.dataset.mode = mode
+  const art = box.querySelector('.signal-art')
+  if (art && signal.tone) {
+    const frames = signal.tone === 'loading' ? loadingFrames : quietFrames
+    const idx = stillness.matches ? Math.min(3, frames.length - 1) : signal.frameIdx % frames.length
+    art.textContent = signalFrameText(frames, idx, mode, signal.tone)
+  }
 }
 
 function renderSignal() {
@@ -2459,7 +2473,8 @@ function renderSignal() {
   const frames = activeTone === 'loading' ? loadingFrames : quietFrames
   const intervalMs = activeTone === 'loading' ? 120 : 260
   const hasOutput = (document.getElementById('output')?.childElementCount ?? 0) > 0
-  box.dataset.mode = hasOutput ? 'bar' : 'center'
+  const mode = hasOutput ? 'bar' : 'center'
+  box.dataset.mode = mode
   box.dataset.tone = activeTone
   caption.textContent = label
   box.hidden = false
@@ -2470,14 +2485,17 @@ function renderSignal() {
     signal.tone = activeTone
     signal.frameIdx = 0
     if (stillness.matches) {
-      art.textContent = frames[Math.min(3, frames.length - 1)]
+      art.textContent = signalFrameText(frames, Math.min(3, frames.length - 1), mode, activeTone)
     } else {
-      art.textContent = frames[0]
+      art.textContent = signalFrameText(frames, 0, mode, activeTone)
       signal.timer = setInterval(() => {
         signal.frameIdx = (signal.frameIdx + 1) % frames.length
-        art.textContent = frames[signal.frameIdx]
+        art.textContent = signalFrameText(frames, signal.frameIdx, box.dataset.mode, activeTone)
       }, intervalMs)
     }
+  } else if (art) {
+    const idx = stillness.matches ? Math.min(3, frames.length - 1) : signal.frameIdx % frames.length
+    art.textContent = signalFrameText(frames, idx, mode, activeTone)
   }
 }
 
