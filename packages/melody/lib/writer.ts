@@ -515,20 +515,30 @@ export function writeOverGuideChromatic({
     if (!isChromaticBlueRel(rel)) return false
     const tones = chordTones[i]!
     const chordRootRel = mod12((chord.semitone ?? mode[cls(chord.root)]!) - (chord.center ?? 0))
-    const onTonicOrSub = chordRootRel === 0 || chordRootRel === 5
+    const isDim = chord.quality === 'diminished' || chord.extension === 'm7b5' || (!chord.quality && !isMinorHome && cls(chord.root) === 6) || (!chord.quality && isMinorHome && cls(chord.root) === 1)
+    if (isDim) return false
+    const stressedDownbeat = s.stress === 1 && s.at % 2 === 0
+    const isPassing = i > 0 && !stressedDownbeat && !breath(s) && !(closes && i === n - 1)
     if (rel === 6) {
-      // b5 is a passing/grace blue inflection strictly over tonic (I/i) or subdominant (IV/iv),
-      // never opening a phrase cold, never on a stressed strong downbeat, and never held on a breath/cadence
-      const stressedDownbeat = s.stress === 1 && s.at % 2 === 0
-      return i > 0 && onTonicOrSub && !stressedDownbeat && !breath(s) && !(closes && i === n - 1)
+      // b5 (Eb in A):
+      // - In minor (Aeolian/Dorian): idiomatic on i (b5), iv, bIII (b3 of C), bVI (b7 of F7!), and passing into v (D->Eb->E); avoid bVII (#5) & V7 (maj7)
+      // - In major (Ionian/Mixolydian): idiomatic on I/I7, IV/IV7, vi (Dorian 6th), ii (II7), and passing on iii; avoid V/V7
+      const fitsChord = isMinorHome
+        ? chordRootRel === 0 || chordRootRel === 5 || chordRootRel === 3 || chordRootRel === 8 || (chordRootRel === 7 && chord.quality !== 'major')
+        : chordRootRel === 0 || chordRootRel === 5 || chordRootRel === 9 || chordRootRel === 2 || chordRootRel === 4
+      return isPassing && fitsChord
     }
     if (rel === 3) {
-      // Major-mode b3 blues rub: iconic over I/I7 and IV/IV7 (where b3 is the b7 of IV7), never over maj7 or V
-      return onTonicOrSub && !tones.includes(mod12(base + 11))
+      // Major-mode b3 blues rub: stands freely on I/I7, IV/IV7, bVII (not over maj7); also passes cleanly on vi (b3->3) and V (b13->5)
+      if (tones.includes(mod12(base + 11))) return false
+      if (chordRootRel === 0 || chordRootRel === 5 || chordRootRel === 10) return true
+      return isPassing && (chordRootRel === 9 || chordRootRel === 7)
     }
     if (rel === 10) {
-      // Major-mode b7 blues inflection: natural over I/I7, IV/IV7, or bVII, never clashing with maj7
-      return (onTonicOrSub || chordRootRel === 10) && !tones.includes(mod12(base + 11))
+      // Major-mode b7 blues inflection: stands freely on I/I7, IV/IV7, bVII (not over maj7); passes cleanly on ii and V7 (#9 blues rub!)
+      if (tones.includes(mod12(base + 11))) return false
+      if (chordRootRel === 0 || chordRootRel === 5 || chordRootRel === 10) return true
+      return isPassing && (chordRootRel === 2 || chordRootRel === 7)
     }
     return false
   }
@@ -618,7 +628,7 @@ export function writeOverGuideChromatic({
       if (dist > 0) {
         // Keep the modified melody anchored to the seeded base demo song while still yielding smoothly
         // to blue inflections or chord-tone arpeggio leaps when those sliders rise.
-        const relief = blueFitsHere ? 1 - 0.65 * bl : isTone && lp > 0 ? 1 - 0.55 * lp : 1
+        const relief = blueFitsHere ? 1 - 0.85 * bl : isTone && lp > 0 ? 1 - 0.55 * lp : 1
         cost += anchorWeight * relief * (0.4 + Math.min(5, dist) * 0.35)
       }
     }
@@ -654,8 +664,9 @@ export function writeOverGuideChromatic({
       else if (bothChord && d === 7) cost -= 1.4 * lp
     }
     if (bl > 0) {
-      // Classic blue-note resolutions into chord tones; discourage sitting/repeating on chromatic b5
+      // Classic blue-note resolutions into chord tones; discourage sitting/repeating or oscillating on chromatic b5
       if (prevChromBlue && curChromBlue) cost += 2.2
+      if (a !== undefined && curChromBlue && isChromaticBlueRel(relClass(i - 2, a)) && m === a) cost += 1.4
       // b5 (Eb) belongs strictly in the classic blues cell (b3 / 4 / 5): penalize entering/exiting b5 from unrelated tones like b6
       if (prevRel === 6 && curRel !== 3 && curRel !== 5 && curRel !== 7) cost += 1.6
       if (curRel === 6 && prevRel !== 3 && prevRel !== 5 && prevRel !== 7) cost += 1.2
