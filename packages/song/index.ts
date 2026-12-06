@@ -425,7 +425,8 @@ async function pickChorus(
         .join(' ')
     : specialHint
   const tailCounts = fitting?.chorus?.slice(1)
-  const sparseChorus = Boolean(tailCounts?.length && Math.max(...tailCounts.map((c) => c.target)) <= 5)
+  const restFits = rest.length === 3 ? await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }) : false
+  const sparseChorus = Boolean((tailCounts?.length && Math.max(...tailCounts.map((c) => c.target)) <= 6) || (fitting && rest.length === 3 && !restFits))
   const chorusMinLength = minLineLength(tailCounts)
   const instruction = [
     config?.guidance ??
@@ -495,8 +496,8 @@ async function pickChorus(
     })
   }
   if (varied === input) {
-    // the mind could not find a rhyme at all; the old line is sung again if it still fits, or a short fallback if sparse
-    if (rest.length === 3 && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
+    // the mind could not find a rhyme at all; the old line is sung again if it still fits, or a short fallback that does
+    if (restFits) {
       varied = [opening, ...rest].join('\n')
     } else if (config?.fallback) {
       const rhymeWord = offered?.words[0] ?? 'true'
@@ -505,15 +506,15 @@ async function pickChorus(
         throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
       }
       varied = [opening, ...fb].join('\n')
-    } else if (sparseChorus) {
+    } else {
       const rhymeWord = offered?.words[0] ?? 'true'
-      const fb = [`Still it goes, ${rhymeWord},`, 'Soft and slow, my friends,', 'The song that never ends.']
+      const fb = temporary
+        ? [`Still it goes, ${rhymeWord},`, 'Soft and slow, it rings,', 'A quiet song it brings.']
+        : [`Still it goes, ${rhymeWord},`, 'Soft and slow, my friends,', 'The song that never ends.']
       if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
         throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
       }
       varied = [opening, ...fb].join('\n')
-    } else {
-      throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
     }
   }
   const [, ...varying] = varied.split('\n')
