@@ -30,5 +30,29 @@ function drawBody(root, data) {
       ...data.variations.map((variation) => el('div', { className: 'step' }, el('div', { className: 'facts', textContent: variation.variation ? `Variation ${variation.variation + 1}` : 'the tune itself' }), roll(variation.tunes[name]))),
     ),
   )
-  root.replaceChildren(legend, ...born, ...evolving, ...varying)
+  const profiles = data.profiles?.length
+    ? [
+        section(
+          'Seven rhythmic bounce profiles (0.0 → 1.0)',
+          el('p', {
+            className: 'facts',
+            textContent: 'Any base phrase can be reshaped on the sixteenth grid by melody.bounce across seven profiles, tightening long holds and rests while preserving note counts, exact 4-beat bars, and the reciting note.',
+          }),
+          el(
+            'div',
+            { className: 'profile-grid' },
+            ...data.profiles.map((p) =>
+              el(
+                'article',
+                { className: 'profile-card' },
+                el('h3', {}, p.name, el('span', { textContent: `bounce ${p.bounce.toFixed(2)}` })),
+                el('div', { className: 'facts', textContent: `hold ${p.innerHold}b / ${p.finalHold}b · rest ${p.innerRest}b / ${p.finalRest}b` }),
+                el('div', { className: 'roll-box' }, rollSvg({ phrases: p.phrases.slice(0, 2), grid: true, sixteenths: true, beat: 18 })),
+              ),
+            ),
+          ),
+        ),
+      ]
+    : []
+  root.replaceChildren(legend, ...born, ...profiles, ...evolving, ...varying)
 }

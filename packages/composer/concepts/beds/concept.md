@@ -9,6 +9,6 @@ leads: song
 ---
 # Beds
 
-The band, grown by MusicGen from the guide the Scores make.
+The harmony, counterpoint, choir voicing, and two-voice guide a section grows from.
 
-The Beds are made from a hummed guide, never from words alone: one for each part, and one for every bridge, told its own band.
+Every written section begins on the sixteenth grid shaped by `bounce` (7 rhythmic profiles from hymn to fanfare), then composes a two-voice guide shaped by harmonic `clarity` (secondary wandering vs. primary I–IV–V triads) and `grounding` (chorale inversions and passing fills vs. root-position block triads). Over that guide, the lead melody is written with `leap` (stepwise legato vs. repeated hook notes and consonant triad leaps), and the choir voices harmonize it with `lift` (below, alternating, or lifted above the lead). MusicGen grows the band's bed from the hummed guide.

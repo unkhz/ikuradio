@@ -9,13 +9,17 @@ function drawEdit(root, data) {
   const text = el('input', { id: 'bench-text', type: 'text', className: 'wide', autocomplete: 'off', spellcheck: false })
   const iteration = el('input', { id: 'bench-iteration', type: 'number', min: 1, step: 1, value: 1, className: 'short' })
   const tempo = el('input', { id: 'bench-tempo', type: 'number', min: 20, max: 300, step: 1, value: data.tempo, className: 'short' })
+  const bounce = el('input', { id: 'bench-bounce', type: 'range', min: 0, max: 1, step: 0.01, value: 0 })
+  const bounceTag = el('span', { id: 'bench-bounce-tag', className: 'hint', textContent: 'hymn (0.00)' })
   const back = el('button', { id: 'bench-sample', type: 'button', textContent: 'Back to the sample' })
   const body = el('div', { id: 'bench-body' })
   const wordsRow = el('label', { id: 'text-row' }, 'The line ', text)
   const ageRow = el('label', { id: 'age-row', hidden: true }, 'Iteration ', iteration)
+  const bounceRow = el('label', { id: 'bounce-row' }, 'Bounce ', bounce, ' ', bounceTag)
+  const profileNames = ['hymn', 'lilt', 'trochee', 'stride', 'march', 'gallop', 'fanfare']
   root.replaceChildren(
-    el('p', { className: 'hint', textContent: 'A bench: nothing here is saved. A line is fitted to its phrase as the Score would set it; one that does not fit is asked for again of the mind.' }),
-    el('div', { className: 'controls' }, el('label', {}, 'For ', which), wordsRow, ageRow, el('label', {}, 'Tempo ', tempo, ' bpm'), back),
+    el('p', { className: 'hint', textContent: 'A bench: nothing here is saved. A line is fitted to its phrase as the Score would set it; slide Bounce to test all seven rhythmic profiles on the sixteenth grid.' }),
+    el('div', { className: 'controls' }, el('label', {}, 'For ', which), wordsRow, ageRow, el('label', {}, 'Tempo ', tempo, ' bpm'), bounceRow, back),
     body,
   )
   text.value = sampleText(0)
@@ -24,9 +28,12 @@ function drawEdit(root, data) {
   async function show() {
     const age = which.value === 'age'
     wordsRow.hidden = age
+    bounceRow.hidden = age
     ageRow.hidden = !age
+    const b = Number(bounce.value) || 0
+    bounceTag.textContent = `${profileNames[Math.round(b * (profileNames.length - 1))]} (${b.toFixed(2)})`
     const mine = ++asking
-    const input = age ? { iteration: Number(iteration.value) || 1 } : { index: Number(which.value), text: text.value }
+    const input = age ? { iteration: Number(iteration.value) || 1 } : { index: Number(which.value), text: text.value, bounce: b }
     const item = await fetch(`/bench/score?tempo=${Number(tempo.value) || data.tempo}`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.json())
     if (mine !== asking) return
     body.replaceChildren(el('section', { className: 'block-section' }, age ? scoreAge(item, data.scale) : scoreLine(item, data.scale)))
@@ -35,12 +42,13 @@ function drawEdit(root, data) {
     if (which.value !== 'age') text.value = sampleText(Number(which.value))
     show()
   })
-  for (const input of [text, iteration, tempo]) input.addEventListener('input', show)
+  for (const input of [text, iteration, tempo, bounce]) input.addEventListener('input', show)
   back.addEventListener('click', () => {
     which.value = '0'
     text.value = sampleText(0)
     iteration.value = 1
     tempo.value = data.tempo
+    bounce.value = '0'
     show()
   })
   show()

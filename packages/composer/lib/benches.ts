@@ -2,7 +2,7 @@
 // see what comes out. Nothing on a bench is saved, and nothing here is a rule of its own: each bench is the Learn page's own answer, asked for other
 // inputs, so that at the sample values it is exactly that page's drawing. The server runs no MusicGen and asks no mind.
 
-import { degreeToMidi, firstTune, keyFor, modes, pitchNames, spacing, type ModeName } from 'melody'
+import { degreeToMidi, firstTune, keyFor, modes, pitchNames, profileForBounce, shapePhrase, shapePhrases, spacing, type ModeName } from 'melody'
 import type { PartRecord } from 'parts'
 import { ageLine, bedsAnswer, fittedLine, songAnswer, syllablesOf, tuneAnswer, wordsOf } from './making.js'
 import { moodAnswer } from './shaping.js'
@@ -26,23 +26,49 @@ export const benches: Record<string, (input: Input, context: { records: readonly
     return { ...answer, bench: { asked: tempo ?? answer.born.tempo, settled: answer.born.tempo } }
   },
 
-  // the tune evolved so many Songs, each phrase's notes named in the mode chosen
+  // the tune evolved so many Songs, each phrase's notes named in the mode chosen (optionally shaped by bounce)
   tune: (input) => {
     const songs = Math.floor(number(input.songs, 6, 0, 40))
     const mode = (typeof input.mode === 'string' && input.mode in modes ? input.mode : 'aeolian') as ModeName
+    const bounce = number(input.bounce, 0, 0, 1)
     const answer = tuneAnswer({ songs })
     const key = keyFor('female', mode)
     const last = answer.evolution.at(-1)!.tunes
-    const names = Object.fromEntries(Object.entries(last).map(([part, phrases]) => [part, phrases.map((phrase) => phrase.notes.map(([degree]) => pitchNames[degreeToMidi(degree, key) % 12]))]))
-    return { ...answer, bench: { songs, mode, names } }
+    const shaped = Object.fromEntries(
+      Object.entries(last).map(([part, phrases]) => [
+        part,
+        bounce > 0
+          ? shapePhrases(phrases, bounce).map((p, i) => ({
+              notes: p.notes.map(([d, b]): [number, number] => [d, b]),
+              rest: p.rest,
+              ...(p.reciting !== undefined ? { reciting: p.reciting } : {}),
+              changed: phrases[i]!.changed,
+            }))
+          : phrases,
+      ]),
+    )
+    const names = Object.fromEntries(Object.entries(shaped).map(([part, phrases]) => [part, phrases.map((phrase) => phrase.notes.map(([degree]) => pitchNames[degreeToMidi(degree, key) % 12]))]))
+    const midi = Object.fromEntries(
+      Object.entries(shaped).map(([part, phrases]) => [
+        part,
+        phrases.map((phrase) => ({
+          notes: phrase.notes.map(([degree, beats]): [number, number] => [degreeToMidi(degree, key), beats]),
+          rest: phrase.rest,
+        })),
+      ]),
+    )
+    return { ...answer, bench: { songs, mode, bounce, profile: profileForBounce(bounce).name, shaped, names, midi } }
   },
 
-  // a line typed for a phrase of the tune, fitted as the Score would set it; or the Song's age, as it would be at an iteration
+  // a line typed for a phrase of the tune, fitted as the Score would set it (optionally shaped by bounce); or the Song's age
   score: async (input, { tempo }) => {
     const rate = 6
     if (input.iteration !== undefined) return ageLine(Math.floor(number(input.iteration, 1, 1, 1e9)), spacing(tempo, rate))
     const index = Math.floor(number(input.index, 0, 0, firstTune.verse.length - 1))
-    return fittedLine(firstTune.verse[index]!, typeof input.text === 'string' ? input.text.slice(0, 400) : '', number(input.tempo, tempo, 20, 300), rate)
+    const bounce = number(input.bounce, 0, 0, 1)
+    const base = firstTune.verse[index]!
+    const phrase = bounce > 0 ? shapePhrase(base, bounce, index) : base
+    return fittedLine(phrase, typeof input.text === 'string' ? input.text.slice(0, 400) : '', number(input.tempo, tempo, 20, 300), rate)
   },
 
   // a line typed for a part's line, against how many syllables the part would ask of it at a wordiness
@@ -57,8 +83,19 @@ export const benches: Record<string, (input: Input, context: { records: readonly
     return { count, typed: { text, syllables: syllablesOf(words), rough: words.some((word) => word.rough), words } }
   },
 
-  // the guide a part's lines would make, for the band to be asked: no band is asked here
-  beds: (input, { records, arrangementsDir, tempo }) => bedsAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.part === 'string' ? input.part : undefined),
+  // the guide & real 3-voice choir a part's lines would make across the 5 continuous harmony/melody parameters (no MusicGen)
+  beds: (input, { records, arrangementsDir, tempo }) =>
+    bedsAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.part === 'string' ? input.part : undefined, {
+      mode: (typeof input.mode === 'string' && input.mode in modes ? input.mode : 'aeolian') as ModeName,
+      ending: input.ending === 'full' || input.ending === 'half' ? input.ending : undefined,
+      clarity: number(input.clarity, 0, 0, 1),
+      grounding: number(input.grounding, 0, 0, 1),
+      lift: number(input.lift, 0, 0, 1),
+      bounce: number(input.bounce, 0, 0, 1),
+      leap: number(input.leap, 0, 0, 1),
+      seed: Math.floor(number(input.seed, 0, 0, 10000)),
+      includeExamples: false,
+    }),
 
   // an Arrangement laid out as the Session it would make
   song: (input, { records, arrangementsDir, tempo }) => songAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.arrangement === 'string' ? input.arrangement : undefined),

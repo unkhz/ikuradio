@@ -3,7 +3,37 @@
 // are a sample, and their syllables are counted by a rough rule (a vowel, and the letters round it), since the throat
 // that counts them as a person would does not run here.
 
-import { bridgeBeats, chorusHook, composeGuide, evolve, firstTune, fitToCount, growOnReciting, modes, roaming, spacing, timedLine, variations, wrongness, type Phrase, type Tune } from 'melody'
+import {
+  RHYTHM_PROFILES,
+  bridgeBeats,
+  chorusHook,
+  chordsHeard,
+  composeGuide,
+  degreeToMidi,
+  evolve,
+  firstTune,
+  fitToCount,
+  growOnReciting,
+  harmonizeChoir,
+  keyFor,
+  modes,
+  placementOf,
+  profileForBounce,
+  roaming,
+  shapePhrases,
+  spacing,
+  timedLine,
+  traditional,
+  variations,
+  vocalRange,
+  writeOverGuide,
+  wrongness,
+  type ModeName,
+  type Phrase,
+  type Score,
+  type Singer,
+  type Tune,
+} from 'melody'
 import { arrange, chorusOpening, firstLyrics, stresses, type Lyrics } from 'song'
 import { fieldsOf, readArrangements, readTracks, type Part, type PartRecord } from 'parts'
 import { layoutOf } from './layout.js'
@@ -80,6 +110,21 @@ export function tuneAnswer({ songs = evolved }: { songs?: number } = {}) {
   const recitingOf = (key: keyof Tune, i: number) => (hooks[key]?.[i] as { reciting?: number } | undefined)?.reciting
   const phrasesOf = (tune: Tune, key: keyof Tune, from?: Tune) =>
     tune[key].map((phrase, i) => ({ ...drawn(phrase, recitingOf(key, i)), changed: from ? changed(from[key][i]!, phrase) : phrase.notes.map(() => false) }))
+  const hookKey = names.find((key) => hooks[key] !== undefined)
+  const profiles = RHYTHM_PROFILES.map((profile, idx) => {
+    const bounce = RHYTHM_PROFILES.length > 1 ? idx / (RHYTHM_PROFILES.length - 1) : 0
+    const base = hookKey ? firstTune[hookKey] : firstTune[names[0]!]
+    const shaped = shapePhrases(base, bounce)
+    return {
+      name: profile.name,
+      bounce: Math.round(bounce * 100) / 100,
+      innerHold: profile.innerHold,
+      finalHold: profile.finalHold,
+      innerRest: profile.innerRest,
+      finalRest: profile.finalRest,
+      phrases: shaped.map((phrase, i) => drawn(phrase, hookKey ? recitingOf(hookKey, i) : undefined)),
+    }
+  })
   return {
     names,
     born: Object.fromEntries(names.map((key) => [key, phrasesOf(firstTune, key)])),
@@ -88,6 +133,7 @@ export function tuneAnswer({ songs = evolved }: { songs?: number } = {}) {
     evolution: steps.map((tune, step) => ({ step, tunes: Object.fromEntries(names.map((key) => [key, phrasesOf(tune, key, step ? steps[step - 1] : undefined)])) })),
     variations: made.map((tune, variation) => ({ variation, tunes: Object.fromEntries(names.map((key) => [key, phrasesOf(tune, key, firstTune)])) })),
     varies: names.filter((key) => moves(made, key)),
+    profiles,
   }
 }
 
@@ -234,33 +280,376 @@ export async function ageLine(iteration: number, k: number) {
 /** The kind of a bed for an instance: a part with words keeps its name; one with none is told the parts either side of it. */
 export const kindOf = (part: Part, before?: string, after?: string) => (part.words === 'none' ? `${part.id}:${before ?? 'start'}>${after ?? 'end'}` : part.id)
 
-/** The kinds of bed an Arrangement asks for, and the guide the first section's lines make. */
-export async function bedsAnswer(records: readonly PartRecord[], arrangementsDir: string, tempo: number, partId?: string) {
+/** Sample full-cadence lines for audible harmony/melody comparison examples in the Composer. */
+export const sampleRefrain = [
+  'Ring out the bells across the winter snow,',
+  'Silver and gold where the lanterns glow,',
+  'Step through the cold on a bright refrain,',
+  'Singing the morning home again.',
+]
+
+/** Curated parameter presets spanning solemn chorale to bright-upbeat carol (using core parameters only). */
+export const harmonyPresets = [
+  {
+    id: 'solemn-chorale',
+    title: 'Solemn chorale',
+    note: 'Classic baseline: wandering ii/iii/vi chords, inverted bass, low choir, hymn rests, stepwise lead.',
+    mode: 'ionian' as ModeName,
+    tempo: 80,
+    ending: 'full' as const,
+    clarity: 0,
+    grounding: 0,
+    lift: 0,
+    bounce: 0,
+    leap: 0,
+  },
+  {
+    id: 'warm-folk',
+    title: 'Warm folk lilt',
+    note: 'Middle ground: balanced primary triads, anchored bass, alternating choir, gentle trochee lift.',
+    mode: 'ionian' as ModeName,
+    tempo: 98,
+    ending: 'full' as const,
+    clarity: 0.55,
+    grounding: 0.5,
+    lift: 0.5,
+    bounce: 0.34,
+    leap: 0.4,
+  },
+  {
+    id: 'bright-carol',
+    title: 'Bright carol (Tonttumarssi)',
+    note: 'Upbeat major carol from core parameters alone: I/IV/V clarity, root bass, lifted choir, march bounce, hook leaps.',
+    mode: 'ionian' as ModeName,
+    tempo: 118,
+    ending: 'full' as const,
+    clarity: 0.92,
+    grounding: 0.9,
+    lift: 0.85,
+    bounce: 0.67,
+    leap: 0.82,
+  },
+  {
+    id: 'dark-hymn',
+    title: 'Dark modal hymn',
+    note: 'Candlelit Aeolian minor: rich secondary chords, contrapuntal bass, choir below lead, gentle lilt.',
+    mode: 'aeolian' as ModeName,
+    tempo: 82,
+    ending: 'half' as const,
+    clarity: 0.2,
+    grounding: 0.15,
+    lift: 0,
+    bounce: 0.17,
+    leap: 0.15,
+  },
+] as const
+
+export type ChoirSampleOptions = {
+  mode?: ModeName
+  ending?: 'half' | 'full'
+  clarity?: number
+  grounding?: number
+  lift?: number
+  bounce?: number
+  leap?: number
+  seed?: number
+}
+
+const romanUpper = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const
+const romanLower = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii'] as const
+
+function chordLabel(root: number, mode: readonly number[]): { roman: string; quality: 'major' | 'minor' | 'dim' | 'aug' } {
+  const r = ((root % 7) + 7) % 7
+  const above = (steps: number) => (((mode[(r + steps) % 7]! - mode[r]!) % 12) + 12) % 12
+  const third = above(2)
+  const fifth = above(4)
+  if (third === 4 && fifth === 7) return { roman: romanUpper[r]!, quality: 'major' }
+  if (third === 3 && fifth === 7) return { roman: romanLower[r]!, quality: 'minor' }
+  if (third === 3 && fifth === 6) return { roman: `${romanLower[r]!}°`, quality: 'dim' }
+  return { roman: `${romanUpper[r]!}+`, quality: 'aug' }
+}
+
+function leadCompass(mode: ModeName, body: Singer): [number, number] {
+  const key = keyFor(body, mode)
+  const [lowest, highest] = vocalRange[body]
+  const inRange = Array.from({ length: 15 }, (_, k) => k - 5).filter((d) => {
+    const midi = degreeToMidi(d, key)
+    return midi >= lowest && midi <= highest
+  })
+  return [inRange[0] ?? -5, inRange.at(-1) ?? 9]
+}
+
+/**
+ * Runs the real harmony/counterpoint/melody/choir pipeline (`shapePhrases` -> `composeGuide` ->
+ * `writeOverGuide` -> `harmonizeChoir`) for a section so the Composer can both explain and
+ * audition choir-only progressions across the full continuous parameter space.
+ */
+async function buildSectionSample({
+  partId,
+  phrases,
+  tempo,
+  mode = 'aeolian',
+  ending = 'half',
+  clarity = 0,
+  grounding = 0,
+  lift = 0,
+  bounce = 0,
+  leap = 0,
+  seed = 0,
+}: {
+  partId: string
+  phrases: readonly Phrase[]
+  tempo: number
+} & ChoirSampleOptions) {
+  const clamp01 = (x: number) => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0))
+  const cl = clamp01(clarity)
+  const gr = clamp01(grounding)
+  const li = clamp01(lift)
+  const bo = clamp01(bounce)
+  const lp = clamp01(leap)
+  const sampleLines = ending === 'full' ? sampleRefrain : sampleVerse
+  const shaped = shapePhrases(phrases, bo)
+  const lineEntries: { offset: number; beats: number; rest: number; notes: [number, number][]; timed: ReturnType<typeof timedLine> }[] = []
+  let at = 0
+  for (const [i, line] of sampleLines.entries()) {
+    const phrase = shaped[i]
+    if (!phrase) break
+    const fitted = await fittedLine(phrase, line, tempo, 6)
+    const notes = fitted.fitted?.notes ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
+    const rest = fitted.fitted?.rest ?? phrase.rest
+    const lineTimed = timedLine(fitted.words.map(({ stresses, comma }) => ({ stresses, comma })), notes, at)
+    const lineBeats = notes.reduce((s, [, b]) => s + b, 0) + rest
+    lineEntries.push({ offset: at, beats: lineBeats, rest, notes, timed: lineTimed })
+    at += lineBeats
+  }
+  const allSyllables = lineEntries.flatMap((l) => l.timed)
+  if (!allSyllables.length) return undefined
+
+  const seedTag = seed ? `:${seed}` : ''
+  const guide = composeGuide({
+    syllables: allSyllables,
+    beats: at,
+    bpm: tempo,
+    mode: modes[mode],
+    ending,
+    random: wrongness(`composer:guide${seedTag}`),
+    progression: { ...roaming, clarity: cl, grounding: gr },
+  })
+
+  const leadKey = keyFor('female', mode)
+  const frame = keyFor('female', mode)
+  const [low, high] = leadCompass(mode, 'female')
+  const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey))
+  const placement = placementOf({ placement: 'below', lift: li })
+  const harmony = { ...traditional, lift: li }
+  const choirBodies: { name: string; body: Singer; harmony: number }[] =
+    placement === 'above'
+      ? [
+          { name: 'Harmony 1 (child)', body: 'child', harmony: 2 },
+          { name: 'Harmony 2 (female)', body: 'female', harmony: 4 },
+        ]
+      : [
+          { name: 'Harmony 1 (child)', body: 'child', harmony: -2 },
+          { name: 'Harmony 2 (male)', body: 'male', harmony: -4 },
+        ]
+
+  const leadNotes: [number, number][] = []
+  const harmNotes: [number, number][][] = choirBodies.map(() => [])
+  let from: number | undefined
+  let repeatMoves = 0
+  let triadLeapMoves = 0
+  let totalMoves = 0
+
+  for (const [i, entry] of lineEntries.entries()) {
+    const degrees = writeOverGuide({
+      syllables: entry.timed,
+      guide,
+      low,
+      high,
+      random: wrongness(`composer:melody${seedTag}:${i}`),
+      semitones,
+      from,
+      closes: i === lineEntries.length - 1,
+      leap: lp,
+    })
+    for (let j = 1; j < degrees.length; j++) {
+      totalMoves++
+      const diff = Math.abs(degrees[j]! - degrees[j - 1]!)
+      if (diff === 0) repeatMoves++
+      if (diff >= 2 && diff <= 4) triadLeapMoves++
+    }
+    from = degrees.at(-1)
+    const lineScoreNotes: [number, number][] = entry.notes.map(([, beats], idx): [number, number] => [degreeToMidi(degrees[idx] ?? 0, leadKey), beats])
+    if (entry.rest > 0) lineScoreNotes.push([0, entry.rest])
+    const lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
+    const chords = chordsHeard(guide, modes[mode], { offset: entry.offset, bpm: tempo, lineBpm: tempo })
+    const harmonized = harmonizeChoir({
+      lead: lineScore,
+      leadKey,
+      frame,
+      keyOf: (body) => keyFor(body, mode),
+      voices: choirBodies,
+      harmony,
+      random: wrongness(`composer:harmony${seedTag}:${i}`),
+      chords,
+    })
+    leadNotes.push(...lineScoreNotes)
+    harmonized.forEach((score, v) => {
+      harmNotes[v]!.push(...score.notes.map(([m, b]): [number, number] => [m, b]))
+    })
+  }
+
+  const annotatedChords = guide.chords.map((chord) => ({
+    ...chord,
+    ...chordLabel(chord.root, modes[mode]),
+  }))
+  const primaryCount = annotatedChords.filter((c) => {
+    const r = ((c.root % 7) + 7) % 7
+    return r === 0 || r === 3 || r === 4
+  }).length
+  const minorCount = annotatedChords.filter((c) => c.quality === 'minor').length
+  let rootBass = 0
+  for (const c of guide.chords) {
+    let cursor = 0
+    for (const [deg, b] of guide.lower) {
+      if (cursor <= c.at + 1e-6 && cursor + b > c.at + 1e-6) {
+        if (((deg % 7) + 7) % 7 === ((c.root % 7) + 7) % 7) rootBass++
+        break
+      }
+      cursor += b
+    }
+  }
+  const avgMidi = (ns: readonly [number, number][]) => {
+    const sounding = ns.filter(([m]) => m > 0)
+    return sounding.length ? sounding.reduce((s, [m]) => s + m, 0) / sounding.length : 0
+  }
+  const leadAvg = avgMidi(leadNotes)
+  const aboveLead = harmNotes.filter((ns) => avgMidi(ns) > leadAvg).length
+  const usedPhrases = shaped.slice(0, lineEntries.length)
+  const avgHold = usedPhrases.reduce((s, p) => s + p.notes.at(-1)![1], 0) / Math.max(1, usedPhrases.length)
+  const avgRest = usedPhrases.reduce((s, p) => s + p.rest, 0) / Math.max(1, usedPhrases.length)
+
+  return {
+    guide: {
+      beats: guide.beats,
+      chords: annotatedChords,
+      furthest: guide.furthest,
+      lower: guide.lower,
+      upper: guide.upper,
+      syllables: allSyllables.length,
+    },
+    choir: {
+      tempo,
+      mode,
+      part: partId,
+      ending,
+      profile: profileForBounce(bo).name,
+      placement,
+      params: { clarity: cl, grounding: gr, lift: li, bounce: bo, leap: lp, seed },
+      voices: [
+        { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
+        ...choirBodies.map((voice, v) => ({
+          name: voice.name,
+          body: voice.body,
+          role: 'harmony' as const,
+          notes: harmNotes[v]!,
+        })),
+      ],
+      guideVoices: {
+        lower: guide.lower.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b]),
+        upper: guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b]),
+      },
+      metrics: {
+        primaryPct: Math.round((100 * primaryCount) / Math.max(1, annotatedChords.length)),
+        minorPct: Math.round((100 * minorCount) / Math.max(1, annotatedChords.length)),
+        rootBassPct: Math.round((100 * rootBass) / Math.max(1, annotatedChords.length)),
+        passingFills: Math.max(0, guide.upper.length - guide.chords.length),
+        repeatPct: Math.round((100 * repeatMoves) / Math.max(1, totalMoves)),
+        triadLeapPct: Math.round((100 * triadLeapMoves) / Math.max(1, totalMoves)),
+        aboveLead,
+        avgHold: Math.round(avgHold * 100) / 100,
+        avgRest: Math.round(avgRest * 100) / 100,
+        seconds: Math.round(((guide.beats * 60) / tempo) * 10) / 10,
+      },
+    },
+  }
+}
+
+/** The kinds of bed an Arrangement asks for, the guide a section makes, and an audible choir sample over that guide. */
+export async function bedsAnswer(
+  records: readonly PartRecord[],
+  arrangementsDir: string,
+  tempo: number,
+  partId?: string,
+  options?: ChoirSampleOptions & { includeExamples?: boolean },
+) {
   const parts = new Map(records.map(({ part }) => [part.id, part]))
   const first = await theSong(records, arrangementsDir)
   const layout = first ? layoutOf(first.arrangement, parts, firstTune, tempo) : undefined
   const kinds = layout?.instances.map((instance) => ({ instance: instance.name, part: instance.part, kind: kindOf(parts.get(instance.part)!, instance.before, instance.after), beats: instance.beats, seconds: instance.seconds })) ?? []
-  // the guide of a verse: its four sample lines, as timed syllables, and the chords that change where the words lean
-  // the phrases of the part asked for (the verse's, unless one is named), with the sample words set to them
   const asked = partId === undefined ? undefined : records.find(({ part }) => part.id === partId)?.part
+  const defaultWritten = records.find(({ part }) => part.words === 'written' && part.ending === 'half')?.part ?? records.find(({ part }) => part.words === 'written')?.part
+  const fullWritten = records.find(({ part }) => part.words === 'written' && part.ending === 'full')?.part ?? defaultWritten
+  const activePart = asked ?? defaultWritten
   const phrases: readonly Phrase[] = asked ? asked.phrases(firstTune, { iteration: 1n, last: false }) : firstTune.verse
-  let at = 0
-  const syllables: ReturnType<typeof timedLine> = []
-  for (const [i, line] of sampleVerse.entries()) {
-    const phrase = phrases[i]
-    if (!phrase) break
-    const fitted = await fittedLine(phrase, line, tempo, 6)
-    const notes = fitted.fitted?.notes ?? phrase.notes
-    syllables.push(...timedLine(fitted.words.map(({ stresses, comma }) => ({ stresses, comma })), notes, at))
-    at += lengthOf(phrase) + (fitted.grown ? 4 * fitted.grown : 0)
-  }
-  // a part with no words is hummed from the parts either side of it, and no guide is composed from words here
-  const guide = syllables.length ? composeGuide({ syllables, beats: at, bpm: tempo, mode: modes.aeolian, ending: 'half', random: wrongness('composer:guide'), progression: roaming }) : undefined
+  const built = phrases.length
+    ? await buildSectionSample({
+        partId: activePart?.id ?? 'part',
+        phrases,
+        tempo,
+        mode: options?.mode ?? 'aeolian',
+        ending: options?.ending ?? (partId === undefined ? 'half' : asked?.ending ?? 'half'),
+        clarity: options?.clarity ?? 0,
+        grounding: options?.grounding ?? 0,
+        lift: options?.lift ?? 0,
+        bounce: options?.bounce ?? 0,
+        leap: options?.leap ?? 0,
+        seed: options?.seed ?? 0,
+      })
+    : undefined
+
+  const presetsWithPart = harmonyPresets.map((preset) => ({
+    ...preset,
+    part: (preset.ending === 'full' ? fullWritten : defaultWritten)?.id ?? activePart?.id ?? '',
+  }))
+
+  const examples =
+    options?.includeExamples === false
+      ? undefined
+      : await Promise.all(
+          presetsWithPart.map(async (preset) => {
+            const presetPart = preset.ending === 'full' ? fullWritten : defaultWritten
+            const presetPhrases = presetPart ? presetPart.phrases(firstTune, { iteration: 1n, last: false }) : firstTune.verse
+            const sample = await buildSectionSample({
+              partId: preset.part,
+              phrases: presetPhrases,
+              tempo: preset.tempo,
+              mode: preset.mode,
+              ending: preset.ending,
+              clarity: preset.clarity,
+              grounding: preset.grounding,
+              lift: preset.lift,
+              bounce: preset.bounce,
+              leap: preset.leap,
+              seed: 1,
+            })
+            return {
+              ...preset,
+              guide: sample?.guide,
+              choir: sample?.choir,
+            }
+          }),
+        )
+
   return {
     tempo,
     kinds,
     bridgeBeats,
-    guide: guide ? { beats: guide.beats, chords: guide.chords, furthest: guide.furthest, lower: guide.lower, upper: guide.upper, syllables: syllables.length } : undefined,
+    modes: Object.keys(modes),
+    presets: presetsWithPart,
+    guide: built?.guide,
+    choir: built?.choir,
+    ...(examples ? { examples } : {}),
   }
 }
 

@@ -11,4 +11,4 @@ leads: parts
 
 The Settings drift slowly, over many Songs, each by an envelope of its own.
 
-A Tide moves one numeric Setting of one part, rising and falling over several Songs: the verse's melody climbs and settles, the chorus swells. The Tides are applied before the Perspectives' Turns.
+A Tide moves one numeric Setting of one part — or a Song-level Facet such as `harmony.lift` — rising and falling over several Songs. Thirteen active Tides move vocal ceiling, wordiness, harmonic `clarity`, counterpoint `grounding`, choir `lift`, rhythmic `bounce`, and melodic `leap` independently before any Perspectives turn the Song.

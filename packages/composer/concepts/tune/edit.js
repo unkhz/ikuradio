@@ -2,18 +2,20 @@
 // see each phrase change. What is drawn is the Tune's own piano roll, from the server's answer for these inputs; the notes are named in the mode chosen. Nothing here is saved.
 
 function drawEdit(root, data) {
-  const sample = { songs: data.evolution.length - 1, mode: 'aeolian' }
+  const sample = { songs: data.evolution.length - 1, mode: 'aeolian', bounce: 0 }
   let state = { ...sample }
   const mode = el('select', { id: 'bench-mode' })
   const songs = el('input', { id: 'bench-songs', type: 'range', min: 0, max: 30, step: 1 })
+  const bounce = el('input', { id: 'bench-bounce', type: 'range', min: 0, max: 1, step: 0.01, value: 0 })
+  const bounceSays = el('span', { id: 'bench-bounce-says', className: 'hint' })
   const back = el('button', { id: 'bench-back', type: 'button', textContent: '◀ a Song back' })
   const on = el('button', { id: 'bench-on', type: 'button', textContent: 'a Song on ▶' })
   const sampleButton = el('button', { id: 'bench-sample', type: 'button', textContent: 'Back to the sample' })
   const says = el('span', { id: 'bench-says', className: 'hint' })
   const body = el('div', { id: 'bench-body' })
   root.replaceChildren(
-    el('p', { className: 'hint', textContent: 'A bench: nothing here is saved. Every Song each phrase takes one small step; coral notes are the ones that moved.' }),
-    el('div', { className: 'controls' }, el('label', {}, 'Mode ', mode), back, el('label', {}, ' Songs on ', songs, ' ', says), on, sampleButton),
+    el('p', { className: 'hint', textContent: 'A bench: nothing here is saved. Step the tune on Song by Song, or slide Bounce across all seven rhythmic profiles.' }),
+    el('div', { className: 'controls' }, el('label', {}, 'Mode ', mode), back, el('label', {}, ' Songs on ', songs, ' ', says), on, el('label', {}, ' Bounce ', bounce, ' ', bounceSays), sampleButton),
     body,
   )
   fetch('/mood.json')
@@ -26,14 +28,16 @@ function drawEdit(root, data) {
   let asking = 0
   async function show() {
     songs.value = state.songs
+    bounce.value = state.bounce
     says.textContent = state.songs ? `${state.songs} Song${state.songs > 1 ? 's' : ''} on` : 'as it was born'
     back.disabled = state.songs <= 0
     on.disabled = state.songs >= 30
     const mine = ++asking
     const answer = await fetch('/bench/tune', { method: 'POST', body: JSON.stringify(state) }).then((r) => r.json())
     if (mine !== asking) return
-    const last = answer.evolution.at(-1)
-    const roll = (name) => el('div', { className: 'roll-box' }, rollSvg({ phrases: last.tunes[name], changed: last.tunes[name].map((phrase) => phrase.changed), grid: true }))
+    bounceSays.textContent = `${answer.bench.profile} (${state.bounce.toFixed(2)})`
+    const shown = answer.bench.shaped ?? answer.evolution.at(-1).tunes
+    const roll = (name) => el('div', { className: 'roll-box' }, rollSvg({ phrases: shown[name], changed: shown[name].map((phrase) => phrase.changed), grid: true, sixteenths: state.bounce > 0 }))
     body.replaceChildren(
       ...answer.names.map((name) =>
         el(
@@ -55,6 +59,10 @@ function drawEdit(root, data) {
     state.songs = Number(songs.value)
     show()
   })
+  bounce.addEventListener('input', () => {
+    state.bounce = Number(bounce.value)
+    show()
+  })
   back.addEventListener('click', () => {
     state.songs = Math.max(0, state.songs - 1)
     show()
@@ -64,7 +72,7 @@ function drawEdit(root, data) {
     show()
   })
   sampleButton.addEventListener('click', () => {
-    state = { ...sample, mode: mode.value ? 'aeolian' : 'aeolian' }
+    state = { ...sample }
     mode.value = state.mode
     show()
   })

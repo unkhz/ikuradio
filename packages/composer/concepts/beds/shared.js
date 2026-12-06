@@ -1,54 +1,365 @@
-// The page of the Beds: what the band is asked to grow, and the guide it grows from. The Beds themselves are made by
-// MusicGen from a hummed guide, and are not drawn here.
+// Shared rendering for Beds Learn & Edit: the 5-parameter harmony/melody/choir core,
+// Roman-numeral chord strip, multi-voice MIDI choir piano roll, live metrics, and
+// browser Web Audio choir-only audition controls (backed by audio.js).
 
-const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+const pitchLetters = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+const midiLabel = (midi) => `${pitchLetters[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`
+const romanFallback = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
 
-function drawBody(root, data) {
-  const section = (title, ...children) => el('section', { className: 'block-section' }, el('h2', { textContent: title }), ...children)
+const coreFacetDocs = [
+  {
+    name: 'progression.clarity',
+    low: '0.0 · secondary ii / iii / vi wandering',
+    high: '1.0 · bright I / IV / V & tonic pedals',
+    what: 'Controls harmonic gravity: penalizes minor/diminished detours and opens tonic pedals so major modes stay sunlit instead of sliding into minor pathos.',
+  },
+  {
+    name: 'progression.grounding',
+    low: '0.0 · chorale inversions & upper passing fills',
+    high: '1.0 · root-position block triads',
+    what: 'Shifts the two-voice guide from 16th-century inverted counterpoint (with legato passing tones) to direct, rooted accompaniment.',
+  },
+  {
+    name: 'harmony.lift',
+    low: '0.0 · church choir below lead',
+    high: '1.0 · lifted above lead & agile voice-leading',
+    what: 'Transitions choir placement from below (< 0.35) to alternating (0.35–0.71) to lifted above (>= 0.72) while easing contrary-motion drag.',
+  },
+  {
+    name: 'melody.bounce',
+    low: '0.0 · solemn hymn holds & long rests',
+    high: '1.0 · crisp staccato fanfare',
+    what: 'Reshapes base phrase rhythm on the 16th-note grid across 7 profiles: hymn, lilt, trochee, stride, march (ta-ta-TAA), gallop, fanfare.',
+  },
+  {
+    name: 'melody.leap',
+    low: '0.0 · stepwise legato contour',
+    high: '1.0 · repeated hook notes & triad leaps',
+    what: 'Rewards punchy repeated pitches (e.g. 3–3–3) and consonant chord-tone 3rd/4th/5th arpeggio leaps while keeping standing beats on-chord.',
+  },
+]
 
-  const kinds = el(
-    'table',
-    {},
-    el('thead', {}, el('tr', {}, ...['#', 'instance', 'bed kind', 'beats', 'seconds'].map((name) => el('th', { textContent: name })))),
-    el('tbody', {}, ...data.kinds.map((kind, i) => el('tr', {}, el('td', { textContent: i + 1 }), el('td', { textContent: kind.instance }), el('td', {}, el('span', { className: 'chip', style: `border-color:${colour(kind.part)};color:${colour(kind.part)}`, textContent: kind.kind })), el('td', { textContent: kind.beats }), el('td', { textContent: kind.seconds.toFixed(1) })))),
+function drawCoreReference() {
+  return el(
+    'section',
+    { className: 'block-section' },
+    el('h2', { textContent: 'The five harmony, counterpoint & melody parameters' }),
+    el('p', {
+      className: 'facts',
+      textContent: 'All five are continuous normalized axes (0 to 1) that evolve independently across Songs via Tides and can also be set per section in an Arrangement.',
+    }),
+    el(
+      'table',
+      { className: 'facet-table' },
+      el('thead', {}, el('tr', {}, ...['parameter', '0.0 → 1.0 spectrum', 'musical effect'].map((h) => el('th', { textContent: h })))),
+      el(
+        'tbody',
+        {},
+        ...coreFacetDocs.map((row) =>
+          el(
+            'tr',
+            {},
+            el('td', {}, el('code', { textContent: row.name })),
+            el('td', { className: 'spectrum', textContent: `${row.low} → ${row.high}` }),
+            el('td', { textContent: row.what }),
+          ),
+        ),
+      ),
+    ),
   )
+}
 
-  // a part with no words has no guide composed from words: it is hummed from the parts either side of it
-  if (!data.guide) {
-    root.replaceChildren(
-      section('The beds an Arrangement asks for', el('p', { className: 'facts', textContent: `One for each part; a part with no words is told its own band by the parts either side of it. At ${data.tempo} beats a minute.` }), kinds),
-      section('The guide a section is grown from', el('p', { className: 'pending', textContent: 'This part has no words: it is hummed from the parts either side of it, and no guide is composed from words here.' })),
+/** Multi-voice MIDI piano roll overlaying lead + harmony voices in exact pitch space, with animated playhead. */
+function choirRollSvg(choir, totalBeats) {
+  const width = 680
+  const left = 36
+  const plotW = width - left - 6
+  const voices = choir.voices ?? []
+  const allMidi = voices.flatMap((v) => v.notes.filter(([m]) => m > 0).map(([m]) => m))
+  const minMidi = (allMidi.length ? Math.min(...allMidi) : 55) - 2
+  const maxMidi = (allMidi.length ? Math.max(...allMidi) : 72) + 2
+  const span = Math.max(8, maxMidi - minMidi)
+  const rowH = Math.max(6, Math.min(10, Math.round(160 / span)))
+  const height = (span + 1) * rowH + 10
+  const xAt = (beat) => left + (beat / Math.max(1, totalBeats)) * plotW
+  const yAt = (midi) => 4 + (maxMidi - midi) * rowH
+
+  const gridLines = []
+  // Pitch grid lines on C and A for quick octave orientation
+  for (let m = minMidi; m <= maxMidi; m++) {
+    const pc = ((m % 12) + 12) % 12
+    if (pc === 0 || pc === 9) {
+      const y = yAt(m) + rowH / 2
+      gridLines.push(svgElement('line', { x1: left, x2: width - 4, y1: y, y2: y, stroke: 'var(--line)', 'stroke-dasharray': pc === 0 ? '' : '2 3', opacity: pc === 0 ? 0.8 : 0.45 }))
+      gridLines.push(svgElement('text', { x: left - 5, y: y + 3, fill: 'var(--dim)', 'font-size': 10, 'text-anchor': 'end' }, midiLabel(m)))
+    }
+  }
+  // Beat / bar lines
+  for (let b = 0; b <= Math.ceil(totalBeats); b++) {
+    if (b % 4 === 0 || b % 2 === 0) {
+      gridLines.push(svgElement('line', { x1: xAt(b), x2: xAt(b), y1: 0, y2: height, stroke: b % 4 === 0 ? 'var(--dim)' : 'var(--line)', opacity: b % 4 === 0 ? 0.55 : 0.3 }))
+    }
+  }
+
+  const fills = ['var(--made)', 'var(--shapes)', 'var(--edits)']
+  const rects = []
+  // Draw harmonies first so lead sits crisply on top
+  for (let v = voices.length - 1; v >= 0; v--) {
+    const voice = voices[v]
+    const fill = fills[v] ?? 'var(--dim)'
+    const opacity = v === 0 ? 0.96 : 0.78
+    let at = 0
+    for (const [midi, beats] of voice.notes) {
+      if (midi > 0) {
+        const w = Math.max(2, (beats / Math.max(1, totalBeats)) * plotW - 1.5)
+        rects.push(
+          svgElement('rect', {
+            x: xAt(at),
+            y: yAt(midi),
+            width: w,
+            height: Math.max(4, rowH - 1.5),
+            rx: 2,
+            fill,
+            opacity,
+          }),
+        )
+      }
+      at += beats
+    }
+  }
+
+  const head = svgElement('line', { x1: left, x2: left, y1: 0, y2: height, stroke: '#ffffff', 'stroke-width': 2, opacity: 0, class: 'playhead' })
+  const svg = svgElement(
+    'svg',
+    { viewBox: `0 0 ${width} ${height}`, class: 'choir-roll', role: 'img', 'aria-label': 'Multi-voice choir piano roll in MIDI pitch space' },
+    ...gridLines,
+    ...rects,
+    head,
+  )
+  return {
+    svg,
+    setBeat(beat) {
+      if (beat === null) {
+        head.setAttribute('opacity', '0')
+      } else {
+        const px = xAt(beat)
+        head.setAttribute('x1', px)
+        head.setAttribute('x2', px)
+        head.setAttribute('opacity', '0.9')
+      }
+    },
+  }
+}
+
+/** Chord progression strip with major/minor Roman numerals and live playhead. */
+function chordStripSvg(guide) {
+  const width = 680
+  const x = (beats) => (beats / Math.max(1, guide.beats)) * (width - 4) + 2
+  const chordColour = { home: 'var(--made)', away: 'var(--edits)', tension: 'var(--shapes)' }
+  const head = svgElement('line', { x1: 2, x2: 2, y1: 2, y2: 46, stroke: '#ffffff', 'stroke-width': 2.2, opacity: 0, class: 'playhead' })
+  const svg = svgElement(
+    'svg',
+    { viewBox: `0 0 ${width} 64`, class: 'guide', role: 'img', 'aria-label': 'The chords of the guide' },
+    ...guide.chords.flatMap((chord, i) => {
+      const label = chord.roman ?? romanFallback[chord.root] ?? String(chord.root)
+      const w = Math.max(2, x(chord.at + chord.beats) - x(chord.at) - 2)
+      return [
+        svgElement('rect', {
+          x: x(chord.at),
+          y: 4,
+          width: w,
+          height: 40,
+          rx: 4,
+          fill: chordColour[chord.function] ?? 'var(--dim)',
+          opacity: i === guide.furthest ? 1 : 0.74,
+          stroke: i === guide.furthest ? 'var(--words)' : 'none',
+        }),
+        svgElement('text', { x: x(chord.at) + 6, y: 29, fill: '#101015', 'font-size': 13, 'font-weight': 700 }, label),
+      ]
+    }),
+    svgElement('text', { x: 2, y: 60, fill: 'var(--dim)', 'font-size': 11 }, 'beat 0'),
+    svgElement('text', { x: width - 2, y: 60, fill: 'var(--dim)', 'font-size': 11, 'text-anchor': 'end' }, `beat ${guide.beats}`),
+    head,
+  )
+  return {
+    svg,
+    setBeat(beat) {
+      if (beat === null) {
+        head.setAttribute('opacity', '0')
+      } else {
+        const px = x(beat)
+        head.setAttribute('x1', px)
+        head.setAttribute('x2', px)
+        head.setAttribute('opacity', '0.95')
+      }
+    },
+  }
+}
+
+/** Interactive Choir + Harmony + Guide stage with instant browser audition controls and quantitative metrics. */
+function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody & choir preview' }) {
+  if (!guide) {
+    container.replaceChildren(
+      el('p', { className: 'pending', textContent: 'This part has no words: it is hummed from the parts either side of it, and no guide is composed from words here.' }),
     )
     return
   }
 
-  // the guide: its chords along the beats, coloured by where they stand in relation to home
-  const width = 640
-  const x = (beats) => (beats / data.guide.beats) * (width - 4) + 2
-  const chordColour = { home: 'var(--made)', away: 'var(--edits)', tension: 'var(--shapes)' }
-  const chords = svgElement(
-    'svg',
-    { viewBox: `0 0 ${width} 64`, class: 'guide', role: 'img', 'aria-label': 'The chords of the guide' },
-    ...data.guide.chords.flatMap((chord, i) => [
-      svgElement('rect', { x: x(chord.at), y: 4, width: Math.max(2, x(chord.at + chord.beats) - x(chord.at) - 2), height: 40, rx: 4, fill: chordColour[chord.function] ?? 'var(--dim)', opacity: i === data.guide.furthest ? 1 : 0.7, stroke: i === data.guide.furthest ? 'var(--words)' : 'none' }),
-      svgElement('text', { x: x(chord.at) + 6, y: 29, fill: '#101015', 'font-size': 14, 'font-weight': 700 }, romans[chord.root] ?? chord.root),
-    ]),
-    svgElement('text', { x: 2, y: 60, fill: 'var(--dim)', 'font-size': 11 }, 'beat 0'),
-    svgElement('text', { x: width - 2, y: 60, fill: 'var(--dim)', 'font-size': 11, 'text-anchor': 'end' }, `beat ${data.guide.beats}`),
-  )
-  const voice = (notes) => rollSvg({ phrases: [{ notes, rest: 0 }], grid: true, beat: width / data.guide.beats })
+  const strip = chordStripSvg(guide)
+  const roll = choir ? choirRollSvg(choir, guide.beats) : null
 
-  root.replaceChildren(
-    section('The beds an Arrangement asks for', el('p', { className: 'facts', textContent: `One for each part; a part with no words is told its own band by the parts either side of it. At ${data.tempo} beats a minute.` }), kinds),
-    section(
-      'The guide a section is grown from',
-      el('p', { className: 'facts', textContent: `The words of a section, timed, make a two-voice guide: ${data.guide.syllables} syllables, ${data.guide.chords.length} chords, which change where the words lean. The ringed chord is the furthest from home. The colours say home, away and tension.` }),
-      chords,
-      el('p', { className: 'facts', textContent: 'the lower voice' }),
-      el('div', { className: 'roll-box' }, voice(data.guide.lower)),
-      el('p', { className: 'facts', textContent: 'the upper voice' }),
-      el('div', { className: 'roll-box' }, voice(data.guide.upper)),
+  const buttons = []
+  let playingMode = null
+  const setButtonState = (mode) => {
+    playingMode = mode
+    for (const btn of buttons) {
+      btn.classList.toggle('lit', btn.dataset.mode === mode)
+    }
+    stopBtn.disabled = !mode
+  }
+
+  const startPlay = (mode) => {
+    if (!choir || typeof choirPlayer === 'undefined') return
+    if (playingMode === mode) {
+      choirPlayer.stop()
+      return
+    }
+    setButtonState(mode)
+    choirPlayer.play(choir, {
+      mode,
+      onProgress(beat) {
+        strip.setBeat(beat)
+        roll?.setBeat(beat)
+      },
+      onDone() {
+        strip.setBeat(null)
+        roll?.setBeat(null)
+        setButtonState(null)
+      },
+    })
+  }
+
+  const makePlayBtn = (label, mode, primary = false) => {
+    const btn = el('button', { type: 'button', className: primary ? 'chip play-btn primary' : 'chip play-btn', textContent: label })
+    btn.dataset.mode = mode
+    btn.addEventListener('click', () => startPlay(mode))
+    buttons.push(btn)
+    return btn
+  }
+  const stopBtn = el('button', { type: 'button', className: 'chip play-btn', textContent: '■ Stop', disabled: true })
+  stopBtn.addEventListener('click', () => typeof choirPlayer !== 'undefined' && choirPlayer.stop())
+
+  const m = choir?.metrics
+  const metricChips = m
+    ? el(
+        'div',
+        { className: 'metrics-bar' },
+        el('span', { className: 'metric', textContent: `I/IV/V ${m.primaryPct}% (minor ${m.minorPct}%)` }),
+        el('span', { className: 'metric', textContent: `root bass ${m.rootBassPct}% · fills ${m.passingFills}` }),
+        el('span', { className: 'metric', textContent: `choir ${choir.placement} (${m.aboveLead} above lead)` }),
+        el('span', { className: 'metric', textContent: `rhythm ${choir.profile} · hold ${m.avgHold}b · rest ${m.avgRest}b` }),
+        el('span', { className: 'metric', textContent: `repeats ${m.repeatPct}% · triad leaps ${m.triadLeapPct}%` }),
+        el('span', { className: 'metric', textContent: `${choir.mode} · ${choir.tempo} bpm · ${m.seconds}s` }),
+      )
+    : null
+
+  const legend = choir
+    ? el(
+        'div',
+        { className: 'choir-legend' },
+        ...choir.voices.map((v, i) =>
+          el(
+            'span',
+            { className: 'voice-tag' },
+            el('i', { style: `background:${['var(--made)', 'var(--shapes)', 'var(--edits)'][i] ?? 'var(--dim)'}` }),
+            v.name,
+          ),
+        ),
+      )
+    : null
+
+  const voiceRoll = (notes) => rollSvg({ phrases: [{ notes, rest: 0 }], grid: true, beat: 680 / Math.max(1, guide.beats) })
+  const guideDetails = el(
+    'details',
+    { className: 'details', open: true },
+    el('summary', { textContent: 'Two-voice guide (lower bass & upper counterpoint)' }),
+    el('p', { className: 'facts', textContent: 'the lower voice (bass)' }),
+    el('div', { className: 'roll-box' }, voiceRoll(guide.lower)),
+    el('p', { className: 'facts', textContent: 'the upper voice (counterpoint / passing fills)' }),
+    el('div', { className: 'roll-box' }, voiceRoll(guide.upper)),
+  )
+
+  const headerRow = el(
+    'div',
+    { className: 'stage-head' },
+    el('h2', { textContent: heading }),
+    choir
+      ? el(
+          'div',
+          { className: 'play-controls' },
+          makePlayBtn('▶ Play choir', 'choir', true),
+          makePlayBtn('▶ Lead only', 'lead'),
+          makePlayBtn('▶ Choir + guide', 'guide'),
+          stopBtn,
+        )
+      : '',
+  )
+
+  container.replaceChildren(
+    headerRow,
+    ...(metricChips ? [metricChips] : []),
+    el('p', {
+      className: 'facts',
+      textContent: `${guide.syllables} syllables across ${guide.chords.length} chords (${guide.chords.map((c) => c.roman ?? romanFallback[c.root]).join(' – ')}). Ringed chord is furthest from home; colours show home, away, and tension.`,
+    }),
+    strip.svg,
+    ...(roll ? [legend, el('div', { className: 'roll-box' }, roll.svg)] : []),
+    guideDetails,
+  )
+
+  return { startPlay }
+}
+
+function drawKindsTable(data) {
+  return el(
+    'section',
+    { className: 'block-section' },
+    el('h2', { textContent: 'The beds an Arrangement asks for' }),
+    el('p', { className: 'facts', textContent: `One for each part; a part with no words is told its own band by the parts either side of it. At ${data.tempo} beats a minute.` }),
+    el(
+      'table',
+      {},
+      el('thead', {}, el('tr', {}, ...['#', 'instance', 'bed kind', 'beats', 'seconds'].map((name) => el('th', { textContent: name })))),
+      el(
+        'tbody',
+        {},
+        ...data.kinds.map((kind, i) =>
+          el(
+            'tr',
+            {},
+            el('td', { textContent: i + 1 }),
+            el('td', { textContent: kind.instance }),
+            el('td', {}, el('span', { className: 'chip', style: `border-color:${colour(kind.part)};color:${colour(kind.part)}`, textContent: kind.kind })),
+            el('td', { textContent: kind.beats }),
+            el('td', { textContent: kind.seconds.toFixed(1) }),
+          ),
+        ),
+      ),
     ),
-    section('What is not drawn', el('p', { className: 'pending', textContent: 'The beds themselves are made by MusicGen, grown from this guide hummed: never from words alone, and never without a guide. They are sound, kept in the Archive, and are not drawn here.' })),
+  )
+}
+
+function drawBody(root, data) {
+  const stage = el('section', { className: 'block-section stage' })
+  drawHarmonyStage(stage, { guide: data.guide, choir: data.choir, heading: 'The guide & choir a section grows from' })
+  root.replaceChildren(
+    stage,
+    drawKindsTable(data),
+    el(
+      'section',
+      { className: 'block-section' },
+      el('h2', { textContent: 'What is not drawn' }),
+      el('p', { className: 'pending', textContent: 'The beds themselves are made by MusicGen, grown from this guide hummed: never from words alone, and never without a guide. They are sound, kept in the Archive, and are not drawn here.' }),
+    ),
   )
 }
