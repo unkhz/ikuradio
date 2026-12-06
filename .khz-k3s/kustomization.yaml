@@ -1,4 +1,4 @@
-# The Radio and Throat in khz-k3s, carried by Argo CD from unkhz/apps.
+# The Radio, Throat, and Composer in khz-k3s, carried by Argo CD from unkhz/apps.
 # Each workflow sets newTag for its own image.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -6,9 +6,12 @@ namespace: apps
 resources:
   - radio.yaml
   - throat.yaml
+  - composer.yaml
   - shows/joulu.yaml
 images:
   - name: ghcr.io/unkhz/ikuradio/radio
     newTag: "c4868cdbad92e57e8055758bfadbf8d5ee155302"
   - name: ghcr.io/unkhz/ikuradio/throat
     newTag: "7c4eba128bda4132020861cc978b02a5ea203be8"
+  - name: ghcr.io/unkhz/ikuradio/composer
+    newTag: "latest"

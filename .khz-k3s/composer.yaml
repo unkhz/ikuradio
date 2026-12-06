@@ -1,0 +1,105 @@
+# ikuradio's Composer, at composer.ikurad.io.
+# Stateless interactive documentation and parameter benches for the concepts,
+# parts, Arrangements, Perspectives, and Tides of a Song. Writes no files.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ikuradio-composer
+  labels:
+    app: ikuradio-composer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ikuradio-composer
+  template:
+    metadata:
+      labels:
+        app: ikuradio-composer
+    spec:
+      imagePullSecrets:
+        - name: github-registry-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: composer
+          image: ghcr.io/unkhz/ikuradio/composer:latest
+          env:
+            - name: COMPOSER_PORT
+              value: "3200"
+          ports:
+            - name: http
+              containerPort: 3200
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /concepts.json
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /concepts.json
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 60
+            timeoutSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ikuradio-composer
+spec:
+  type: ClusterIP
+  selector:
+    app: ikuradio-composer
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ikuradio-composer
+  annotations:
+    kubernetes.io/ingress.class: "traefik"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: "apps-cloudflare-only@kubernetescrd"
+spec:
+  tls:
+    - hosts:
+        - composer.ikurad.io
+      secretName: ikuradio-composer-tls
+  rules:
+    - host: composer.ikurad.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ikuradio-composer
+                port:
+                  name: http
