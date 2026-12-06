@@ -24,8 +24,11 @@ class Outro extends Part {
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
     const given = this.given(parameters)
-    const phrases = this.phrases(tune)
-    const phrase = shapePhrase(phrases[line % phrases.length]!, given.bounce ?? 0, line)
+    // Measure syllable targets against the un-doubled base chorus phrases so the
+    // stretched double-length outro keeps soaring slow-motion sustain instead of
+    // packing 30–40 rapid syllables into the expanded bars at high wordiness.
+    const base = tune.chorus.slice(-3)
+    const phrase = shapePhrase(base[line % base.length]!, given.bounce ?? 0, line)
     return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 

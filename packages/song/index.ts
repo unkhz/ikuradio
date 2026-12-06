@@ -836,7 +836,8 @@ export async function writeExtraPart(
       : undefined
   // Never feed a canned cliché sentence as `input` on a fresh part; give the mind a clean cue to write fresh lines
   const promptInput = previous || (lang === 'fi' ? `Kirjoita ${lines} uutta säettä.` : `Write ${lines} fresh line${lines === 1 ? '' : 's'}.`)
-  const maxLength = spoken || part === 'flow' ? 130 : 81
+  const maxTarget = counts?.length ? Math.max(...counts.map((c) => c.target)) : 0
+  const maxLength = spoken || part === 'flow' ? 130 : Math.max(81, maxTarget * 6)
   const minLength = spoken ? 6 : Math.min(6, minLineLength(counts))
   const shape =
     lang === 'fi'

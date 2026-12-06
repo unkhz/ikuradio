@@ -168,6 +168,10 @@ describe('new song components (6 parts + voice controls + drone, drums & pulse t
     expect(outroPhrases).toHaveLength(3)
     expect(outroPhrases[0]!.notes[0]![1]).toBe(firstTune.chorus.at(-3)!.notes[0]![1] * 2)
     expect(outroPhrases[0]!.rest).toBe(firstTune.chorus.at(-3)!.rest * 2)
+    // Slow-motion outro keeps lyrical syllable targets even at high wordiness instead of packing 30+ syllables
+    const highWordy = outro.measure({ line: 0, tune: firstTune, tempo: 84, rate: 6, parameters: { wordiness: 0.95 } })
+    expect(highWordy.target).toBeLessThanOrEqual(20)
+    expect(highWordy.most).toBeLessThanOrEqual(24)
   })
 
   it('validates the-ascent arrangement with drums, evolving drone, silence drop, single chorus, and slow-motion outro', async () => {
