@@ -148,6 +148,10 @@ describe('what a bench changes', () => {
     expect(jazz.choir.metrics.tensionPct).toBeGreaterThan(0)
     expect(jazz.choir.metrics.pushPct).toBeGreaterThan(0)
 
+    // Aeolian at blue=0 must report 0% blue inflections (diatonic b3/b7 are scale notes, not blue inflections)
+    const aeolianZero = await ask('/bench/beds', { part: written[0], mode: 'aeolian', tempo: 88, clarity: 0, grounding: 0, color: 0, lift: 0, tension: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0, seed: 0 })
+    expect(aeolianZero.choir.metrics.bluePct).toBe(0)
+
     // Continuous slider sweeps on /bench/beds
     const low = await ask('/bench/beds', { part: written[0], mode: 'ionian', tempo: 84, clarity: 0, grounding: 0, color: 0, lift: 0, tension: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0, seed: 2 })
     const mid = await ask('/bench/beds', { part: written[0], mode: 'ionian', tempo: 100, clarity: 0.5, grounding: 0.5, color: 0.5, lift: 0.5, tension: 0.5, bounce: 0.5, leap: 0.5, blue: 0.5, swing: 0.5, push: 0.5, seed: 2 })

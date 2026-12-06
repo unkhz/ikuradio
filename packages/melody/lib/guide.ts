@@ -252,7 +252,7 @@ export function changePoints(syllables: readonly TimedSyllable[], beats: number,
 const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFinite(x) ? x! : 0))
 
 /** What moving from one chord's root to the next costs: by a fourth or fifth, by step, to its relative, or staying. */
-function moveCost(a: number, b: number, clarity = 0, color = 0): number {
+function moveCost(a: number, b: number, clarity = 0, color = 0, mode?: readonly number[]): number {
   const d = (((b - a) % 7) + 7) % 7
   let cost = d === 3 || d === 4 ? 0.3 : d === 1 || d === 6 ? 0.6 : d === 2 || d === 5 ? 0.7 : 2.5
   if (a === 4 && b === 0) cost -= 0.2
@@ -268,12 +268,16 @@ function moveCost(a: number, b: number, clarity = 0, color = 0): number {
   }
   if (color > 0) {
     // Jazz circle-of-fifths motion (iii -> vi -> ii -> V -> I) and blues retrogressions (V -> IV -> I)
-    if (a === 1 && b === 4) cost -= 0.65 * color
+    if (a === 1 && b === 4) cost -= 0.9 * color
     if (a === 5 && b === 1) cost -= 0.45 * color
     if (a === 2 && b === 5) cost -= 0.35 * color
     if (a === 4 && b === 3) cost -= 0.5 * color
     if (a === 3 && b === 0) cost -= 0.45 * color
     if (a === 0 && b === 3) cost -= 0.25 * color
+    // Unstable diminished/half-diminished chords (e.g. Aeolian iiø7) should resolve down a fifth (iiø7 -> V) or up to tonic, not hang into bVI/bVII
+    if (mode && !stable(a, mode) && d !== 3 && !(a === 6 && b === 0)) {
+      cost += 1.8 * color
+    }
   }
   return cost
 }
@@ -398,7 +402,7 @@ export function chordPath(
       : arcWeight * Math.abs(distance[root]! - target(i)) +
         secondaryPenalty(root) +
         pull(i, root) +
-        (mode && !stable(root, mode) ? guideCosts.unstable * (1 - 0.55 * color) : 0)
+        (mode && !stable(root, mode) ? guideCosts.unstable : 0)
   const weight = (cost: number) => (Number.isFinite(cost) ? Math.exp(-cost / progression.temperature) : 0)
   // forward: how well each root can be reached at each chord
   const forward: number[][] = []
@@ -408,7 +412,7 @@ export function chordPath(
         const here = weight(node(i, r))
         if (i === 0) return here
         let sum = 0
-        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r, clarity, color))
+        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r, clarity, color, mode))
         return sum * here
       }),
     )
@@ -422,7 +426,7 @@ export function chordPath(
   }
   const roots = new Array<number>(count)
   roots[count - 1] = pick(forward[count - 1]!)
-  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity, color))))
+  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity, color, mode))))
   return roots
 }
 

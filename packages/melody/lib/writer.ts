@@ -490,8 +490,53 @@ export function writeOverGuideChromatic({
   const summit = syllables.reduce((best, s, i) => (s.stress === 1 && (best < 0 || s.beats >= syllables[best]!.beats) ? i : best), -1)
 
   const relClass = (i: number, m: number) => mod12(m - (tonic + (at[i]!.chord.center ?? 0)))
+  const isMinorHome = mode[2] === 3
+  // Chromatic blue notes outside the active mode: b5 in minor (b3/b7 are already diatonic); b3, b5, b7 in major.
   const isBlueRel = (rel: number) => rel === 3 || rel === 6 || rel === 10
+  const isChromaticBlueRel = (rel: number) => (isMinorHome ? rel === 6 : rel === 3 || rel === 6 || rel === 10)
   const isBluesCore = (rel: number) => rel === 0 || rel === 3 || rel === 5 || rel === 6 || rel === 7 || rel === 10
+  const scaleTones = at.map(({ chord }) => {
+    const base = tonic + (chord.center ?? 0)
+    return new Set(mode.map((s) => mod12(base + s)))
+  })
+  // Whether pitch class `pc` is a musically valid blue-note inflection at syllable `i`
+  const isValidBlueAt = (i: number, pc: number) => {
+    if (bl <= 0) return false
+    const s = syllables[i]!
+    const { chord } = at[i]!
+    const base = tonic + (chord.center ?? 0)
+    const rel = mod12(pc - base)
+    if (!isChromaticBlueRel(rel)) return false
+    const tones = chordTones[i]!
+    const chordRootRel = mod12((chord.semitone ?? mode[cls(chord.root)]!) - (chord.center ?? 0))
+    const onTonicOrSub = chordRootRel === 0 || chordRootRel === 5
+    if (rel === 6) {
+      // b5 is a passing/grace blue inflection strictly over tonic (I/i) or subdominant (IV/iv),
+      // never opening a phrase cold, never on a stressed strong downbeat, and never held on a breath/cadence
+      const stressedDownbeat = s.stress === 1 && s.at % 2 === 0
+      return i > 0 && onTonicOrSub && !stressedDownbeat && !breath(s) && !(closes && i === n - 1)
+    }
+    if (rel === 3) {
+      // Major-mode b3 blues rub: iconic over I/I7 and IV/IV7 (where b3 is the b7 of IV7), never over maj7 or V
+      return onTonicOrSub && !tones.includes(mod12(base + 11))
+    }
+    if (rel === 10) {
+      // Major-mode b7 blues inflection: natural over I/I7, IV/IV7, or bVII, never clashing with maj7
+      return (onTonicOrSub || chordRootRel === 10) && !tones.includes(mod12(base + 11))
+    }
+    return false
+  }
+  // Hard-filter candidate pitches at every syllable so softmax sampling can NEVER hallucinate stray out-of-key pitches!
+  const allowedPitchesAt = at.map(({ chord }, i) => {
+    const tones = chordTones[i]!
+    const scale = scaleTones[i]!
+    const pivotClass = !chord.extension && chord.leadSemitone !== undefined ? mod12(tonic + chord.leadSemitone) : undefined
+    const filtered = pitches.filter((m) => {
+      const pc = mod12(m)
+      return tones.includes(pc) || scale.has(pc) || pc === pivotClass || isValidBlueAt(i, pc)
+    })
+    return filtered.length ? filtered : pitches
+  })
 
   const node = (i: number, m: number) => {
     const s = syllables[i]!
@@ -500,44 +545,61 @@ export function writeOverGuideChromatic({
     const pc = mod12(m)
     const idx = tones.indexOf(pc)
     const isTone = idx >= 0
+    const inScale = scaleTones[i]!.has(pc)
     const rel = relClass(i, m)
     const isBlue = isBlueRel(rel)
+    const isChromaticBlue = isChromaticBlueRel(rel)
+    const blueFitsHere = isValidBlueAt(i, pc)
     const upperPc = mod12(chordUpperMidi(chord, mode, tonic))
     let cost = (c.middle * 0.6) * Math.abs(m - middle)
     if (standing(s)) {
       if (!isTone) {
-        if (bl > 0 && isBlue) {
-          cost += c.standingOff * (1 - 0.85 * bl) - 0.65 * bl
+        if (blueFitsHere && rel !== 6) {
+          // Chromatic b3/b7 in major blues may stand expressively over I/I7/IV/IV7
+          cost += c.standingOff * (1 - 0.85 * bl) - 0.35 * bl
+        } else if (bl > 0 && isBlue && !isChromaticBlue) {
+          // Diatonic b3/b7 in minor keys
+          cost += c.standingOff * (1 - 0.55 * bl)
+        } else if (blueFitsHere && rel === 6) {
+          // b5 prefers passing beats over standing downbeats
+          cost += c.standingOff * (1 - 0.35 * bl) + 0.8
         } else {
-          cost += c.standingOff + 1
+          cost += c.standingOff + (inScale ? 0 : 4)
         }
       } else {
-        // Gently reward chord extensions (7ths/9ths) when singing over extended jazz/blues chords
-        if (idx >= 3) cost -= 0.35 * Math.max(bl, 0.35)
+        // Gently reward chord extensions (7ths/9ths) and blue chord tones (e.g. b7 on I7, b3 on IV7)
+        if (idx >= 3) cost -= 0.35 * Math.max(bl, 0.25)
+        if (bl > 0 && isBlue) cost -= 0.75 * bl
         const apart = mod12(m - upperPc)
         const allowed = chord.extension || bl > 0 ? [0, 2, 3, 4, 6, 8, 9, 10, 11] : [0, 3, 4, 8, 9]
         if (!allowed.includes(apart)) cost += c.standingLoose
       }
     } else if (!isTone) {
-      if (bl > 0 && isBlue) {
-        cost += c.passing * (1 - bl) - 0.6 * bl
+      if (blueFitsHere) {
+        // Chromatic blue note (b5 in minor/major, b3/b7 in major) as a passing/inflection tone
+        cost += c.passing * (1 - 0.85 * bl) - (rel === 6 ? 1.05 : 0.8) * bl
+      } else if (inScale) {
+        cost += c.passing - (bl > 0 && isBlue ? 0.25 * bl : 0)
       } else {
-        cost += c.passing
+        cost += c.passing + 3.5
       }
+    } else if (bl > 0 && isBlue) {
+      cost -= 0.6 * bl
     }
-    if (bl >= 0.35 && !isTone && !isBluesCore(rel) && rel !== 4) {
+    if (bl >= 0.35 && !isTone && inScale && !isBluesCore(rel) && rel !== 4) {
       cost += 0.45 * bl
     }
     if (breath(s)) {
       if (idx === 0 || idx === 1 || idx >= 3) cost += 0
       else if (idx === 2) cost += c.breathFifth * (1 - 0.8 * lp)
-      else if (bl > 0 && (rel === 3 || rel === 10)) cost += c.breathOff * (1 - 0.72 * bl)
-      else cost += c.breathOff
+      else if (blueFitsHere && rel !== 6) cost += c.breathOff * (1 - 0.65 * bl)
+      else if (bl > 0 && !isChromaticBlue && (rel === 3 || rel === 10)) cost += c.breathOff * (1 - 0.55 * bl)
+      else cost += c.breathOff + (inScale ? 0 : 3.5)
     }
     if (closes && i === n - 1) {
       if (bl >= 0.45 || finalChord.extension) {
         if (pc !== finalTonicClass && pc !== finalUpperClass) {
-          cost += isTone ? c.cadence * 0.35 : c.cadence
+          cost += isTone ? c.cadence * 0.35 : c.cadence + (inScale ? 0 : 3)
         }
       } else if (pc !== finalUpperClass) {
         cost += c.cadence
@@ -551,11 +613,10 @@ export function writeOverGuideChromatic({
   const semiMoveCost = (delta: number) => {
     const d = Math.abs(delta)
     if (d === 0) return 0.35
-    if (d === 1) return 0 // semitone motion is cheap and expressive!
-    if (d === 2) return 0.08
+    if (d === 1 || d === 2) return 0 // half-step and whole-step are equally natural melodic steps
     if (d === 3 || d === 4) return 0.65
     if (d === 5) return 1.2
-    if (d === 6) return 2.8 * (1 - 0.72 * bl) // tritone leap opens up in blues/jazz
+    if (d === 6) return 2.8 * (1 - 0.6 * bl) // tritone opens carefully in blues/jazz
     if (d === 7) return 1.8
     return 2.4 + (d - 7) * 0.45
   }
@@ -568,6 +629,8 @@ export function writeOverGuideChromatic({
     const bothChord = prevChord && curChord
     const prevRel = relClass(i - 1, b)
     const curRel = relClass(i, m)
+    const prevChromBlue = isChromaticBlueRel(prevRel) && !prevChord
+    const curChromBlue = isChromaticBlueRel(curRel) && !curChord
     const anyBlue = isBlueRel(prevRel) || isBlueRel(curRel)
     if (lp > 0) {
       if (d === 0) cost -= 0.42 * lp
@@ -576,15 +639,19 @@ export function writeOverGuideChromatic({
       else if (bothChord && d === 7) cost -= 1.4 * lp
     }
     if (bl > 0) {
-      // Classic blue-note resolutions & chromatic approaches into chord tones
-      if (prevRel === 3 && curRel === 4 && d <= 2) cost -= 0.75 * bl
-      else if (prevRel === 3 && curRel === 0 && d <= 4) cost -= 0.55 * bl
-      else if (prevRel === 6 && (curRel === 5 || curRel === 7) && d <= 2) cost -= 0.75 * bl
-      else if (prevRel === 10 && (curRel === 0 || curRel === 7) && d <= 4) cost -= 0.55 * bl
-      else if (d === 1 && !prevChord && curChord) cost -= 0.45 * bl
+      // Classic blue-note resolutions into chord tones; discourage sitting/repeating on chromatic b5
+      if (prevChromBlue && curChromBlue) cost += 2.2
+      // b5 (Eb) belongs strictly in the classic blues cell (b3 / 4 / 5): penalize entering/exiting b5 from unrelated tones like b6
+      if (prevRel === 6 && curRel !== 3 && curRel !== 5 && curRel !== 7) cost += 1.6
+      if (curRel === 6 && prevRel !== 3 && prevRel !== 5 && prevRel !== 7) cost += 1.2
+      if (prevRel === 3 && curRel === 4 && d <= 2 && curChord) cost -= 0.75 * bl
+      else if (prevRel === 3 && curRel === 0 && d <= 4 && curChord) cost -= 0.55 * bl
+      else if (prevRel === 6 && (curRel === 5 || curRel === 7) && d <= 2) cost -= 0.85 * bl
+      else if (prevRel === 10 && (curRel === 0 || curRel === 7) && d <= 4 && curChord) cost -= 0.55 * bl
+      else if (d === 1 && !prevChord && curChord && (scaleTones[i - 1]!.has(mod12(b)) || prevChromBlue)) cost -= 0.35 * bl
     }
     if (d >= 5 && !standing(syllables[i]!)) cost += c.leapLight * (1 - 0.6 * lp)
-    if (d > 2 && !bothChord) cost += c.unprepared * (bl > 0 && anyBlue ? 1 - 0.65 * bl : 1)
+    if (d > 2 && !bothChord) cost += c.unprepared * (bl > 0 && anyBlue && !curChromBlue ? 1 - 0.5 * bl : 1)
     if (a !== undefined && Math.abs(b - a) >= 5) {
       const sameDirPenalty = lp > 0 && bothChord ? c.afterLeap * (1 - 0.75 * lp) : c.afterLeap
       cost += Math.sign(m - b) === Math.sign(b - a) ? sameDirPenalty : d <= 2 ? c.turnBack : 0
@@ -608,7 +675,7 @@ export function writeOverGuideChromatic({
     temperature <= 0 ? Math.min(x, y) : Math.min(x, y) - temperature * Math.log1p(Math.exp(-Math.abs(x - y) / temperature))
   const layers: Map<string, { state: State; cost: number; from: Map<string, number> }>[] = []
   const first = new Map<string, { state: State; cost: number; from: Map<string, number> }>()
-  for (const m of pitches) {
+  for (const m of allowedPitchesAt[0]!) {
     const enter = fromMidi === undefined ? 0 : 0.5 * semiMoveCost(m - fromMidi)
     const state = { a: undefined, b: m, run: 1 }
     first.set(keyOf(state), { state, cost: node(0, m) + enter, from: new Map() })
@@ -616,8 +683,9 @@ export function writeOverGuideChromatic({
   layers.push(first)
   for (let i = 1; i < n; i++) {
     const next = new Map<string, { state: State; cost: number; from: Map<string, number> }>()
+    const layerPitches = allowedPitchesAt[i]!
     for (const [k, { state, cost }] of layers[i - 1]!) {
-      for (const m of pitches) {
+      for (const m of layerPitches) {
         if (Math.abs(m - state.b) > 12) continue // keep DP tight and vocal
         const run = m === state.b ? Math.min(state.run + 1, 6) : 1
         const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
@@ -629,6 +697,23 @@ export function writeOverGuideChromatic({
           there.cost = combine(there.cost, total)
           there.from.set(k, total)
         } else next.set(tk, { state: to, cost: total, from: new Map([[k, total]]) })
+      }
+    }
+    if (next.size === 0) {
+      // Fallback if >12 semitone gap occurred between allowed sets
+      for (const [k, { state, cost }] of layers[i - 1]!) {
+        for (const m of layerPitches) {
+          const run = m === state.b ? Math.min(state.run + 1, 6) : 1
+          const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
+          const to = { a: state.b, b: m, run }
+          const tk = keyOf(to)
+          const total = cost + step
+          const there = next.get(tk)
+          if (there) {
+            there.cost = combine(there.cost, total)
+            there.from.set(k, total)
+          } else next.set(tk, { state: to, cost: total, from: new Map([[k, total]]) })
+        }
       }
     }
     layers.push(next)

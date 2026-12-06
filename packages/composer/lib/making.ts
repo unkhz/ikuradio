@@ -560,7 +560,9 @@ async function buildSectionSample({
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
   const useChromaticWriter = isChromaticGuide(guide) || bl > 0
-  const blueSet = new Set(bluePitchClasses(leadKey.tonic))
+  const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
+  // Count genuine blue-note inflections outside the active mode's scale (b5 in Aeolian/Dorian; b3/b5/b7 in Ionian)
+  const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
   let from: number | undefined
   let fromMidi: number | undefined
   let repeatMoves = 0

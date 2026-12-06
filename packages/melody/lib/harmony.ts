@@ -115,6 +115,7 @@ export function voiceLine({
   home,
   range: [low, high],
   neighbour,
+  others = [],
   random,
   chords,
   lift = 0,
@@ -125,6 +126,8 @@ export function voiceLine({
   home: number
   range: readonly [number, number]
   neighbour: readonly number[]
+  /** Already-voiced harmony lines (besides the lead) so every pair of choir voices stays consonant together. */
+  others?: readonly (readonly number[])[]
   random: () => number
   chords?: ChordSource
   lift?: number
@@ -140,26 +143,86 @@ export function voiceLine({
 
   type Choice = { degree: number; midi: number; cost: number }
   const modeClasses = new Set(frame.mode.map((s) => (((frame.tonic + s) % 12) + 12) % 12))
+  const chordHasTritone = (chord: readonly number[] | undefined) => {
+    if (!chord || chord.length < 3) return false
+    for (let a = 0; a < chord.length; a++) {
+      for (let b = a + 1; b < chord.length; b++) {
+        if ((((chord[a]! - chord[b]!) % 12) + 12) % 12 === 6) return true
+      }
+    }
+    return false
+  }
   const intervalCost = (apart: number, midi: number, leadMidi: number, chord: readonly number[] | undefined): number | undefined => {
-    if (consonant.has(apart)) return apart === 7 ? 0.3 : 0
-    if (tense <= 0) return undefined
     const pc = ((midi % 12) + 12) % 12
     const leadPc = ((leadMidi % 12) + 12) % 12
     const inChord = !chord || chord.includes(pc)
     const leadInChord = !chord || chord.includes(leadPc)
-    if (!inChord) return undefined
-    if ((apart === 10 || apart === 11) && tense >= 0.15) return 1.15 * (1 - tense) - 0.55 * tense
-    if (apart === 6 && tense >= 0.25 && (leadInChord || tense >= 0.65)) return 1.05 * (1 - tense) - 0.65 * tense
-    if (apart === 2 && tense >= 0.35) return 1.45 * (1 - tense) - 0.35 * tense
+    if (consonant.has(apart)) return apart === 7 ? 0.3 : 0
+    // Never allow a raw 1-semitone crush against the lead
+    if (Math.abs(midi - leadMidi) === 1) return undefined
+    // At tension === 0, keep every harmony voice strictly consonant ({0, 3, 4, 7, 8, 9}) with the lead
+    if (tense <= 0 || !inChord) return undefined
+    if ((apart === 10 || apart === 11) && tense >= 0.15) {
+      // Avoid crunchy minor-2nd inversions of maj7 in tight register
+      if (apart === 11 && Math.abs(midi - leadMidi) < 11) return undefined
+      return 1.15 * (1 - tense) - 0.55 * tense
+    }
+    if (apart === 6 && tense >= 0.25 && chordHasTritone(chord) && (leadInChord || tense >= 0.65)) {
+      return 1.05 * (1 - tense) - 0.65 * tense
+    }
+    if (apart === 2 && tense >= 0.35 && Math.abs(midi - leadMidi) >= 2) {
+      return 1.45 * (1 - tense) - 0.35 * tense
+    }
     return undefined
+  }
+  /** Pairwise harmonic check between this candidate `midi` and every already-placed harmony voice at note `i`. */
+  const peerCost = (midi: number, i: number, chord: readonly number[] | undefined): number | undefined => {
+    let extra = 0
+    const pc = ((midi % 12) + 12) % 12
+    const inChord = !chord || chord.includes(pc)
+    const hasTri = chordHasTritone(chord)
+    for (const other of others) {
+      const om = other[i] ?? 0
+      if (om <= 0) continue
+      const diff = Math.abs(midi - om)
+      if (diff === 1) return undefined // never a raw minor-2nd clash between choir voices
+      const apart = diff % 12
+      if (apart === 1 || apart === 11) {
+        // Major 7th (spaced >= 11 semitones) only allowed at higher tension when both are chord tones
+        if (tense >= 0.35 && diff >= 11 && inChord && (!chord || chord.includes(((om % 12) + 12) % 12))) {
+          extra += 0.6 * (1 - tense)
+        } else {
+          return undefined
+        }
+      } else if (apart === 6) {
+        // Tritone between two harmony voices is only allowed when tension > 0 AND the active chord itself contains a tritone (V7 / m7b5)
+        if (tense >= 0.2 && hasTri && inChord && (!chord || chord.includes(((om % 12) + 12) % 12))) {
+          extra += 0.25 * (1 - tense)
+        } else {
+          return undefined
+        }
+      } else if (apart === 2 || apart === 10) {
+        if (tense >= 0.2 && inChord && (!chord || chord.includes(((om % 12) + 12) % 12))) {
+          extra += 0.5 * (1 - tense)
+        } else {
+          extra += 2.2
+        }
+      } else if (apart === 0) {
+        // Avoid doubling an existing harmony voice's pitch class when another chord tone is available
+        extra += 0.9
+      }
+    }
+    return extra
   }
   const choicesAt = (i: number): Choice[] => {
     const leadMidi = lead.notes[i]![0]
     const leadDegree = nearestDegree(leadMidi, frame)
     const beside = neighbour[i] || leadMidi
     const chord = chords?.(beatAt[i]!)
-    // When the active chord or lead steps outside the 7-note mode, carries extensions, or tension is raised,
-    // use chromatic MIDI candidates so harmonies sing true 7ths, 9ths, and guide-tone shells cleanly.
+    // Strictly restrict harmonic candidates to (active key scale U active chord tones) — NEVER arbitrary out-of-key semitones!
+    const allowedClasses = new Set<number>(modeClasses)
+    if (chord) for (const pc of chord) allowedClasses.add(((pc % 12) + 12) % 12)
+    // Switch to MIDI candidate enumeration when the active chord steps outside the 7-note mode or carries extensions, or when tension is raised.
     const chromatic =
       tense >= 0.35 ||
       Boolean(chord && chord.length > 3) ||
@@ -172,18 +235,21 @@ export function voiceLine({
         for (let semi = -24; semi <= 24; semi++) {
           const midi = leadMidi + semi
           if (midi < low || midi > high) continue
+          const pc = ((midi % 12) + 12) % 12
+          if (!allowedClasses.has(pc)) continue
           const apart = Math.abs(semi) % 12
           const ivCost = intervalCost(apart, midi, leadMidi, chord)
           if (ivCost === undefined) continue
+          const pCost = peerCost(midi, i, chord)
+          if (strict && pCost === undefined) continue
           if (strict && (side < 0 ? midi > beside : midi < beside)) continue
           const degree = nearestDegree(midi, frame)
-          const pc = ((midi % 12) + 12) % 12
-          let cost = 0.45 * Math.abs(semi - homeSemi) + ivCost
+          let cost = 0.45 * Math.abs(semi - homeSemi) + ivCost + (pCost ?? 5)
           if (midi === leadMidi) cost += 2.5
-          if (midi === beside && beside !== leadMidi) cost += 2
+          if (midi === beside && beside !== leadMidi) cost += 3.2
           if (chord) {
             const idx = chord.indexOf(pc)
-            if (idx < 0) cost += 3.5
+            if (idx < 0) cost += 4.5
             else if (tense > 0 && idx >= 3) cost -= 0.75 * tense
           }
           if (i === last) {
@@ -202,15 +268,17 @@ export function voiceLine({
         const apart = Math.abs(midi - leadMidi) % 12
         const ivCost = intervalCost(apart, midi, leadMidi, chord)
         if (ivCost === undefined) continue
+        const pCost = peerCost(midi, i, chord)
+        if (strict && pCost === undefined) continue
         // on its own side of the voice it stands beside, never across it
         if (strict && (side < 0 ? midi > beside : midi < beside)) continue
         const pc = ((midi % 12) + 12) % 12
-        let cost = 0.8 * Math.abs(step - home) + ivCost
+        let cost = 0.8 * Math.abs(step - home) + ivCost + (pCost ?? 5)
         if (midi === leadMidi) cost += 2.5
         if (midi === beside && beside !== leadMidi) cost += 2
         if (chord) {
           const idx = chord.indexOf(pc)
-          if (idx < 0) cost += 3
+          if (idx < 0) cost += 4.5
           else if (tense > 0 && idx >= 3) cost -= 0.75 * tense
         }
         // a line ends on a third, a sixth or an octave (or jazz 7th/9th when tense), not hanging on a fifth
@@ -309,6 +377,7 @@ export function harmonizeChoir({
   const leadNotes = lead.notes.map(([midi]) => midi)
   const placed = { below: 0, above: 0 }
   const nearest = { below: leadNotes, above: leadNotes }
+  const voicedPeers: number[][] = []
   return voices.map((voice, k) => {
     const side = sides[k]!
     const line = voiceLine({
@@ -317,12 +386,15 @@ export function harmonizeChoir({
       home: homeOf(side, placed[side]++, harmony),
       range: vocalRange[voice.body],
       neighbour: nearest[side],
+      others: voicedPeers,
       random,
       chords,
       lift,
       tension,
     })
-    nearest[side] = line.notes.map(([midi]) => midi)
+    const lineMidis = line.notes.map(([midi]) => midi)
+    nearest[side] = lineMidis
+    voicedPeers.push(lineMidis)
     return line
   })
 }

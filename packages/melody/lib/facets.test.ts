@@ -609,3 +609,98 @@ describe('syncopated anticipation (melody.push)', () => {
     expect(pushedFit.notes).toHaveLength(8)
   })
 })
+
+describe('harmony integrity across baseline, color, and blue settings', () => {
+  it('avoids inter-voice tritones/semitone clashes at baseline (0) and stray out-of-key pitches when color or blue rises', () => {
+    const syllables = sampleTimed(2, 8)
+    const voices: { body: 'child' | 'male'; harmony: number }[] = [
+      { body: 'child', harmony: -2 },
+      { body: 'male', harmony: -4 },
+    ]
+    for (const modeName of ['aeolian', 'ionian', 'mixolydian'] as const) {
+      const mode = modes[modeName]
+      const leadKey = keyFor('female', modeName)
+      const modeSet = new Set(mode.map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
+      for (const { color, blue } of [
+        { color: 0, blue: 0 },
+        { color: 0.65, blue: 0 },
+        { color: 0, blue: 0.65 },
+      ]) {
+        for (let seed = 0; seed < 4; seed++) {
+          const guide = composeGuide({
+            syllables,
+            beats: 16,
+            bpm: 88,
+            mode,
+            ending: 'half',
+            random: wrongness(`integrity:g:${modeName}:${color}:${blue}:${seed}`),
+            progression: { ...roaming, color },
+          })
+          // Mixolydian tonic must never be given a clashing maj7/maj9 extension
+          if (modeName === 'mixolydian') {
+            for (const ch of guide.chords) {
+              if (ch.semitone === 0) expect(['maj7', 'maj9']).not.toContain(ch.extension)
+            }
+          }
+          const midi =
+            color > 0 || blue > 0
+              ? writeOverGuideChromatic({
+                  syllables,
+                  guide,
+                  mode,
+                  tonic: leadKey.tonic,
+                  lowMidi: 57,
+                  highMidi: 76,
+                  random: wrongness(`integrity:m:${modeName}:${color}:${blue}:${seed}`),
+                  blue,
+                })
+              : writeOverGuide({
+                  syllables,
+                  guide,
+                  low: 0,
+                  high: 11,
+                  random: wrongness(`integrity:m:${modeName}:${color}:${blue}:${seed}`),
+                  semitones: (a, b) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey)),
+                }).map((d) => degreeToMidi(d, leadKey))
+          const lead = { bpm: 88, lyrics: 'test', notes: midi.map((m): [number, number] => [m, 1]) }
+          const chords = chordsHeard(guide, mode, { offset: 0, bpm: 88, lineBpm: 88 })
+          const scores = harmonizeChoir({
+            lead,
+            leadKey,
+            frame: leadKey,
+            keyOf: (b) => keyFor(b, modeName),
+            voices,
+            harmony: traditional,
+            random: wrongness(`integrity:h:${modeName}:${color}:${blue}:${seed}`),
+            chords,
+          })
+          const h1 = scores[0]!.notes
+          const h2 = scores[1]!.notes
+          for (let i = 0; i < midi.length; i++) {
+            const lm = midi[i]!
+            const m1 = h1[i]![0]
+            const m2 = h2[i]![0]
+            const ctones = chords(i)
+            const inHarm = (m: number) => modeSet.has(((m % 12) + 12) % 12) || Boolean(ctones?.includes(((m % 12) + 12) % 12))
+            // With blue=0, lead must stay strictly in (active mode U active chord tones)
+            if (blue === 0) expect(inHarm(lm)).toBe(true)
+            // Choir voices must ALWAYS stay strictly in (active mode U active chord tones)
+            expect(inHarm(m1)).toBe(true)
+            expect(inHarm(m2)).toBe(true)
+            // At tension=0, zero raw semitones, major-7th clashes, or tritones between ANY voice pair (including H1 vs H2!)
+            for (const [a, b] of [
+              [lm, m1],
+              [lm, m2],
+              [m1, m2],
+            ] as const) {
+              const diff = Math.abs(a - b)
+              const iv = diff % 12
+              expect(diff).not.toBe(1)
+              expect([1, 6, 11]).not.toContain(iv)
+            }
+          }
+        }
+      }
+    }
+  })
+})

@@ -563,7 +563,8 @@ export function colorizeSpecs(
           extension = 'min7'
         }
       } else if (quality === 'diminished') {
-        if (random() < Math.min(1, col * 1.9)) extension = 'm7b5'
+        // Half-diminished (iiø7) is lush and smooth in jazz/blues; avoid raw diminished triads once color is active
+        if (col >= 0.2) extension = 'm7b5'
       } else if (rel === 0 || rel === 5) {
         if (quality === 'major') {
           // Blues dominant I7 / IV7: stronger at high color, high clarity, or Mixolydian
@@ -575,6 +576,12 @@ export function colorizeSpecs(
                 : 0
           if (domChance > 0 && random() < domChance) {
             extension = col >= 0.75 && random() < 0.38 ? '9' : '7'
+          } else if (isMixolydian && rel === 0) {
+            // Mixolydian's tonic naturally carries a b7 (never maj7, which clashes with the mode's b7)
+            if (random() < Math.min(0.95, col * 1.75)) {
+              const pick = random()
+              extension = col >= 0.72 && pick < 0.35 ? '9' : pick > 0.75 ? '6' : '7'
+            }
           } else if (random() < Math.min(0.95, col * 1.75)) {
             const pick = random()
             extension = col >= 0.68 && pick < 0.35 ? 'maj9' : pick > 0.8 ? '6' : 'maj7'
