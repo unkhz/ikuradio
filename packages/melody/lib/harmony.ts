@@ -35,6 +35,8 @@ export type Harmony = {
   spread: number
   /** 0..1 continuous choir brightness & agility (0 = low chorale below lead, 0.5 = alternating, 1 = lifted above & agile). */
   lift?: number
+  /** 0..1 jazz/blues voicing tension (0 = triadic 3rds/5ths/6ths/8ves, 1 = close 7ths, 9ths, and 3rd+b7 guide-tone shells). */
+  tension?: number
 }
 
 /** A choir as it has always stood, led by the rules. */
@@ -116,6 +118,7 @@ export function voiceLine({
   random,
   chords,
   lift = 0,
+  tension = 0,
 }: {
   lead: Score
   frame: Key
@@ -125,8 +128,10 @@ export function voiceLine({
   random: () => number
   chords?: ChordSource
   lift?: number
+  tension?: number
 }): Score {
   const lifted = clamp01(lift)
+  const tense = clamp01(tension)
   const stepMotion = (steps: number) => motionCost(steps) * (steps === 0 ? 1 : 1 - 0.55 * lifted)
   const side = home < 0 ? -1 : 1
   const sounding = lead.notes.flatMap(([midi], i) => (midi === 0 ? [] : [i]))
@@ -135,33 +140,56 @@ export function voiceLine({
 
   type Choice = { degree: number; midi: number; cost: number }
   const modeClasses = new Set(frame.mode.map((s) => (((frame.tonic + s) % 12) + 12) % 12))
+  const intervalCost = (apart: number, midi: number, leadMidi: number, chord: readonly number[] | undefined): number | undefined => {
+    if (consonant.has(apart)) return apart === 7 ? 0.3 : 0
+    if (tense <= 0) return undefined
+    const pc = ((midi % 12) + 12) % 12
+    const leadPc = ((leadMidi % 12) + 12) % 12
+    const inChord = !chord || chord.includes(pc)
+    const leadInChord = !chord || chord.includes(leadPc)
+    if (!inChord) return undefined
+    if ((apart === 10 || apart === 11) && tense >= 0.15) return 1.15 * (1 - tense) - 0.55 * tense
+    if (apart === 6 && tense >= 0.25 && (leadInChord || tense >= 0.65)) return 1.05 * (1 - tense) - 0.65 * tense
+    if (apart === 2 && tense >= 0.35) return 1.45 * (1 - tense) - 0.35 * tense
+    return undefined
+  }
   const choicesAt = (i: number): Choice[] => {
     const leadMidi = lead.notes[i]![0]
     const leadDegree = nearestDegree(leadMidi, frame)
     const beside = neighbour[i] || leadMidi
     const chord = chords?.(beatAt[i]!)
-    // When the active chord or lead steps outside the 7-note mode, allow chromatic MIDI candidates
-    // so harmonies sing true chromatic/modulated chord tones without clashing against the old scale.
+    // When the active chord or lead steps outside the 7-note mode, carries extensions, or tension is raised,
+    // use chromatic MIDI candidates so harmonies sing true 7ths, 9ths, and guide-tone shells cleanly.
     const chromatic =
+      tense >= 0.35 ||
+      Boolean(chord && chord.length > 3) ||
       !modeClasses.has(((leadMidi % 12) + 12) % 12) ||
       Boolean(chord?.some((pc) => !modeClasses.has(((pc % 12) + 12) % 12)))
     const tried = (strict: boolean): Choice[] => {
       const found: Choice[] = []
       if (chromatic) {
-        const homeSemi = Math.round(home * 1.7)
+        const homeSemi = Math.round(home * (1.7 - 0.45 * tense))
         for (let semi = -24; semi <= 24; semi++) {
           const midi = leadMidi + semi
           if (midi < low || midi > high) continue
           const apart = Math.abs(semi) % 12
-          if (!consonant.has(apart)) continue
+          const ivCost = intervalCost(apart, midi, leadMidi, chord)
+          if (ivCost === undefined) continue
           if (strict && (side < 0 ? midi > beside : midi < beside)) continue
           const degree = nearestDegree(midi, frame)
-          let cost = 0.45 * Math.abs(semi - homeSemi)
+          const pc = ((midi % 12) + 12) % 12
+          let cost = 0.45 * Math.abs(semi - homeSemi) + ivCost
           if (midi === leadMidi) cost += 2.5
           if (midi === beside && beside !== leadMidi) cost += 2
-          if (apart === 7) cost += 0.3
-          if (chord && !chord.includes(((midi % 12) + 12) % 12)) cost += 3.5
-          if (i === last) cost += apart === 7 ? 1.5 : apart === 0 ? 0 : -0.5
+          if (chord) {
+            const idx = chord.indexOf(pc)
+            if (idx < 0) cost += 3.5
+            else if (tense > 0 && idx >= 3) cost -= 0.75 * tense
+          }
+          if (i === last) {
+            const isColor = tense >= 0.35 && (apart === 10 || apart === 11 || apart === 2)
+            cost += apart === 7 ? 1.5 : apart === 0 ? 0 : isColor ? -0.35 * tense : -0.5
+          }
           if (!strict) cost += 4
           found.push({ degree, midi, cost: cost + random() * 0.05 })
         }
@@ -172,16 +200,24 @@ export function voiceLine({
         const midi = degreeToMidi(degree, frame)
         if (midi < low || midi > high) continue
         const apart = Math.abs(midi - leadMidi) % 12
-        if (!consonant.has(apart)) continue
+        const ivCost = intervalCost(apart, midi, leadMidi, chord)
+        if (ivCost === undefined) continue
         // on its own side of the voice it stands beside, never across it
         if (strict && (side < 0 ? midi > beside : midi < beside)) continue
-        let cost = 0.8 * Math.abs(step - home)
+        const pc = ((midi % 12) + 12) % 12
+        let cost = 0.8 * Math.abs(step - home) + ivCost
         if (midi === leadMidi) cost += 2.5
         if (midi === beside && beside !== leadMidi) cost += 2
-        if (apart === 7) cost += 0.3
-        if (chord && !chord.includes(((midi % 12) + 12) % 12)) cost += 3
-        // a line ends on a third, a sixth or an octave, not hanging on a fifth
-        if (i === last) cost += apart === 7 ? 1.5 : apart === 0 ? 0 : -0.5
+        if (chord) {
+          const idx = chord.indexOf(pc)
+          if (idx < 0) cost += 3
+          else if (tense > 0 && idx >= 3) cost -= 0.75 * tense
+        }
+        // a line ends on a third, a sixth or an octave (or jazz 7th/9th when tense), not hanging on a fifth
+        if (i === last) {
+          const isColor = tense >= 0.35 && (apart === 10 || apart === 11 || apart === 2)
+          cost += apart === 7 ? 1.5 : apart === 0 ? 0 : isColor ? -0.35 * tense : -0.5
+        }
         if (!strict) cost += 4
         found.push({ degree, midi, cost: cost + random() * 0.05 })
       }
@@ -215,6 +251,8 @@ export function voiceLine({
           let cost = best[c - 1]![p]!.cost + stepMotion(Math.abs(choice.degree - prior.degree))
           const moved = choice.midi !== prior.midi
           if (!moved && leadIs !== leadWas) cost -= 0.2 * (1 - lifted)
+          // Smooth half-step guide-tone voice leading (e.g. b7 -> 3) rewarded as jazz tension rises
+          if (tense > 0 && Math.abs(choice.midi - prior.midi) === 1) cost -= 0.55 * tense
           // no fifths or octaves in parallel with the lead
           const was = Math.abs(prior.midi - leadWas) % 12
           const is = Math.abs(choice.midi - leadIs) % 12
@@ -266,6 +304,7 @@ export function harmonizeChoir({
     return voices.map((voice) => parallel(lead, leadKey, keyOf(voice.body), voice.harmony))
   }
   const lift = clamp01(harmony.lift)
+  const tension = clamp01(harmony.tension)
   const sides = sidesOf(placementOf(harmony), voices.length)
   const leadNotes = lead.notes.map(([midi]) => midi)
   const placed = { below: 0, above: 0 }
@@ -281,6 +320,7 @@ export function harmonizeChoir({
       random,
       chords,
       lift,
+      tension,
     })
     nearest[side] = line.notes.map(([midi]) => midi)
     return line

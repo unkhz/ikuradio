@@ -14,9 +14,9 @@ import { readAt, wanderAt, type Envelope, type Phase } from './envelope.js'
 
 /** The numeric settings a Tide may move, each on its Facet (and part, for part-scoped Facets). */
 export type Moves =
-  | { facet: 'melody'; part: 'verse' | 'chorus' | 'bridge'; setting: 'ceiling' | 'span' | 'travel' | 'bounce' | 'leap' }
-  | { facet: 'progression'; part: 'verse' | 'chorus' | 'bridge'; setting: 'clarity' | 'grounding' }
-  | { facet: 'harmony'; part?: undefined; setting: 'lift' }
+  | { facet: 'melody'; part: 'verse' | 'chorus' | 'bridge'; setting: 'ceiling' | 'span' | 'travel' | 'bounce' | 'leap' | 'blue' | 'swing' | 'push' }
+  | { facet: 'progression'; part: 'verse' | 'chorus' | 'bridge'; setting: 'clarity' | 'grounding' | 'color' }
+  | { facet: 'harmony'; part?: undefined; setting: 'lift' | 'tension' }
   | { facet: 'lyrics'; part: 'verse' | 'chorus'; setting: 'wordiness' }
 
 /** What an actions.ts exports: what the Tide moves, and its envelope. */
@@ -29,9 +29,14 @@ export const validRange: Record<Moves['setting'], readonly [number, number]> = {
   travel: [0, 10],
   bounce: [0, 1],
   leap: [0, 1],
+  blue: [0, 1],
+  swing: [0, 1],
+  push: [0, 1],
   clarity: [0, 1],
   grounding: [0, 1],
+  color: [0, 1],
   lift: [0, 1],
+  tension: [0, 1],
   wordiness: [0, 1],
 }
 

@@ -26,19 +26,20 @@ export const benches: Record<string, (input: Input, context: { records: readonly
     return { ...answer, bench: { asked: tempo ?? answer.born.tempo, settled: answer.born.tempo } }
   },
 
-  // the tune evolved so many Songs, each phrase's notes named in the mode chosen (optionally shaped by bounce)
+  // the tune evolved so many Songs, each phrase's notes named in the mode chosen (optionally shaped by bounce & push)
   tune: (input) => {
     const songs = Math.floor(number(input.songs, 6, 0, 40))
     const mode = (typeof input.mode === 'string' && input.mode in modes ? input.mode : 'aeolian') as ModeName
     const bounce = number(input.bounce, 0, 0, 1)
+    const push = number(input.push, 0, 0, 1)
     const answer = tuneAnswer({ songs })
     const key = keyFor('female', mode)
     const last = answer.evolution.at(-1)!.tunes
     const shaped = Object.fromEntries(
       Object.entries(last).map(([part, phrases]) => [
         part,
-        bounce > 0
-          ? shapePhrases(phrases, bounce).map((p, i) => ({
+        bounce > 0 || push > 0
+          ? shapePhrases(phrases, bounce, push).map((p, i) => ({
               notes: p.notes.map(([d, b]): [number, number] => [d, b]),
               rest: p.rest,
               ...(p.reciting !== undefined ? { reciting: p.reciting } : {}),
@@ -57,18 +58,19 @@ export const benches: Record<string, (input: Input, context: { records: readonly
         })),
       ]),
     )
-    return { ...answer, bench: { songs, mode, bounce, profile: profileForBounce(bounce).name, shaped, names, midi } }
+    return { ...answer, bench: { songs, mode, bounce, push, profile: profileForBounce(bounce).name, shaped, names, midi } }
   },
 
-  // a line typed for a phrase of the tune, fitted as the Score would set it (optionally shaped by bounce); or the Song's age
+  // a line typed for a phrase of the tune, fitted as the Score would set it (optionally shaped by bounce & push); or the Song's age
   score: async (input, { tempo }) => {
     const rate = 6
     if (input.iteration !== undefined) return ageLine(Math.floor(number(input.iteration, 1, 1, 1e9)), spacing(tempo, rate))
     const index = Math.floor(number(input.index, 0, 0, firstTune.verse.length - 1))
     const bounce = number(input.bounce, 0, 0, 1)
+    const push = number(input.push, 0, 0, 1)
     const base = firstTune.verse[index]!
-    const phrase = bounce > 0 ? shapePhrase(base, bounce, index) : base
-    return fittedLine(phrase, typeof input.text === 'string' ? input.text.slice(0, 400) : '', number(input.tempo, tempo, 20, 300), rate)
+    const phrase = bounce > 0 || push > 0 ? shapePhrase(base, bounce, index, push) : base
+    return fittedLine(phrase, typeof input.text === 'string' ? input.text.slice(0, 400) : '', number(input.tempo, tempo, 20, 300), rate, push)
   },
 
   // a line typed for a part's line, against how many syllables the part would ask of it at a wordiness
@@ -83,16 +85,21 @@ export const benches: Record<string, (input: Input, context: { records: readonly
     return { count, typed: { text, syllables: syllablesOf(words), rough: words.some((word) => word.rough), words } }
   },
 
-  // the guide & real 3-voice choir a part's lines would make across the 5 continuous harmony/melody parameters (no MusicGen)
+  // the guide & real 3-voice choir a part's lines would make across all 10 continuous harmony/melody parameters (no MusicGen)
   beds: (input, { records, arrangementsDir, tempo }) =>
     bedsAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.part === 'string' ? input.part : undefined, {
       mode: (typeof input.mode === 'string' && input.mode in modes ? input.mode : 'aeolian') as ModeName,
       ending: input.ending === 'full' || input.ending === 'half' ? input.ending : undefined,
       clarity: number(input.clarity, 0, 0, 1),
       grounding: number(input.grounding, 0, 0, 1),
+      color: number(input.color, 0, 0, 1),
       lift: number(input.lift, 0, 0, 1),
+      tension: number(input.tension, 0, 0, 1),
       bounce: number(input.bounce, 0, 0, 1),
       leap: number(input.leap, 0, 0, 1),
+      blue: number(input.blue, 0, 0, 1),
+      swing: number(input.swing, 0, 0, 1),
+      push: number(input.push, 0, 0, 1),
       seed: Math.floor(number(input.seed, 0, 0, 10000)),
       includeExamples: false,
     }),

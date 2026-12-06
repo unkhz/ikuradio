@@ -15,6 +15,7 @@ import {
   chordPitchClasses,
   chromaticCounterpoint,
   chromaticSteps,
+  colorizeSpecs,
   diatonicToChromaticSpecs,
   mod12,
   nearestScaleDegree,
@@ -119,6 +120,9 @@ export type ChordFunction = 'home' | 'away' | 'tension'
 /** Triad quality when a chord steps outside the 7-note mode (chromatic, tonicized, or modulated). */
 export type ChordQuality = 'major' | 'minor' | 'diminished' | 'augmented'
 
+/** Optional jazz/blues chord extension added when harmonic `color` rises above 0. */
+export type ChordExtension = '7' | 'maj7' | 'min7' | 'm7b5' | '6' | '9' | 'maj9' | 'min9'
+
 /** Which semitone idiom a chromatic progression favors. */
 export type ChromaticFlavor = 'approach' | 'descent' | 'climb' | 'roam'
 
@@ -138,11 +142,13 @@ export type GuideChord = {
   semitone?: number
   /** Triad quality for chromatic/tonicized/modulated chords. */
   quality?: ChordQuality
+  /** Optional jazz/blues extension (`7`, `maj7`, `min7`, `m7b5`, `6`, `9`, `maj9`, `min9`). */
+  extension?: ChordExtension
   /** Lower voice offset in semitones from `frameTonic` (57), when chromatic/tonicized/modulated. */
   bassSemitone?: number
   /** Upper voice offset in semitones from `frameTonic` (57), when chromatic/tonicized/modulated. */
   upperSemitone?: number
-  /** Optional leading-tone/approach pitch offset (semitones from `frameTonic`) exposed in the guide for key changes. */
+  /** Optional leading-tone/approach/7th pitch offset (semitones from `frameTonic`) exposed in the guide. */
   leadSemitone?: number
   /** Active tonal center in semitones above Song tonic (`0` = home, `1..11` = tonicized/modulated center). */
   center?: number
@@ -246,7 +252,7 @@ export function changePoints(syllables: readonly TimedSyllable[], beats: number,
 const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFinite(x) ? x! : 0))
 
 /** What moving from one chord's root to the next costs: by a fourth or fifth, by step, to its relative, or staying. */
-function moveCost(a: number, b: number, clarity = 0): number {
+function moveCost(a: number, b: number, clarity = 0, color = 0): number {
   const d = (((b - a) % 7) + 7) % 7
   let cost = d === 3 || d === 4 ? 0.3 : d === 1 || d === 6 ? 0.6 : d === 2 || d === 5 ? 0.7 : 2.5
   if (a === 4 && b === 0) cost -= 0.2
@@ -259,6 +265,15 @@ function moveCost(a: number, b: number, clarity = 0): number {
     if (a !== b && (a === 0 || a === 3 || a === 4) && (b === 0 || b === 3 || b === 4)) {
       cost -= 0.2 * clarity
     }
+  }
+  if (color > 0) {
+    // Jazz circle-of-fifths motion (iii -> vi -> ii -> V -> I) and blues retrogressions (V -> IV -> I)
+    if (a === 1 && b === 4) cost -= 0.65 * color
+    if (a === 5 && b === 1) cost -= 0.45 * color
+    if (a === 2 && b === 5) cost -= 0.35 * color
+    if (a === 4 && b === 3) cost -= 0.5 * color
+    if (a === 3 && b === 0) cost -= 0.45 * color
+    if (a === 0 && b === 3) cost -= 0.25 * color
   }
   return cost
 }
@@ -297,6 +312,8 @@ export type Progression = {
   clarity?: number
   /** 0..1 accompaniment voicing directness (0 = 16th-c. chorale counterpoint, 1 = grounded root-position block triads). */
   grounding?: number
+  /** 0..1 blues/jazz harmonic color (0 = triads, 0.5 = 7ths & ii-V-I, 1 = dom7 I7/IV7, 9ths, tritone-sub & blues turnarounds). */
+  color?: number
 }
 
 /** How a section's chords are chosen unless a Perspective says otherwise: roaming, as the guide always has. */
@@ -344,10 +361,22 @@ export function chordPath(
   const known = progression.style === 'known' ? progression.known?.roots : undefined
   if (known?.length) return laidByPlace(count, known, fixed)
   const clarity = clamp01(progression.clarity)
+  const color = clamp01(progression.color)
+  if (color >= 0.45 && ending === 'full' && count >= 4) {
+    // At higher harmonic color, open cadences to blues V -> IV -> I turnarounds or jazz ii -> V -> I
+    const cadRoll = random()
+    const bluesShare = 0.35 * color * (0.5 + 0.7 * clarity)
+    if (cadRoll < bluesShare) {
+      fixed.set(count - 3, 4)
+      fixed.set(count - 2, 3)
+    } else if (cadRoll < bluesShare + 0.45 * color && (!mode || stable(1, mode) || color >= 0.6)) {
+      fixed.set(count - 3, 1)
+    }
+  }
   const secondaryPenalty = (root: number) => {
     if (clarity <= 0) return 0
     if (root === 2) return 2.6 * clarity
-    if (root === 1) return 2.1 * clarity
+    if (root === 1) return 2.1 * clarity * (1 - 0.55 * color)
     if (root === 6) return 2.2 * clarity
     if (root === 5) return 1.2 * clarity
     return 0
@@ -369,7 +398,7 @@ export function chordPath(
       : arcWeight * Math.abs(distance[root]! - target(i)) +
         secondaryPenalty(root) +
         pull(i, root) +
-        (mode && !stable(root, mode) ? guideCosts.unstable : 0)
+        (mode && !stable(root, mode) ? guideCosts.unstable * (1 - 0.55 * color) : 0)
   const weight = (cost: number) => (Number.isFinite(cost) ? Math.exp(-cost / progression.temperature) : 0)
   // forward: how well each root can be reached at each chord
   const forward: number[][] = []
@@ -379,7 +408,7 @@ export function chordPath(
         const here = weight(node(i, r))
         if (i === 0) return here
         let sum = 0
-        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r, clarity))
+        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r, clarity, color))
         return sum * here
       }),
     )
@@ -393,7 +422,7 @@ export function chordPath(
   }
   const roots = new Array<number>(count)
   roots[count - 1] = pick(forward[count - 1]!)
-  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity))))
+  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity, color))))
   return roots
 }
 
@@ -589,7 +618,9 @@ export function composeGuide({
   const spans = points.map((at, i) => ({ at, beats: (points[i + 1] ?? beats) - at }))
   const shift = progression?.shift ? mod12(progression.shift) : 0
   const needsPivot = ending === 'half' && nextShift !== undefined && mod12(nextShift) !== shift
-  const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot
+  const color = clamp01(progression?.color)
+  const clarity = clamp01(progression?.clarity)
+  const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot || color > 0
 
   const grounding = clamp01(progression?.grounding)
   if (isChromatic) {
@@ -603,8 +634,9 @@ export function composeGuide({
               mode,
             )
     if (shift !== 0) specs = shiftChords(specs, shift)
+    if (color > 0) specs = colorizeSpecs(specs, { mode, color, clarity, ending: needsPivot ? 'half' : ending, random })
     if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
-    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding)
+    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding, color)
     const chords: GuideChord[] = spans.map((span, i) => {
       const spec = specs[i]!
       const root = nearestScaleDegree(spec.semitone, mode)
@@ -618,6 +650,7 @@ export function composeGuide({
         function: spec.function,
         semitone: spec.semitone,
         quality: spec.quality,
+        ...(spec.extension ? { extension: spec.extension } : {}),
         bassSemitone: bass[i]!,
         upperSemitone: upper[i]!,
         ...(lead[i] !== undefined ? { leadSemitone: lead[i]! } : {}),

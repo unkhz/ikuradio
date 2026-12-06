@@ -153,14 +153,23 @@ export const usualVoice: VoiceTone = {
   morph: 0.15,
 }
 
-/** How high, bouncy, and hooky a part's melody is. */
-export type Melody = { ceiling: number; span: number; travel: number; bounce?: number; leap?: number }
+/** How high, bouncy, hooky, blue, swung, and pushed a part's melody is. */
+export type Melody = {
+  ceiling: number
+  span: number
+  travel: number
+  bounce?: number
+  leap?: number
+  blue?: number
+  swing?: number
+  push?: number
+}
 
 /** How wordy a part's lines are. */
 export type Lyrics = { wordiness: number }
 
-/** The melody as the writer always wrote it: the weightiest word two steps below the top, stepwise legato phrasing. */
-export const usualMelody: Melody = { ceiling: 2, span: 0, travel: 0, bounce: 0, leap: 0 }
+/** The melody as the writer always wrote it: the weightiest word two steps below the top, stepwise straight legato phrasing. */
+export const usualMelody: Melody = { ceiling: 2, span: 0, travel: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0 }
 
 /** The words as the song always wrote them. */
 export const usualLyrics: Lyrics = { wordiness: 0.5 }
@@ -174,7 +183,7 @@ export function defaults(choirSize: number): Settings {
   return {
     development: { ornaments: 1, steps: 1 },
     choir: { size: choirSize, verses: false },
-    harmony: { ...traditional, lift: 0 },
+    harmony: { ...traditional, lift: 0, tension: 0 },
     humanness: { scale: 1 },
     'bridge-singers': { humming: 0.5, choir: false },
     'bridge-voice': {},
@@ -182,9 +191,9 @@ export function defaults(choirSize: number): Settings {
     'verse-tune': { unfamiliar: false },
     drift: { letGo: 1 },
     progression: {
-      verse: { ...roaming, clarity: 0, grounding: 0 },
-      chorus: { ...roaming, clarity: 0, grounding: 0 },
-      bridge: { ...roaming, clarity: 0, grounding: 0 },
+      verse: { ...roaming, clarity: 0, grounding: 0, color: 0 },
+      chorus: { ...roaming, clarity: 0, grounding: 0, color: 0 },
+      bridge: { ...roaming, clarity: 0, grounding: 0, color: 0 },
     },
     melody: { verse: { ...usualMelody }, chorus: { ...usualMelody }, bridge: { ...usualMelody } },
     lyrics: { verse: { ...usualLyrics }, chorus: { ...usualLyrics } },

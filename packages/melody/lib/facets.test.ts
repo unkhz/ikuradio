@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import {
   RHYTHM_PROFILES,
+  bluePitchClasses,
+  chordPitchClasses,
+  chordsHeard,
   composeGuide,
   degreeToMidi,
   firstTune,
@@ -8,17 +11,22 @@ import {
   fitToCount,
   growOnReciting,
   harmonizeChoir,
+  inTurnsPitches,
   keyFor,
   modes,
   placementOf,
   profileForBounce,
+  pushedStrength,
   roaming,
   setLine,
   shapePhrase,
   shapePhrases,
   spacing,
   standing,
+  swingNotes,
+  swingScore,
   traditional,
+  warpBeat,
   writeOverGuide,
   writeOverGuideChromatic,
   wrongness,
@@ -357,5 +365,247 @@ describe('melodic hookiness & triadic leaps (melody.leap)', () => {
       expect(m).toBeGreaterThanOrEqual(55)
       expect(m).toBeLessThanOrEqual(76)
     }
+  })
+})
+
+describe('blues/jazz harmonic color (progression.color)', () => {
+  it('adds 7th/9th extensions, dominant I7/IV7 blues color, and exposes 7ths in MusicGen guide turns', () => {
+    const syllables = sampleTimed(4, 8)
+    const measureColor = (color: number, clarity = 0.5) => {
+      let extended = 0
+      let domOnIorIV = 0
+      let leadExposed = 0
+      let total = 0
+      for (let t = 0; t < 25; t++) {
+        const guide = composeGuide({
+          syllables,
+          beats: 32,
+          bpm: 100,
+          mode: modes.ionian,
+          ending: 'full',
+          random: wrongness(`color-test:${color}:${clarity}:${t}`),
+          progression: { ...roaming, clarity, color },
+        })
+        for (const ch of guide.chords) {
+          total++
+          if (ch.extension) extended++
+          if ((ch.semitone === 0 || ch.semitone === 5) && (ch.extension === '7' || ch.extension === '9')) domOnIorIV++
+          if (ch.leadSemitone !== undefined) leadExposed++
+          const pcs = chordPitchClasses(ch, modes.ionian, 57)
+          if (ch.extension) expect(pcs.length).toBeGreaterThanOrEqual(4)
+        }
+        // Verify inTurnsPitches conserves total beats cleanly with 3-step bass -> 3rd -> 7th articulation
+        const turns = inTurnsPitches(guide, { tonic: 57, mode: modes.ionian }, 100)
+        const lowerSum = turns.lower.reduce((s, [, b]) => s + b, 0)
+        const upperSum = turns.upper.reduce((s, [, b]) => s + b, 0)
+        expect(Math.abs(lowerSum - 32)).toBeLessThan(1e-6)
+        expect(Math.abs(upperSum - 32)).toBeLessThan(1e-6)
+      }
+      return {
+        extShare: extended / total,
+        domIorIVShare: domOnIorIV / total,
+        leadShare: leadExposed / total,
+      }
+    }
+
+    const triadic = measureColor(0)
+    const jazzy = measureColor(0.5, 0.2)
+    const bluesy = measureColor(0.95, 0.85)
+
+    expect(triadic.extShare).toBe(0)
+    expect(jazzy.extShare).toBeGreaterThan(0.5)
+    expect(bluesy.extShare).toBeGreaterThan(0.8)
+    expect(bluesy.domIorIVShare).toBeGreaterThan(0.25)
+    expect(bluesy.leadShare).toBeGreaterThan(0.7)
+  })
+})
+
+describe('choir tension & guide-tone shells (harmony.tension)', () => {
+  it('opens choir voicings to chord-tone 7ths, 9ths, and 3rd+b7 tritone shells as tension rises', () => {
+    const syllables = sampleTimed(2, 8)
+    const leadKey = keyFor('female', 'ionian')
+    const voices = [
+      { body: 'female' as const, harmony: -2 },
+      { body: 'male' as const, harmony: -4 },
+    ]
+    const measureTension = (tension: number) => {
+      let colorIntervals = 0
+      let total = 0
+      for (let t = 0; t < 15; t++) {
+        const guide = composeGuide({
+          syllables,
+          beats: 16,
+          bpm: 96,
+          mode: modes.ionian,
+          ending: 'full',
+          random: wrongness(`tension-guide:${t}`),
+          progression: { ...roaming, color: 0.9, clarity: 0.5 },
+        })
+        const midi = writeOverGuideChromatic({
+          syllables,
+          guide,
+          mode: modes.ionian,
+          tonic: leadKey.tonic,
+          lowMidi: 57,
+          highMidi: 76,
+          random: wrongness(`tension-lead:${t}`),
+          closes: true,
+        })
+        const lead = {
+          bpm: 96,
+          lyrics: 'test',
+          notes: midi.map((m): [number, number] => [m, 1]),
+        }
+        const chords = chordsHeard(guide, modes.ionian, { offset: 0, bpm: 96, lineBpm: 96 })
+        const scores = harmonizeChoir({
+          lead,
+          leadKey,
+          frame: leadKey,
+          keyOf: (b) => keyFor(b, 'ionian'),
+          voices,
+          harmony: { ...traditional, tension },
+          random: wrongness(`tension-choir:${tension}:${t}`),
+          chords,
+        })
+        for (const s of scores) {
+          for (let i = 0; i < s.notes.length; i++) {
+            const [m] = s.notes[i]!
+            const [lm] = lead.notes[i]!
+            if (m <= 0 || lm <= 0) continue
+            total++
+            const apart = Math.abs(m - lm) % 12
+            if (apart === 2 || apart === 6 || apart === 10 || apart === 11) colorIntervals++
+          }
+        }
+      }
+      return colorIntervals / total
+    }
+
+    const triadic = measureTension(0)
+    const jazzy = measureTension(0.95)
+    expect(triadic).toBe(0)
+    expect(jazzy).toBeGreaterThan(0.18)
+  })
+})
+
+describe('blue-note melodic inflection (melody.blue)', () => {
+  it('increases b3, b5, and b7 blue-note usage over major/blues guides while staying within compass', () => {
+    const syllables = sampleTimed(2, 8)
+    const leadKey = keyFor('female', 'ionian')
+    const blues = new Set(bluePitchClasses(leadKey.tonic))
+
+    const measureBlue = (blue: number) => {
+      let blueNotes = 0
+      let total = 0
+      for (let t = 0; t < 20; t++) {
+        const guide = composeGuide({
+          syllables,
+          beats: 16,
+          bpm: 96,
+          mode: modes.ionian,
+          ending: 'full',
+          random: wrongness(`blue-guide:${t}`),
+          progression: { ...roaming, color: 0.85, clarity: 0.7 },
+        })
+        const midi = writeOverGuideChromatic({
+          syllables,
+          guide,
+          mode: modes.ionian,
+          tonic: leadKey.tonic,
+          lowMidi: 57,
+          highMidi: 76,
+          random: wrongness(`blue-mel:${t}`),
+          closes: true,
+          blue,
+        })
+        for (const m of midi) {
+          expect(m).toBeGreaterThanOrEqual(57)
+          expect(m).toBeLessThanOrEqual(76)
+          total++
+          if (blues.has(((m % 12) + 12) % 12)) blueNotes++
+        }
+      }
+      return blueNotes / total
+    }
+
+    const straight = measureBlue(0)
+    const bluesy = measureBlue(0.95)
+    expect(bluesy).toBeGreaterThan(straight + 0.12)
+  })
+})
+
+describe('continuous swing warping (melody.swing)', () => {
+  it('warps off-beat eighths from 50/50 to 67/33 while keeping barlines exact and respecting pace floor', () => {
+    expect(warpBeat(0, 1)).toBe(0)
+    expect(warpBeat(1, 1)).toBe(1)
+    expect(warpBeat(0.5, 0)).toBeCloseTo(0.5, 6)
+    expect(warpBeat(0.5, 0.5)).toBeCloseTo(0.5833, 3)
+    expect(warpBeat(0.5, 1)).toBeCloseTo(2 / 3, 4)
+
+    const straight: [number, number][] = [
+      [60, 0.5],
+      [62, 0.5],
+      [64, 0.5],
+      [65, 0.5],
+      [67, 1.0],
+      [0, 1.0],
+    ]
+    const swung = swingNotes(straight, 1)
+    expect(swung[0]![1]).toBeCloseTo(0.6667, 3)
+    expect(swung[1]![1]).toBeCloseTo(0.3333, 3)
+    expect(swung[4]![1]).toBeCloseTo(1.0, 4)
+    expect(swung.reduce((s, [, b]) => s + b, 0)).toBeCloseTo(4.0, 4)
+
+    // Pace safety: if minBeats = 0.45, upbeat eighth never shrinks below 0.45
+    const safe = swingScore({ bpm: 120, lyrics: 'a b c d e', notes: straight }, 1, 0.45)
+    for (const [m, b] of safe.notes) {
+      if (m > 0) expect(b).toBeGreaterThanOrEqual(0.45 - 1e-4)
+    }
+    expect(safe.notes.reduce((s, [, b]) => s + b, 0)).toBeCloseTo(4.0, 4)
+  })
+})
+
+describe('syncopated anticipation (melody.push)', () => {
+  it('increases off-beat syncopated entries while preserving note counts, bar alignment, and word fitting', () => {
+    expect(pushedStrength(14, 1)).toBeGreaterThan(pushedStrength(0, 1))
+    expect(pushedStrength(6, 1)).toBeGreaterThan(pushedStrength(8, 1))
+
+    const syncopatedTieShare = (phrases: typeof firstTune.verse) => {
+      let ties = 0
+      let total = 0
+      for (const p of phrases) {
+        let at = 0
+        for (const [, b] of p.notes) {
+          total++
+          if (Math.abs((at % 1) - 0.5) < 1e-6 && b >= 1.0 - 1e-6) ties++
+          at += b
+        }
+      }
+      return ties / total
+    }
+
+    const baseVerse = firstTune.verse
+    const pushedVerse = shapePhrases(baseVerse, 0, 0.9)
+    expect(pushedVerse).toHaveLength(baseVerse.length)
+    for (let i = 0; i < baseVerse.length; i++) {
+      expect(pushedVerse[i]!.notes).toHaveLength(baseVerse[i]!.notes.length)
+      const total = pushedVerse[i]!.notes.reduce((s, [, b]) => s + b, 0) + pushedVerse[i]!.rest
+      expect(total % 4).toBe(0)
+      for (const [, b] of pushedVerse[i]!.notes) expect(isSixteenth(b)).toBe(true)
+    }
+    expect(syncopatedTieShare(pushedVerse)).toBeGreaterThan(syncopatedTieShare(baseVerse) + 0.1)
+
+    // Also test fitBars with push placing stressed syllables onto anticipation slots cleanly
+    const words = [
+      { stresses: [0, 1] },
+      { stresses: [0, 1] },
+      { stresses: [0, 1] },
+      { stresses: [0, 1] },
+    ]
+    const straightFit = fitBars(baseVerse[0]!, words, 1, 0)!
+    const pushedFit = fitBars(pushedVerse[0]!, words, 1, 0.9)!
+    expect(straightFit).toBeDefined()
+    expect(pushedFit).toBeDefined()
+    expect(pushedFit.notes).toHaveLength(8)
   })
 })

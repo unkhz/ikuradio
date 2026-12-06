@@ -5,7 +5,10 @@
 
 import {
   RHYTHM_PROFILES,
+  bluePitchClasses,
   bridgeBeats,
+  chordBassMidi,
+  chordUpperMidi,
   chorusHook,
   chordsHeard,
   composeGuide,
@@ -15,19 +18,24 @@ import {
   fitToCount,
   growOnReciting,
   harmonizeChoir,
+  isChromaticGuide,
   keyFor,
   modes,
+  nearestDegree,
   placementOf,
   profileForBounce,
   roaming,
   shapePhrases,
   spacing,
+  swingScore,
   timedLine,
   traditional,
   variations,
   vocalRange,
   writeOverGuide,
+  writeOverGuideChromatic,
   wrongness,
+  type GuideChord,
   type ModeName,
   type Phrase,
   type Score,
@@ -227,10 +235,10 @@ export function captionsOf(words: readonly Word[], notes: readonly (readonly [nu
 }
 
 /** A line fitted to its phrase: its words, the notes they stand on, the words set under them, and whether it fitted, grew, or did not. */
-export async function fittedLine(phrase: Phrase, line: string, tempo: number, rate: number) {
+export async function fittedLine(phrase: Phrase, line: string, tempo: number, rate: number, push = 0) {
   const words = await wordsOf(line)
   const k = spacing(tempo, rate)
-  const fit = fitToCount(phrase, forFit(words), k)
+  const fit = fitToCount(phrase, forFit(words), k, push)
   return {
     words,
     syllables: syllablesOf(words),
@@ -288,7 +296,7 @@ export const sampleRefrain = [
   'Singing the morning home again.',
 ]
 
-/** Curated parameter presets spanning solemn chorale to bright-upbeat carol (using core parameters only). */
+/** Curated parameter presets spanning solemn chorale, bright carol, smoky blues, and late-night jazz (using core parameters only). */
 export const harmonyPresets = [
   {
     id: 'solemn-chorale',
@@ -299,9 +307,14 @@ export const harmonyPresets = [
     ending: 'full' as const,
     clarity: 0,
     grounding: 0,
+    color: 0,
     lift: 0,
+    tension: 0,
     bounce: 0,
     leap: 0,
+    blue: 0,
+    swing: 0,
+    push: 0,
   },
   {
     id: 'warm-folk',
@@ -312,9 +325,14 @@ export const harmonyPresets = [
     ending: 'full' as const,
     clarity: 0.55,
     grounding: 0.5,
+    color: 0,
     lift: 0.5,
+    tension: 0,
     bounce: 0.34,
     leap: 0.4,
+    blue: 0,
+    swing: 0,
+    push: 0,
   },
   {
     id: 'bright-carol',
@@ -325,9 +343,14 @@ export const harmonyPresets = [
     ending: 'full' as const,
     clarity: 0.92,
     grounding: 0.9,
+    color: 0,
     lift: 0.85,
+    tension: 0,
     bounce: 0.67,
     leap: 0.82,
+    blue: 0,
+    swing: 0,
+    push: 0,
   },
   {
     id: 'dark-hymn',
@@ -338,9 +361,50 @@ export const harmonyPresets = [
     ending: 'half' as const,
     clarity: 0.2,
     grounding: 0.15,
+    color: 0,
     lift: 0,
+    tension: 0,
     bounce: 0.17,
     leap: 0.15,
+    blue: 0,
+    swing: 0,
+    push: 0,
+  },
+  {
+    id: 'smoky-blues',
+    title: 'Smoky blues',
+    note: 'Dominant I7/IV7/V7 color, b3/b5/b7 blue inflections, triplet swing, pushed off-beat phrasing, gritty choir shells.',
+    mode: 'mixolydian' as ModeName,
+    tempo: 88,
+    ending: 'full' as const,
+    clarity: 0.72,
+    grounding: 0.75,
+    color: 0.92,
+    lift: 0.25,
+    tension: 0.65,
+    bounce: 0.17,
+    leap: 0.35,
+    blue: 0.9,
+    swing: 0.85,
+    push: 0.75,
+  },
+  {
+    id: 'late-jazz',
+    title: 'Late-night jazz',
+    note: 'Extended 7th/9th ii–V–I & tritone-sub color, close choir guide-tone shells, pushed syncopation, warm jazz swing.',
+    mode: 'dorian' as ModeName,
+    tempo: 102,
+    ending: 'full' as const,
+    clarity: 0.18,
+    grounding: 0.35,
+    color: 0.88,
+    lift: 0.55,
+    tension: 0.92,
+    bounce: 0.34,
+    leap: 0.45,
+    blue: 0.55,
+    swing: 0.78,
+    push: 0.85,
   },
 ] as const
 
@@ -349,24 +413,52 @@ export type ChoirSampleOptions = {
   ending?: 'half' | 'full'
   clarity?: number
   grounding?: number
+  color?: number
   lift?: number
+  tension?: number
   bounce?: number
   leap?: number
+  blue?: number
+  swing?: number
+  push?: number
   seed?: number
 }
 
 const romanUpper = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const
 const romanLower = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii'] as const
+const chromaticUpper = ['I', 'bII', 'II', 'bIII', 'III', 'IV', 'bV', 'V', 'bVI', 'VI', 'bVII', 'VII'] as const
+const chromaticLower = ['i', 'bii', 'ii', 'biii', 'iii', 'iv', 'bv', 'v', 'bvi', 'vi', 'bvii', 'vii'] as const
 
-function chordLabel(root: number, mode: readonly number[]): { roman: string; quality: 'major' | 'minor' | 'dim' | 'aug' } {
-  const r = ((root % 7) + 7) % 7
+function extensionSuffix(ext: GuideChord['extension']): string {
+  if (!ext) return ''
+  if (ext === 'm7b5') return 'ø7'
+  if (ext === 'min7') return '7'
+  if (ext === 'min9') return '9'
+  return ext
+}
+
+function chordLabel(chord: GuideChord, mode: readonly number[]): { roman: string; quality: 'major' | 'minor' | 'dim' | 'aug' } {
+  const ext = chord.extension
+  if (chord.semitone !== undefined) {
+    const s = ((chord.semitone % 12) + 12) % 12
+    const q = chord.quality ?? 'minor'
+    const suffix = extensionSuffix(ext)
+    if (ext === 'm7b5') return { roman: `${chromaticLower[s]!}ø7`, quality: 'dim' }
+    if (q === 'major') return { roman: `${chromaticUpper[s]!}${suffix}`, quality: 'major' }
+    if (q === 'minor') return { roman: `${chromaticLower[s]!}${suffix}`, quality: 'minor' }
+    if (q === 'diminished') return { roman: `${chromaticLower[s]!}°${suffix}`, quality: 'dim' }
+    return { roman: `${chromaticUpper[s]!}+${suffix}`, quality: 'aug' }
+  }
+  const r = ((chord.root % 7) + 7) % 7
   const above = (steps: number) => (((mode[(r + steps) % 7]! - mode[r]!) % 12) + 12) % 12
   const third = above(2)
   const fifth = above(4)
-  if (third === 4 && fifth === 7) return { roman: romanUpper[r]!, quality: 'major' }
-  if (third === 3 && fifth === 7) return { roman: romanLower[r]!, quality: 'minor' }
-  if (third === 3 && fifth === 6) return { roman: `${romanLower[r]!}°`, quality: 'dim' }
-  return { roman: `${romanUpper[r]!}+`, quality: 'aug' }
+  const suffix = extensionSuffix(ext)
+  if (ext === 'm7b5') return { roman: `${romanLower[r]!}ø7`, quality: 'dim' }
+  if (third === 4 && fifth === 7) return { roman: `${romanUpper[r]!}${suffix}`, quality: 'major' }
+  if (third === 3 && fifth === 7) return { roman: `${romanLower[r]!}${suffix}`, quality: 'minor' }
+  if (third === 3 && fifth === 6) return { roman: `${romanLower[r]!}°${suffix}`, quality: 'dim' }
+  return { roman: `${romanUpper[r]!}+${suffix}`, quality: 'aug' }
 }
 
 function leadCompass(mode: ModeName, body: Singer): [number, number] {
@@ -392,9 +484,14 @@ async function buildSectionSample({
   ending = 'half',
   clarity = 0,
   grounding = 0,
+  color = 0,
   lift = 0,
+  tension = 0,
   bounce = 0,
   leap = 0,
+  blue = 0,
+  swing = 0,
+  push = 0,
   seed = 0,
 }: {
   partId: string
@@ -404,17 +501,22 @@ async function buildSectionSample({
   const clamp01 = (x: number) => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0))
   const cl = clamp01(clarity)
   const gr = clamp01(grounding)
+  const col = clamp01(color)
   const li = clamp01(lift)
+  const ten = clamp01(tension)
   const bo = clamp01(bounce)
   const lp = clamp01(leap)
+  const bl = clamp01(blue)
+  const sw = clamp01(swing)
+  const psh = clamp01(push)
   const sampleLines = ending === 'full' ? sampleRefrain : sampleVerse
-  const shaped = shapePhrases(phrases, bo)
+  const shaped = shapePhrases(phrases, bo, psh)
   const lineEntries: { offset: number; beats: number; rest: number; notes: [number, number][]; timed: ReturnType<typeof timedLine> }[] = []
   let at = 0
   for (const [i, line] of sampleLines.entries()) {
     const phrase = shaped[i]
     if (!phrase) break
-    const fitted = await fittedLine(phrase, line, tempo, 6)
+    const fitted = await fittedLine(phrase, line, tempo, 6, psh)
     const notes = fitted.fitted?.notes ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
     const rest = fitted.fitted?.rest ?? phrase.rest
     const lineTimed = timedLine(fitted.words.map(({ stresses, comma }) => ({ stresses, comma })), notes, at)
@@ -433,15 +535,17 @@ async function buildSectionSample({
     mode: modes[mode],
     ending,
     random: wrongness(`composer:guide${seedTag}`),
-    progression: { ...roaming, clarity: cl, grounding: gr },
+    progression: { ...roaming, clarity: cl, grounding: gr, color: col },
   })
 
   const leadKey = keyFor('female', mode)
   const frame = keyFor('female', mode)
   const [low, high] = leadCompass(mode, 'female')
+  const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
+  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
   const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey))
   const placement = placementOf({ placement: 'below', lift: li })
-  const harmony = { ...traditional, lift: li }
+  const harmony = { ...traditional, lift: li, tension: ten }
   const choirBodies: { name: string; body: Singer; harmony: number }[] =
     placement === 'above'
       ? [
@@ -455,33 +559,84 @@ async function buildSectionSample({
 
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
+  const useChromaticWriter = isChromaticGuide(guide) || bl > 0
+  const blueSet = new Set(bluePitchClasses(leadKey.tonic))
   let from: number | undefined
+  let fromMidi: number | undefined
   let repeatMoves = 0
   let triadLeapMoves = 0
   let totalMoves = 0
+  let blueCount = 0
+  let soundingLead = 0
+  let tensionIntervals = 0
+  let totalHarmIntervals = 0
+  let pushedTies = 0
+  let totalStraightNotes = 0
 
   for (const [i, entry] of lineEntries.entries()) {
-    const degrees = writeOverGuide({
-      syllables: entry.timed,
-      guide,
-      low,
-      high,
-      random: wrongness(`composer:melody${seedTag}:${i}`),
-      semitones,
-      from,
-      closes: i === lineEntries.length - 1,
-      leap: lp,
-    })
-    for (let j = 1; j < degrees.length; j++) {
-      totalMoves++
-      const diff = Math.abs(degrees[j]! - degrees[j - 1]!)
-      if (diff === 0) repeatMoves++
-      if (diff >= 2 && diff <= 4) triadLeapMoves++
+    let cursor = 0
+    for (const [, beats] of entry.notes) {
+      totalStraightNotes++
+      if (Math.abs((cursor % 1) - 0.5) < 1e-6 && beats >= 1.0 - 1e-6) pushedTies++
+      cursor += beats
     }
-    from = degrees.at(-1)
-    const lineScoreNotes: [number, number][] = entry.notes.map(([, beats], idx): [number, number] => [degreeToMidi(degrees[idx] ?? 0, leadKey), beats])
+
+    let midiPitches: number[]
+    if (useChromaticWriter) {
+      midiPitches = writeOverGuideChromatic({
+        syllables: entry.timed,
+        guide,
+        mode: modes[mode],
+        tonic: leadKey.tonic,
+        lowMidi,
+        highMidi,
+        random: wrongness(`composer:melody${seedTag}:${i}`),
+        fromMidi,
+        closes: i === lineEntries.length - 1,
+        leap: lp,
+        blue: bl,
+        push: psh,
+      })
+      fromMidi = midiPitches.at(-1)
+      from = fromMidi !== undefined ? nearestDegree(fromMidi, leadKey) : from
+      for (let j = 1; j < midiPitches.length; j++) {
+        totalMoves++
+        const diff = Math.abs(midiPitches[j]! - midiPitches[j - 1]!)
+        if (diff === 0) repeatMoves++
+        if (diff >= 3 && diff <= 7) triadLeapMoves++
+      }
+    } else {
+      const degrees = writeOverGuide({
+        syllables: entry.timed,
+        guide,
+        low,
+        high,
+        random: wrongness(`composer:melody${seedTag}:${i}`),
+        semitones,
+        from,
+        closes: i === lineEntries.length - 1,
+        leap: lp,
+      })
+      for (let j = 1; j < degrees.length; j++) {
+        totalMoves++
+        const diff = Math.abs(degrees[j]! - degrees[j - 1]!)
+        if (diff === 0) repeatMoves++
+        if (diff >= 2 && diff <= 4) triadLeapMoves++
+      }
+      from = degrees.at(-1)
+      midiPitches = degrees.map((d) => degreeToMidi(d, leadKey))
+      fromMidi = midiPitches.at(-1)
+    }
+
+    for (const m of midiPitches) {
+      soundingLead++
+      if (blueSet.has(((m % 12) + 12) % 12)) blueCount++
+    }
+
+    const lineScoreNotes: [number, number][] = entry.notes.map(([, beats], idx): [number, number] => [midiPitches[idx] ?? leadKey.tonic, beats])
     if (entry.rest > 0) lineScoreNotes.push([0, entry.rest])
-    const lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
+    let lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
+    if (sw > 0) lineScore = swingScore(lineScore, sw, ((tempo / 60) / 6) * 1.15)
     const chords = chordsHeard(guide, modes[mode], { offset: entry.offset, bpm: tempo, lineBpm: tempo })
     const harmonized = harmonizeChoir({
       lead: lineScore,
@@ -493,23 +648,37 @@ async function buildSectionSample({
       random: wrongness(`composer:harmony${seedTag}:${i}`),
       chords,
     })
-    leadNotes.push(...lineScoreNotes)
+    leadNotes.push(...lineScore.notes)
     harmonized.forEach((score, v) => {
+      for (let nIdx = 0; nIdx < score.notes.length; nIdx++) {
+        const [hm] = score.notes[nIdx]!
+        const [lm] = lineScore.notes[nIdx] ?? [0]
+        if (hm > 0 && lm > 0) {
+          totalHarmIntervals++
+          const apart = Math.abs(hm - lm) % 12
+          if (apart === 2 || apart === 6 || apart === 10 || apart === 11) tensionIntervals++
+        }
+      }
       harmNotes[v]!.push(...score.notes.map(([m, b]): [number, number] => [m, b]))
     })
   }
 
   const annotatedChords = guide.chords.map((chord) => ({
     ...chord,
-    ...chordLabel(chord.root, modes[mode]),
+    ...chordLabel(chord, modes[mode]),
   }))
   const primaryCount = annotatedChords.filter((c) => {
     const r = ((c.root % 7) + 7) % 7
     return r === 0 || r === 3 || r === 4
   }).length
   const minorCount = annotatedChords.filter((c) => c.quality === 'minor').length
+  const extendedCount = annotatedChords.filter((c) => Boolean(c.extension)).length
   let rootBass = 0
   for (const c of guide.chords) {
+    if (c.semitone !== undefined && c.bassSemitone !== undefined) {
+      if ((((c.bassSemitone - c.semitone) % 12) + 12) % 12 === 0) rootBass++
+      continue
+    }
     let cursor = 0
     for (const [deg, b] of guide.lower) {
       if (cursor <= c.at + 1e-6 && cursor + b > c.at + 1e-6) {
@@ -528,6 +697,14 @@ async function buildSectionSample({
   const usedPhrases = shaped.slice(0, lineEntries.length)
   const avgHold = usedPhrases.reduce((s, p) => s + p.notes.at(-1)![1], 0) / Math.max(1, usedPhrases.length)
   const avgRest = usedPhrases.reduce((s, p) => s + p.rest, 0) / Math.max(1, usedPhrases.length)
+  const swingPct = Math.round((0.5 + sw / 6) * 100)
+
+  const guideLowerMidi: [number, number][] = isChromaticGuide(guide)
+    ? guide.chords.map((c): [number, number] => [chordBassMidi(c, modes[mode], frame.tonic), c.beats])
+    : guide.lower.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
+  const guideUpperMidi: [number, number][] = isChromaticGuide(guide)
+    ? guide.chords.map((c): [number, number] => [chordUpperMidi(c, modes[mode], frame.tonic), c.beats])
+    : guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
 
   return {
     guide: {
@@ -545,7 +722,7 @@ async function buildSectionSample({
       ending,
       profile: profileForBounce(bo).name,
       placement,
-      params: { clarity: cl, grounding: gr, lift: li, bounce: bo, leap: lp, seed },
+      params: { clarity: cl, grounding: gr, color: col, lift: li, tension: ten, bounce: bo, leap: lp, blue: bl, swing: sw, push: psh, seed },
       voices: [
         { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
         ...choirBodies.map((voice, v) => ({
@@ -556,16 +733,21 @@ async function buildSectionSample({
         })),
       ],
       guideVoices: {
-        lower: guide.lower.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b]),
-        upper: guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b]),
+        lower: guideLowerMidi,
+        upper: guideUpperMidi,
       },
       metrics: {
         primaryPct: Math.round((100 * primaryCount) / Math.max(1, annotatedChords.length)),
         minorPct: Math.round((100 * minorCount) / Math.max(1, annotatedChords.length)),
+        extendedPct: Math.round((100 * extendedCount) / Math.max(1, annotatedChords.length)),
         rootBassPct: Math.round((100 * rootBass) / Math.max(1, annotatedChords.length)),
         passingFills: Math.max(0, guide.upper.length - guide.chords.length),
         repeatPct: Math.round((100 * repeatMoves) / Math.max(1, totalMoves)),
         triadLeapPct: Math.round((100 * triadLeapMoves) / Math.max(1, totalMoves)),
+        bluePct: Math.round((100 * blueCount) / Math.max(1, soundingLead)),
+        tensionPct: Math.round((100 * tensionIntervals) / Math.max(1, totalHarmIntervals)),
+        pushPct: Math.round((100 * pushedTies) / Math.max(1, totalStraightNotes)),
+        swingRatio: `${swingPct}/${100 - swingPct}`,
         aboveLead,
         avgHold: Math.round(avgHold * 100) / 100,
         avgRest: Math.round(avgRest * 100) / 100,
@@ -601,9 +783,14 @@ export async function bedsAnswer(
         ending: options?.ending ?? (partId === undefined ? 'half' : asked?.ending ?? 'half'),
         clarity: options?.clarity ?? 0,
         grounding: options?.grounding ?? 0,
+        color: options?.color ?? 0,
         lift: options?.lift ?? 0,
+        tension: options?.tension ?? 0,
         bounce: options?.bounce ?? 0,
         leap: options?.leap ?? 0,
+        blue: options?.blue ?? 0,
+        swing: options?.swing ?? 0,
+        push: options?.push ?? 0,
         seed: options?.seed ?? 0,
       })
     : undefined
@@ -628,9 +815,14 @@ export async function bedsAnswer(
               ending: preset.ending,
               clarity: preset.clarity,
               grounding: preset.grounding,
+              color: preset.color,
               lift: preset.lift,
+              tension: preset.tension,
               bounce: preset.bounce,
               leap: preset.leap,
+              blue: preset.blue,
+              swing: preset.swing,
+              push: preset.push,
               seed: 1,
             })
             return {

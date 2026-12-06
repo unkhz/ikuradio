@@ -1,6 +1,6 @@
-// Shared rendering for Beds Learn & Edit: the 5-parameter harmony/melody/choir core,
-// Roman-numeral chord strip, multi-voice MIDI choir piano roll, live metrics, and
-// browser Web Audio choir-only audition controls (backed by audio.js).
+// Shared rendering for Beds Learn & Edit: the 10-parameter harmony/melody/choir core,
+// Roman-numeral chord strip (with 7th/9th/blues extensions), multi-voice MIDI choir piano roll,
+// live metrics, and browser Web Audio choir-only audition controls (backed by audio.js).
 
 const pitchLetters = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 const midiLabel = (midi) => `${pitchLetters[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`
@@ -16,14 +16,26 @@ const coreFacetDocs = [
   {
     name: 'progression.grounding',
     low: '0.0 · chorale inversions & upper passing fills',
-    high: '1.0 · root-position block triads',
+    high: '1.0 · root-position block chords',
     what: 'Shifts the two-voice guide from 16th-century inverted counterpoint (with legato passing tones) to direct, rooted accompaniment.',
+  },
+  {
+    name: 'progression.color',
+    low: '0.0 · pure triads & V → I cadences',
+    high: '1.0 · 7ths, 9ths, dom7 I7/IV7 & jazz/blues turnarounds',
+    what: 'Adds diatonic 7ths and ii–V–I motion mid-scale, opening into dominant I7/IV7 blues color, 9ths, backdoor bVII7, and tritone-sub bII7 cadences — exposing bass → 3rd → 7th in the hummed guide.',
   },
   {
     name: 'harmony.lift',
     low: '0.0 · church choir below lead',
     high: '1.0 · lifted above lead & agile voice-leading',
     what: 'Transitions choir placement from below (< 0.35) to alternating (0.35–0.71) to lifted above (>= 0.72) while easing contrary-motion drag.',
+  },
+  {
+    name: 'harmony.tension',
+    low: '0.0 · triadic 3rds / 5ths / 6ths / 8ves',
+    high: '1.0 · close jazz 7ths, 9ths & 3rd+b7 shells',
+    what: 'Opens choir voicing to chord-tone sevenths, ninths, and tritone guide-tone shells with half-step voice-leading rewards across chord changes.',
   },
   {
     name: 'melody.bounce',
@@ -37,16 +49,34 @@ const coreFacetDocs = [
     high: '1.0 · repeated hook notes & triad leaps',
     what: 'Rewards punchy repeated pitches (e.g. 3–3–3) and consonant chord-tone 3rd/4th/5th arpeggio leaps while keeping standing beats on-chord.',
   },
+  {
+    name: 'melody.blue',
+    low: '0.0 · strictly diatonic scale degrees',
+    high: '1.0 · b3 / b5 / b7 blue notes & chromatic approaches',
+    what: 'Opens MIDI-level writing to blue-scale inflections, relaxed tritone leaps, half-step enclosures into chord tones, and subtle vocal pitch scoop.',
+  },
+  {
+    name: 'melody.swing',
+    low: '0.0 · straight 50/50 eighths',
+    high: '1.0 · triplet 67/33 swing feel',
+    what: 'Warps off-beat eighths continuously from 0.50 toward 0.667 across lead and choir alike while keeping every downbeat, barline, and vocal pace ceiling exact.',
+  },
+  {
+    name: 'melody.push',
+    low: '0.0 · square downbeat entries',
+    high: '1.0 · syncopated off-beat anticipations',
+    what: 'Shifts accented notes and stressed syllables onto & of 2 and & of 4, tying across beats and barlines and harmonically anticipating incoming chords.',
+  },
 ]
 
 function drawCoreReference() {
   return el(
     'section',
     { className: 'block-section' },
-    el('h2', { textContent: 'The five harmony, counterpoint & melody parameters' }),
+    el('h2', { textContent: 'The ten harmony, counterpoint, choir & melody parameters' }),
     el('p', {
       className: 'facts',
-      textContent: 'All five are continuous normalized axes (0 to 1) that evolve independently across Songs via Tides and can also be set per section in an Arrangement.',
+      textContent: 'All ten are continuous normalized axes (0 to 1) that evolve independently across Songs via Tides and can also be set per section in an Arrangement.',
     }),
     el(
       'table',
@@ -174,7 +204,7 @@ function chordStripSvg(guide) {
           opacity: i === guide.furthest ? 1 : 0.74,
           stroke: i === guide.furthest ? 'var(--words)' : 'none',
         }),
-        svgElement('text', { x: x(chord.at) + 6, y: 29, fill: '#101015', 'font-size': 13, 'font-weight': 700 }, label),
+        svgElement('text', { x: x(chord.at) + (w < 34 ? 3 : 6), y: 29, fill: '#101015', 'font-size': w < 34 ? 10 : 12.5, 'font-weight': 700 }, label),
       ]
     }),
     svgElement('text', { x: 2, y: 60, fill: 'var(--dim)', 'font-size': 11 }, 'beat 0'),
@@ -254,11 +284,11 @@ function drawHarmonyStage(container, { guide, choir, heading = 'Harmony, melody 
     ? el(
         'div',
         { className: 'metrics-bar' },
-        el('span', { className: 'metric', textContent: `I/IV/V ${m.primaryPct}% (minor ${m.minorPct}%)` }),
+        el('span', { className: 'metric', textContent: `I/IV/V ${m.primaryPct}% · 7th/9th ${m.extendedPct ?? 0}%` }),
         el('span', { className: 'metric', textContent: `root bass ${m.rootBassPct}% · fills ${m.passingFills}` }),
-        el('span', { className: 'metric', textContent: `choir ${choir.placement} (${m.aboveLead} above lead)` }),
-        el('span', { className: 'metric', textContent: `rhythm ${choir.profile} · hold ${m.avgHold}b · rest ${m.avgRest}b` }),
-        el('span', { className: 'metric', textContent: `repeats ${m.repeatPct}% · triad leaps ${m.triadLeapPct}%` }),
+        el('span', { className: 'metric', textContent: `choir ${choir.placement} · shells ${m.tensionPct ?? 0}%` }),
+        el('span', { className: 'metric', textContent: `rhythm ${choir.profile} · swing ${m.swingRatio ?? '50/50'} · push ${m.pushPct ?? 0}%` }),
+        el('span', { className: 'metric', textContent: `blue ${m.bluePct ?? 0}% · hooks ${m.repeatPct + m.triadLeapPct}%` }),
         el('span', { className: 'metric', textContent: `${choir.mode} · ${choir.tempo} bpm · ${m.seconds}s` }),
       )
     : null

@@ -105,18 +105,27 @@ describe('the Tides', () => {
   it('are all records with an envelope that is one, never two on one setting of one part', async () => {
     const tides = await readTides()
     expect(tides.map((t) => t.slug)).toEqual([
+      'chorus-blue',
       'chorus-bounce',
       'chorus-ceiling',
       'chorus-clarity',
+      'chorus-color',
       'chorus-grounding',
       'chorus-leap',
+      'chorus-push',
+      'chorus-swing',
       'chorus-wordiness',
       'harmony-lift',
+      'harmony-tension',
+      'verse-blue',
       'verse-bounce',
       'verse-ceiling',
       'verse-clarity',
+      'verse-color',
       'verse-grounding',
       'verse-leap',
+      'verse-push',
+      'verse-swing',
       'verse-wordiness',
     ])
     for (const t of tides) expect(t.attack + t.hold + t.decay).toBeLessThanOrEqual(1)

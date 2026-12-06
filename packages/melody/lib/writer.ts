@@ -407,11 +407,17 @@ export function writeOverGuide({
   return drawn.at(-1)!
 }
 
+/** Blue-note pitch classes (b3, b5, b7) relative to `tonic` + tonal `center`. */
+export function bluePitchClasses(tonic: number, center = 0): readonly [number, number, number] {
+  const base = tonic + center
+  return [mod12(base + 3), mod12(base + 6), mod12(base + 10)]
+}
+
 /**
- * Chromatic melody writer over a chromatic, tonicized, or modulated TwoVoiceGuide:
- * chooses exact MIDI pitches within `[lowMidi, highMidi]` so the lead sings true
- * chromatic chord tones, half-step passing/approach tones, and key-modulated lines
- * without ever clashing against the Song's original 7-note scale.
+ * Chromatic melody writer over a chromatic, extended, tonicized, modulated, or blue-inflected
+ * TwoVoiceGuide: chooses exact MIDI pitches within `[lowMidi, highMidi]` so the lead sings true
+ * chromatic/extended chord tones, blue notes (b3/b5/b7), half-step approaches, and key-modulated
+ * lines without ever clashing against the Song's original 7-note scale.
  */
 export function writeOverGuideChromatic({
   syllables,
@@ -430,6 +436,8 @@ export function writeOverGuideChromatic({
   span = 0,
   travel = 0,
   leap = 0,
+  blue = 0,
+  push = 0,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -447,11 +455,15 @@ export function writeOverGuideChromatic({
   span?: number
   travel?: number
   leap?: number
+  blue?: number
+  push?: number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
   const c = writerCosts
   const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
+  const bl = Math.max(0, Math.min(1, Number.isFinite(blue) ? blue : 0))
+  const psh = Math.max(0, Math.min(1, Number.isFinite(push) ? push : 0))
   const runLimit = lp >= 0.6 ? 4 : 3
   const pitches = Array.from({ length: Math.max(1, highMidi - lowMidi + 1) }, (_, k) => lowMidi + k)
   // Convert ceiling from scale steps (~1.7 semitones each) into semitone headroom
@@ -459,34 +471,78 @@ export function writeOverGuideChromatic({
   const usualCeilingSemi = Math.round(2 * 1.7)
   const middle = (lowMidi + highMidi) / 2 + (usualCeilingSemi - ceilingSemi) / 2
   const summitPull = (c.summit * 0.6) * (1 + Math.max(0, usualCeilingSemi - ceilingSemi) / 2)
-  const at = syllables.map((s) => guideAt(guide, s.at))
+  const at = syllables.map((s) => {
+    const cur = guideAt(guide, s.at)
+    // When syncopated push is active, a held/stressed note landing an eighth before a chord change
+    // harmonically anticipates the incoming chord (classic jazz/blues barline push).
+    if (psh >= 0.35 && (s.stress === 1 || s.beats >= 0.75)) {
+      const nextChord = guide.chords.find((ch) => ch.at > s.at + 1e-9)
+      if (nextChord && nextChord.at - s.at <= 0.5 + 1e-9) {
+        return { chord: nextChord, upper: nextChord.upper }
+      }
+    }
+    return cur
+  })
   const chordTones = at.map(({ chord }) => chordPitchClasses(chord, mode, tonic))
   const finalChord = guide.chords.at(-1)!
   const finalUpperClass = mod12(chordUpperMidi(finalChord, mode, tonic))
+  const finalTonicClass = mod12(tonic + (finalChord.center ?? 0))
   const summit = syllables.reduce((best, s, i) => (s.stress === 1 && (best < 0 || s.beats >= syllables[best]!.beats) ? i : best), -1)
+
+  const relClass = (i: number, m: number) => mod12(m - (tonic + (at[i]!.chord.center ?? 0)))
+  const isBlueRel = (rel: number) => rel === 3 || rel === 6 || rel === 10
+  const isBluesCore = (rel: number) => rel === 0 || rel === 3 || rel === 5 || rel === 6 || rel === 7 || rel === 10
 
   const node = (i: number, m: number) => {
     const s = syllables[i]!
     const { chord } = at[i]!
     const tones = chordTones[i]!
     const pc = mod12(m)
-    const isTone = tones.includes(pc)
+    const idx = tones.indexOf(pc)
+    const isTone = idx >= 0
+    const rel = relClass(i, m)
+    const isBlue = isBlueRel(rel)
     const upperPc = mod12(chordUpperMidi(chord, mode, tonic))
     let cost = (c.middle * 0.6) * Math.abs(m - middle)
     if (standing(s)) {
-      if (!isTone) cost += c.standingOff + 1
-      else {
+      if (!isTone) {
+        if (bl > 0 && isBlue) {
+          cost += c.standingOff * (1 - 0.85 * bl) - 0.65 * bl
+        } else {
+          cost += c.standingOff + 1
+        }
+      } else {
+        // Gently reward chord extensions (7ths/9ths) when singing over extended jazz/blues chords
+        if (idx >= 3) cost -= 0.35 * Math.max(bl, 0.35)
         const apart = mod12(m - upperPc)
-        if (![0, 3, 4, 8, 9].includes(apart)) cost += c.standingLoose
+        const allowed = chord.extension || bl > 0 ? [0, 2, 3, 4, 6, 8, 9, 10, 11] : [0, 3, 4, 8, 9]
+        if (!allowed.includes(apart)) cost += c.standingLoose
       }
     } else if (!isTone) {
-      cost += c.passing
+      if (bl > 0 && isBlue) {
+        cost += c.passing * (1 - bl) - 0.6 * bl
+      } else {
+        cost += c.passing
+      }
+    }
+    if (bl >= 0.35 && !isTone && !isBluesCore(rel) && rel !== 4) {
+      cost += 0.45 * bl
     }
     if (breath(s)) {
-      const idx = tones.indexOf(pc)
-      cost += idx === 2 ? c.breathFifth * (1 - 0.8 * lp) : idx === 0 || idx === 1 ? 0 : c.breathOff
+      if (idx === 0 || idx === 1 || idx >= 3) cost += 0
+      else if (idx === 2) cost += c.breathFifth * (1 - 0.8 * lp)
+      else if (bl > 0 && (rel === 3 || rel === 10)) cost += c.breathOff * (1 - 0.72 * bl)
+      else cost += c.breathOff
     }
-    if (closes && i === n - 1 && pc !== finalUpperClass) cost += c.cadence
+    if (closes && i === n - 1) {
+      if (bl >= 0.45 || finalChord.extension) {
+        if (pc !== finalTonicClass && pc !== finalUpperClass) {
+          cost += isTone ? c.cadence * 0.35 : c.cadence
+        }
+      } else if (pc !== finalUpperClass) {
+        cost += c.cadence
+      }
+    }
     if (i === summit) cost += summitPull * Math.max(0, highMidi - ceilingSemi - m)
     cost += (c.overCeiling * 0.6) * Math.max(0, m - (highMidi - ceilingSemi + 3))
     return cost
@@ -499,7 +555,7 @@ export function writeOverGuideChromatic({
     if (d === 2) return 0.08
     if (d === 3 || d === 4) return 0.65
     if (d === 5) return 1.2
-    if (d === 6) return 2.8 // tritone leap
+    if (d === 6) return 2.8 * (1 - 0.72 * bl) // tritone leap opens up in blues/jazz
     if (d === 7) return 1.8
     return 2.4 + (d - 7) * 0.45
   }
@@ -507,15 +563,28 @@ export function writeOverGuideChromatic({
   const move = (i: number, a: number | undefined, b: number, m: number) => {
     const d = Math.abs(m - b)
     let cost = semiMoveCost(d) + travel * (d / 1.7)
-    const bothChord = chordTones[i - 1]!.includes(mod12(b)) && chordTones[i]!.includes(mod12(m))
+    const prevChord = chordTones[i - 1]!.includes(mod12(b))
+    const curChord = chordTones[i]!.includes(mod12(m))
+    const bothChord = prevChord && curChord
+    const prevRel = relClass(i - 1, b)
+    const curRel = relClass(i, m)
+    const anyBlue = isBlueRel(prevRel) || isBlueRel(curRel)
     if (lp > 0) {
       if (d === 0) cost -= 0.42 * lp
       else if (bothChord && (d === 3 || d === 4)) cost -= 0.6 * lp
       else if (bothChord && d === 5) cost -= 1.0 * lp
       else if (bothChord && d === 7) cost -= 1.4 * lp
     }
+    if (bl > 0) {
+      // Classic blue-note resolutions & chromatic approaches into chord tones
+      if (prevRel === 3 && curRel === 4 && d <= 2) cost -= 0.75 * bl
+      else if (prevRel === 3 && curRel === 0 && d <= 4) cost -= 0.55 * bl
+      else if (prevRel === 6 && (curRel === 5 || curRel === 7) && d <= 2) cost -= 0.75 * bl
+      else if (prevRel === 10 && (curRel === 0 || curRel === 7) && d <= 4) cost -= 0.55 * bl
+      else if (d === 1 && !prevChord && curChord) cost -= 0.45 * bl
+    }
     if (d >= 5 && !standing(syllables[i]!)) cost += c.leapLight * (1 - 0.6 * lp)
-    if (d > 2 && !bothChord) cost += c.unprepared
+    if (d > 2 && !bothChord) cost += c.unprepared * (bl > 0 && anyBlue ? 1 - 0.65 * bl : 1)
     if (a !== undefined && Math.abs(b - a) >= 5) {
       const sameDirPenalty = lp > 0 && bothChord ? c.afterLeap * (1 - 0.75 * lp) : c.afterLeap
       cost += Math.sign(m - b) === Math.sign(b - a) ? sameDirPenalty : d <= 2 ? c.turnBack : 0

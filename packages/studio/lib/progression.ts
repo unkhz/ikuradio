@@ -153,6 +153,7 @@ export async function progressionOf(
     pull: setting.pull,
     ...(setting.clarity !== undefined ? { clarity: setting.clarity } : {}),
     ...(setting.grounding !== undefined ? { grounding: setting.grounding } : {}),
+    ...(setting.color !== undefined ? { color: setting.color } : {}),
     unfound: name,
   }
 }

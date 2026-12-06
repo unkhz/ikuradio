@@ -1,10 +1,10 @@
-// The page of the Beds in Learn: explains the 5-parameter harmony/counterpoint/melody core
+// The page of the Beds in Learn: explains the 10-parameter harmony/counterpoint/choir/melody core
 // and lets the scientist hear real choir-only comparison examples immediately on click.
 
 function drawConcept(root, data) {
   const examples = data.examples ?? []
   const stage = el('section', { className: 'block-section stage' })
-  let selectedId = examples[2]?.id ?? examples[0]?.id ?? null
+  let selectedId = examples[4]?.id ?? examples[2]?.id ?? examples[0]?.id ?? null
   const cards = []
 
   function selectExample(ex, autoPlay = false) {
@@ -30,7 +30,7 @@ function drawConcept(root, data) {
         ),
         el('p', {
           className: 'facts',
-          textContent: 'Four real runs of the melody & harmony engine using only the five core parameters. Click any card to inspect its chords and multi-voice choir roll, or click Hear choir to listen immediately.',
+          textContent: 'Six real runs of the melody & harmony engine using only the ten core parameters — from solemn chorale and bright carol to smoky blues and late-night jazz. Click any card to inspect its chords and multi-voice choir roll, or click Hear choir to listen immediately.',
         }),
         el(
           'div',
@@ -42,33 +42,52 @@ function drawConcept(root, data) {
               e.stopPropagation()
               selectExample(ex, true)
             })
+            const activePills = [
+              ['clarity', ex.clarity],
+              ['grounding', ex.grounding],
+              ['color', ex.color],
+              ['lift', ex.lift],
+              ['tension', ex.tension],
+              ['bounce', ex.bounce],
+              ['leap', ex.leap],
+              ['blue', ex.blue],
+              ['swing', ex.swing],
+              ['push', ex.push],
+            ].filter(([, v]) => (v ?? 0) > 0)
+            const shownPills = activePills.length ? activePills : [['all parameters', 0]]
             const card = el(
               'article',
               { className: 'card example-card' },
               el('h3', { textContent: ex.title }),
-              el('div', { className: 'id', textContent: `${ex.mode} · ${ex.tempo} bpm · ${ex.choir?.profile ?? 'hymn'} · choir ${ex.choir?.placement ?? 'below'}` }),
+              el('div', { className: 'id', textContent: `${ex.mode} · ${ex.tempo} bpm · ${ex.choir?.profile ?? 'hymn'} · swing ${m?.swingRatio ?? '50/50'}` }),
               el('p', { textContent: ex.note }),
               el(
                 'div',
                 { className: 'param-pills' },
-                el('span', { className: 'pill', textContent: `clarity ${ex.clarity}` }),
-                el('span', { className: 'pill', textContent: `grounding ${ex.grounding}` }),
-                el('span', { className: 'pill', textContent: `lift ${ex.lift}` }),
-                el('span', { className: 'pill', textContent: `bounce ${ex.bounce}` }),
-                el('span', { className: 'pill', textContent: `leap ${ex.leap}` }),
+                ...shownPills.map(([k, v]) => el('span', { className: 'pill', textContent: `${k} ${v}` })),
               ),
               ...(m
                 ? [
                     el('div', {
                       className: 'facts',
-                      textContent: `I/IV/V ${m.primaryPct}% · root bass ${m.rootBassPct}% · hooks ${m.repeatPct + m.triadLeapPct}%`,
+                      textContent:
+                        (m.extendedPct ?? 0) > 0 || (m.bluePct ?? 0) > 0
+                          ? `7th/9th ${m.extendedPct}% · blue ${m.bluePct}% · shells ${m.tensionPct}% · push ${m.pushPct}%`
+                          : `I/IV/V ${m.primaryPct}% · root bass ${m.rootBassPct}% · hooks ${m.repeatPct + m.triadLeapPct}%`,
                     }),
                   ]
                 : []),
               el('div', { className: 'card-actions' }, hearBtn),
             )
             card.dataset.id = ex.id
-            card.style.setProperty('--colour', ex.id === 'bright-carol' ? 'var(--made)' : ex.id === 'warm-folk' ? 'var(--edits)' : 'var(--shapes)')
+            card.style.setProperty(
+              '--colour',
+              ex.id === 'bright-carol' || ex.id === 'smoky-blues'
+                ? 'var(--made)'
+                : ex.id === 'warm-folk' || ex.id === 'late-jazz'
+                  ? 'var(--edits)'
+                  : 'var(--shapes)',
+            )
             card.addEventListener('click', () => selectExample(ex, false))
             cards.push(card)
             return card

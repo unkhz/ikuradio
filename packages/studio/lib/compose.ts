@@ -137,8 +137,8 @@ export function placeOf(
   return begins(BigInt(before.number) + 1n)
 }
 
-/** Per-field wordiness, tempo, and bounce overrides read from an Arrangement's regions in one pass. */
-export type FieldOverride = { wordiness?: number; tempo?: number; bounce?: number }
+/** Per-field wordiness, tempo, bounce, and push overrides read from an Arrangement's regions in one pass. */
+export type FieldOverride = { wordiness?: number; tempo?: number; bounce?: number; push?: number }
 
 const classicFields = new Set<string>(['firstVerse', 'secondVerse', 'thirdVerse', 'chorus', 'finalChorus'])
 
@@ -196,16 +196,17 @@ export function extraPartsFor(
     const bpm = typeof raw === 'number' ? raw : moodTempo
     const wordiness = blendWordiness(lyrics.verse.wordiness, instance.parameters?.wordiness)
     const effectiveBounce = instance.parameters?.bounce ?? melody.verse.bounce ?? 0
+    const effectivePush = instance.parameters?.push ?? melody.verse.push ?? 0
     const basePhrases = part.phrases(sung, { iteration: 1n, last: false })
-    const phrases = effectiveBounce > 0 && basePhrases.length ? shapePhrases(basePhrases, effectiveBounce) : basePhrases
+    const phrases = (effectiveBounce > 0 || effectivePush > 0) && basePhrases.length ? shapePhrases(basePhrases, effectiveBounce, effectivePush) : basePhrases
     const k = spacing(bpm, rate)
     const counts = Array.from({ length: lines }, (_, line) => {
-      const m = part.measure({ line, tune: sung, tempo: bpm, rate, parameters: { ...(instance.parameters ?? {}), wordiness, bounce: effectiveBounce } })
+      const m = part.measure({ line, tune: sung, tempo: bpm, rate, parameters: { ...(instance.parameters ?? {}), wordiness, bounce: effectiveBounce, push: effectivePush } })
       return { target: m.target, most: m.most }
     })
     const note = wordinessWords(wordiness)
     const measureLine = (text: string) => countSyllables(text, lang)
-    const fallbackPhrases = effectiveBounce > 0 ? shapePhrases(sung.verse, effectiveBounce) : sung.verse
+    const fallbackPhrases = effectiveBounce > 0 || effectivePush > 0 ? shapePhrases(sung.verse, effectiveBounce, effectivePush) : sung.verse
     const check = async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
@@ -223,7 +224,7 @@ export function extraPartsFor(
         if (syllables > mostSyllables(phrase, k)) return 'refused'
         return cap !== undefined && syllables > cap ? 'grace' : 'fits'
       }
-      const fit = fitToCount(phrase, words, k)
+      const fit = fitToCount(phrase, words, k, effectivePush)
       if (!fit) return 'refused'
       if (fit.grown) return 'grace'
       return cap !== undefined && syllables > cap ? 'grace' : 'fits'
@@ -261,15 +262,17 @@ export function fieldOverrides(arrangement: Arrangement, pass: number, moodTempo
     if (w !== undefined && current.wordiness === undefined) current.wordiness = w
     const b = instance.parameters?.bounce
     if (b !== undefined && current.bounce === undefined) current.bounce = b
+    const p = instance.parameters?.push
+    if (p !== undefined && current.push === undefined) current.push = p
     const raw = tempi[i]
     const bpm = raw === 'mood' ? moodTempo : raw
     if (typeof bpm === 'number' && (current.tempo === undefined || bpm > current.tempo)) current.tempo = bpm
   }
-  // drop entries that neither override wordiness/bounce nor differ from moodTempo
+  // drop entries that neither override wordiness/bounce/push nor differ from moodTempo
   for (const field of Object.keys(found) as (keyof Lyrics)[]) {
     const entry = found[field]!
     if (entry.tempo === moodTempo) delete entry.tempo
-    if (entry.wordiness === undefined && entry.tempo === undefined && entry.bounce === undefined) delete found[field]
+    if (entry.wordiness === undefined && entry.tempo === undefined && entry.bounce === undefined && entry.push === undefined) delete found[field]
   }
   return found
 }
@@ -290,24 +293,26 @@ export function fittingFor(
   measure?: (text: string) => Promise<number>,
   melody: Settings['melody'] = defaults(1).melody,
 ): Fitting {
-  const phrasesForPart = (part: 'verse' | 'chorus', bounce?: number) => {
+  const phrasesForPart = (part: 'verse' | 'chorus', bounce?: number, push?: number) => {
     const base = part === 'chorus' ? sung.chorus : sung.verse
-    const effective = bounce ?? melody[part].bounce ?? 0
-    return effective > 0 ? shapePhrases(base, effective) : base
+    const effectiveBounce = bounce ?? melody[part].bounce ?? 0
+    const effectivePush = push ?? melody[part].push ?? 0
+    return effectiveBounce > 0 || effectivePush > 0 ? shapePhrases(base, effectiveBounce, effectivePush) : base
   }
   const measureLine = measure ?? ((text: string) => countSyllables(text, lang))
-  const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number, bounce?: number) => {
+  const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number, bounce?: number, push?: number) => {
     const k = spacing(bpm, rate)
-    const phrases = phrasesForPart(part, bounce)
+    const phrases = phrasesForPart(part, bounce, push)
     return phrases.map((phrase, line) => {
       const count = { target: phrase.notes.length, most: mostSyllables(phrase, k) }
       // the chorus's first line, the number, is never touched by wordiness
       return part === 'chorus' && line === 0 ? count : wordyCount(count, wordiness)
     })
   }
-  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[], bounce?: number) => {
+  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[], bounce?: number, push?: number) => {
     const k = spacing(bpm, rate)
-    const phrases = phrasesForPart(part, bounce)
+    const effectivePush = push ?? melody[part].push ?? 0
+    const phrases = phrasesForPart(part, bounce, effectivePush)
     return async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
@@ -321,7 +326,7 @@ export function fittingFor(
         if (syllables > mostSyllables(phrase, k)) return 'refused'
         return cap !== undefined && syllables > cap ? 'grace' : 'fits'
       }
-      const fit = fitToCount(phrase, words, k)
+      const fit = fitToCount(phrase, words, k, effectivePush)
       if (!fit) return 'refused'
       if (fit.grown) return 'grace'
       return cap !== undefined && syllables > cap ? 'grace' : 'fits'
@@ -343,13 +348,13 @@ export function fittingFor(
       const part: 'verse' | 'chorus' = field === 'chorus' ? 'chorus' : 'verse'
       const bpm = override.tempo ?? tempo
       const wordiness = blendWordiness(lyrics[part].wordiness, override.wordiness)
-      const counts = countsFor(part, bpm, wordiness, override.bounce)
+      const counts = countsFor(part, bpm, wordiness, override.bounce, override.push)
       const note = wordinessWords(wordiness)
       fields[field] = {
         counts,
         ...(note ? { say: note } : {}),
-        ...(bpm !== tempo || override.wordiness !== undefined || override.bounce !== undefined
-          ? { check: checkAt(part, bpm, counts, override.bounce) }
+        ...(bpm !== tempo || override.wordiness !== undefined || override.bounce !== undefined || override.push !== undefined
+          ? { check: checkAt(part, bpm, counts, override.bounce, override.push) }
           : {}),
       }
     }

@@ -23,7 +23,7 @@ class Refrain extends Part {
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
     const given = this.given(parameters)
     const phrases = this.phrases(tune)
-    const phrase = shapePhrase(phrases[line % phrases.length]!, given.bounce ?? 0, line)
+    const phrase = shapePhrase(phrases[line % phrases.length]!, given.bounce ?? 0, line, given.push ?? 0)
     return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 

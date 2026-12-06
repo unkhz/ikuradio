@@ -28,7 +28,7 @@ class Outro extends Part {
     // stretched double-length outro keeps soaring slow-motion sustain instead of
     // packing 30–40 rapid syllables into the expanded bars at high wordiness.
     const base = tune.chorus.slice(-3)
-    const phrase = shapePhrase(base[line % base.length]!, given.bounce ?? 0, line)
+    const phrase = shapePhrase(base[line % base.length]!, given.bounce ?? 0, line, given.push ?? 0)
     return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 

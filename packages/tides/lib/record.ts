@@ -10,9 +10,9 @@ export type TideFile = { slug: string; id: number; state: string; body: string }
 
 /** What a Tide may move: the parts of each Facet, and the settings of each. */
 export const movable = {
-  melody: { parts: ['verse', 'chorus', 'bridge'], settings: ['ceiling', 'span', 'travel', 'bounce', 'leap'] },
-  progression: { parts: ['verse', 'chorus', 'bridge'], settings: ['clarity', 'grounding'] },
-  harmony: { parts: [], settings: ['lift'] },
+  melody: { parts: ['verse', 'chorus', 'bridge'], settings: ['ceiling', 'span', 'travel', 'bounce', 'leap', 'blue', 'swing', 'push'] },
+  progression: { parts: ['verse', 'chorus', 'bridge'], settings: ['clarity', 'grounding', 'color'] },
+  harmony: { parts: [], settings: ['lift', 'tension'] },
   lyrics: { parts: ['verse', 'chorus'], settings: ['wordiness'] },
 } as const
 

@@ -12,7 +12,7 @@
 // bII/T pulling by a single semitone into the new tonic T), followed by the new
 // tonic + characteristic third on arrival.
 
-import type { ChordFunction, ChordQuality, Ending, GuideChord, Progression, TwoVoiceGuide } from './guide.js'
+import type { ChordExtension, ChordFunction, ChordQuality, Ending, GuideChord, Progression, TwoVoiceGuide } from './guide.js'
 import { degreeToMidi, type Key } from './scale.js'
 
 /** The shared frame tonic used by guides and harmonizers (A3 = MIDI 57). */
@@ -26,6 +26,28 @@ export function triadIntervals(quality: ChordQuality): readonly [number, number,
   if (quality === 'diminished') return [0, 3, 6]
   if (quality === 'augmented') return [0, 4, 8]
   return [0, 3, 7]
+}
+
+/** Semitone offsets above root for a triad plus optional jazz/blues extension (`7`, `maj7`, `min7`, `m7b5`, `6`, `9`, `maj9`, `min9`). */
+export function chordIntervals(quality: ChordQuality, extension?: ChordExtension): readonly number[] {
+  if (!extension) return triadIntervals(quality)
+  if (extension === '7') return [0, 4, 7, 10]
+  if (extension === '9') return [0, 4, 7, 10, 2]
+  if (extension === 'maj7') return [0, 4, 7, 11]
+  if (extension === 'maj9') return [0, 4, 7, 11, 2]
+  if (extension === 'min7') return [0, 3, 7, 10]
+  if (extension === 'min9') return [0, 3, 7, 10, 2]
+  if (extension === 'm7b5') return [0, 3, 6, 10]
+  if (extension === '6') return quality === 'minor' ? [0, 3, 7, 9] : [0, 4, 7, 9]
+  return triadIntervals(quality)
+}
+
+/** Seventh interval (in semitones above root) carried by an extension, if any. */
+export function extensionSeventh(extension?: ChordExtension): number | undefined {
+  if (extension === 'maj7' || extension === 'maj9') return 11
+  if (extension === '7' || extension === '9' || extension === 'min7' || extension === 'min9' || extension === 'm7b5') return 10
+  if (extension === '6') return 9
+  return undefined
 }
 
 /** Whether the Song's home mode has a major or minor tonic triad. */
@@ -60,11 +82,12 @@ export function nearestScaleDegree(semitone: number, mode: readonly number[]): n
   return best
 }
 
-/** Whether a guide uses chromatic, tonicized, or modulated chords outside pure diatonic degrees. */
+/** Whether a guide uses chromatic, extended, tonicized, or modulated chords outside pure diatonic triads. */
 export function isChromaticGuide(guide: TwoVoiceGuide): boolean {
   return guide.chords.some(
     (c) =>
       c.semitone !== undefined ||
+      c.extension !== undefined ||
       c.bassSemitone !== undefined ||
       c.upperSemitone !== undefined ||
       c.leadSemitone !== undefined ||
@@ -76,7 +99,12 @@ export function isChromaticGuide(guide: TwoVoiceGuide): boolean {
 export function chordPitchClasses(chord: GuideChord, mode: readonly number[], tonic = frameTonic): number[] {
   if (chord.semitone !== undefined) {
     const q = chord.quality ?? homeQuality(mode)
-    return triadIntervals(q).map((iv) => mod12(tonic + chord.semitone! + iv))
+    return chordIntervals(q, chord.extension).map((iv) => mod12(tonic + chord.semitone! + iv))
+  }
+  if (chord.extension) {
+    const rootSemi = mode[((chord.root % 7) + 7) % 7]!
+    const q = chord.quality ?? diatonicQuality(chord.root, mode)
+    return chordIntervals(q, chord.extension).map((iv) => mod12(tonic + rootSemi + iv))
   }
   return [0, 2, 4].map((k) => mod12(tonic + degreeToMidi(chord.root + k, { tonic: 0, mode })))
 }
@@ -101,9 +129,11 @@ export function chordLeadMidi(chord: GuideChord, tonic = frameTonic): number | u
 export type ChromaticSpec = {
   semitone: number
   quality: ChordQuality
+  /** Optional jazz/blues chord extension (`7`, `maj7`, `min7`, `m7b5`, `6`, `9`, `maj9`, `min9`). */
+  extension?: ChordExtension
   center: number
   function: ChordFunction
-  /** Optional semitone pitch class (0..11 relative to Song tonic) to expose as leading-tone/approach interval. */
+  /** Optional semitone pitch class (0..11 relative to Song tonic) to expose as leading-tone/approach/7th interval. */
   leadClass?: number
   /** Prefer root position bass (e.g. tonic arrivals and cadences). */
   grounded?: boolean
@@ -463,42 +493,173 @@ export function applyModulationPivot(
   return copy
 }
 
+/**
+ * Enriches a sequence of `ChromaticSpec`s with blues/jazz chord extensions (`7`, `maj7`, `min7`,
+ * `m7b5`, `6`, `9`, `maj9`, `min9`), dominant `I7`/`IV7` blues color, secondary dominants, and
+ * tritone-sub (`bII7 -> I`) / backdoor (`bVII7 -> I`) cadences according to continuous `color` (`0..1`).
+ *
+ * Also exposes the chord's 7th in `leadClass` (when not already carrying a modulation pivot) so
+ * `inTurnsPitches` articulates `bass -> 3rd -> 7th` directly into MusicGen's chromagram.
+ */
+export function colorizeSpecs(
+  specs: readonly ChromaticSpec[],
+  {
+    mode,
+    color = 0,
+    clarity = 0,
+    ending,
+    random,
+  }: {
+    mode: readonly number[]
+    color?: number
+    clarity?: number
+    ending: Ending
+    random: () => number
+  },
+): ChromaticSpec[] {
+  const col = Math.max(0, Math.min(1, Number.isFinite(color) ? color : 0))
+  if (col <= 0.05 || specs.length === 0) return [...specs]
+  const clar = Math.max(0, Math.min(1, Number.isFinite(clarity) ? clarity : 0))
+  const isMixolydian = mode[2] === 4 && mode[6] === 10
+  const out = specs.map((s) => ({ ...s }))
+
+  // At high color, occasionally replace a penultimate V -> I with tritone-sub bII7 -> I or backdoor bVII7 -> I
+  if (col >= 0.62 && ending === 'full' && out.length >= 3) {
+    const pen = out[out.length - 2]!
+    const last = out[out.length - 1]!
+    const penRel = mod12(pen.semitone - last.center)
+    if (penRel === 7 && random() < 0.45 * Math.min(1, (col - 0.5) * 2)) {
+      const useTritoneSub = random() < 0.62
+      const subSemi = mod12(last.center + (useTritoneSub ? 1 : 10))
+      out[out.length - 2] = {
+        ...pen,
+        semitone: subSemi,
+        quality: 'major',
+        extension: col >= 0.8 && random() < 0.45 ? '9' : '7',
+        function: 'tension',
+        grounded: true,
+        leadClass: mod12(subSemi + 10),
+      }
+    }
+  }
+
+  for (let i = 0; i < out.length; i++) {
+    const spec = out[i]!
+    const next = out[i + 1]
+    const rel = mod12(spec.semitone - spec.center)
+    const resolvesDownFifth = next !== undefined && mod12(spec.semitone - next.semitone) === 7
+    let quality = spec.quality
+    let extension = spec.extension
+
+    if (!extension) {
+      if (rel === 7 || rel === 1 || (spec.function === 'tension' && quality !== 'diminished')) {
+        // Dominant V / bII: raise minor v to dominant V7 as color rises (minor blues/jazz)
+        if (rel === 7 && quality === 'minor' && col >= 0.35 && random() < Math.min(1, (col - 0.2) * 1.4)) {
+          quality = 'major'
+        }
+        if (quality === 'major' && random() < Math.min(1, col * 2.2)) {
+          extension = col >= 0.65 && random() < 0.42 * col ? '9' : '7'
+        } else if (quality === 'minor' && random() < Math.min(0.95, col * 1.8)) {
+          extension = 'min7'
+        }
+      } else if (quality === 'diminished') {
+        if (random() < Math.min(1, col * 1.9)) extension = 'm7b5'
+      } else if (rel === 0 || rel === 5) {
+        if (quality === 'major') {
+          // Blues dominant I7 / IV7: stronger at high color, high clarity, or Mixolydian
+          const domChance =
+            col >= 0.48
+              ? Math.min(0.9, (col - 0.38) * (0.65 + 0.65 * clar + (isMixolydian ? 0.35 : 0)))
+              : isMixolydian && col >= 0.25
+                ? col * 0.9
+                : 0
+          if (domChance > 0 && random() < domChance) {
+            extension = col >= 0.75 && random() < 0.38 ? '9' : '7'
+          } else if (random() < Math.min(0.95, col * 1.75)) {
+            const pick = random()
+            extension = col >= 0.68 && pick < 0.35 ? 'maj9' : pick > 0.8 ? '6' : 'maj7'
+          }
+        } else if (quality === 'minor') {
+          if (random() < Math.min(0.95, col * 1.75)) {
+            const pick = random()
+            extension = col >= 0.68 && pick < 0.35 ? 'min9' : pick > 0.84 ? '6' : 'min7'
+          }
+        }
+      } else if (quality === 'minor') {
+        if (random() < Math.min(0.95, col * 1.85)) {
+          extension = col >= 0.68 && random() < 0.32 ? 'min9' : 'min7'
+        }
+      } else if (quality === 'major') {
+        // Secondary dominant when moving down a fifth (e.g. VI7 -> ii7, II7 -> V7), else maj7/7
+        if (resolvesDownFifth && col >= 0.45 && random() < Math.min(0.85, col)) {
+          extension = col >= 0.72 && random() < 0.35 ? '9' : '7'
+        } else if (random() < Math.min(0.9, col * 1.65)) {
+          extension = rel === 10 && col >= 0.4 ? '7' : 'maj7'
+        }
+      }
+    }
+
+    const sev = extensionSeventh(extension)
+    const leadClass = spec.leadClass ?? (sev !== undefined && col >= 0.22 ? mod12(spec.semitone + sev) : undefined)
+    out[i] = {
+      ...spec,
+      quality,
+      ...(extension ? { extension } : {}),
+      ...(leadClass !== undefined ? { leadClass } : {}),
+    }
+  }
+  return out
+}
+
 const consonantSemitones = new Set([3, 4, 8, 9])
 const perfectSemitones = new Set([0, 7])
+const colorSemitones = new Set([2, 10, 11])
 
 /**
  * Smooth chromatic two-voice counterpoint over `specs`: places `bassSemitone` in `[-12..0]`
  * and `upperSemitone` in `[0..12]` (semitones from `frameTonic`), maximizing half-step/whole-step
  * voice leading, avoiding parallel fifths/octaves, and computing `leadSemitone` in the upper
- * voice's register whenever a pivot/approach chord signals a tonicization or key change.
+ * voice's register whenever a pivot/approach/7th chord signals a tonicization, extension, or key change.
  */
 export function chromaticCounterpoint(
   specs: readonly ChromaticSpec[],
   ending: Ending,
   random: () => number,
   grounding = 0,
+  color = 0,
 ): { bass: number[]; upper: number[]; lead: (number | undefined)[] } {
   const g = Math.max(0, Math.min(1, Number.isFinite(grounding) ? grounding : 0))
+  const col = Math.max(0, Math.min(1, Number.isFinite(color) ? color : 0))
   const last = specs.length - 1
   type Pair = { bass: number; upper: number; cost: number }
   const pairs = (i: number): Pair[] => {
     const spec = specs[i]!
-    const tones = triadIntervals(spec.quality).map((iv) => mod12(spec.semitone + iv))
+    const triad = triadIntervals(spec.quality).map((iv) => mod12(spec.semitone + iv))
+    const tones = chordIntervals(spec.quality, spec.extension).map((iv) => mod12(spec.semitone + iv))
     const found: Pair[] = []
     for (let bass = -12; bass <= 0; bass++) {
       const bClass = mod12(bass)
-      const inv = tones.indexOf(bClass)
+      const inv = triad.indexOf(bClass)
       if (inv < 0) continue
       for (let upper = 0; upper <= 12; upper++) {
         const uClass = mod12(upper)
-        if (!tones.includes(uClass)) continue
+        const uIdx = tones.indexOf(uClass)
+        if (uIdx < 0) continue
         const apart = upper - bass
         if (apart < 3) continue
         const folded = apart % 12
         const edge = i === 0 || i === last || Boolean(spec.grounded)
         let cost = consonantSemitones.has(folded) ? 0 : perfectSemitones.has(folded) ? (edge ? 0.15 : 0.75) : Infinity
-        // Allow diminished fifth / augmented fifth inside dim/aug chords
-        if (!Number.isFinite(cost) && (spec.quality === 'diminished' || spec.quality === 'augmented') && (folded === 6 || folded === 8)) {
+        // Allow 7th/9th upper color intervals when chord carries an extension
+        if (!Number.isFinite(cost) && spec.extension && colorSemitones.has(folded) && uIdx >= 3) {
+          cost = 0.25 * (1 - 0.7 * col)
+        }
+        // Allow diminished fifth / augmented fifth inside dim/aug/m7b5 chords
+        if (
+          !Number.isFinite(cost) &&
+          (spec.quality === 'diminished' || spec.quality === 'augmented' || spec.extension === 'm7b5') &&
+          (folded === 6 || folded === 8)
+        ) {
           cost = 0.45
         }
         if (!Number.isFinite(cost)) continue
@@ -506,7 +667,13 @@ export function chromaticCounterpoint(
         cost += inv === 0 ? 0 : spec.grounded ? 3.5 : (inv === 1 ? 0.55 : 1.1) + 3.0 * g
         if (apart > 22) cost += 0.8
         if (i === last && inv !== 0) cost += 4
-        if (i === last && ending === 'full' && uClass !== mod12(spec.center)) cost += 3.5
+        if (i === last && ending === 'full' && uClass !== mod12(spec.center)) {
+          // At higher color, allow a jazz/blues closing chord to rest on its 3rd, 6th, or maj7 as well as tonic
+          const jazzClose = col >= 0.45 && spec.extension && (uIdx === 1 || uIdx === 3)
+          cost += jazzClose ? 1.0 * (1 - 0.5 * col) : 3.5
+        }
+        // Reward guide tones (3rd or 7th) in the upper voice when color is active
+        if (col > 0 && (uIdx === 1 || uIdx === 3)) cost -= 0.35 * col
         // On a key-arrival chord, reward the characteristic third (index 1) or tonic in the upper voice
         if (spec.grounded && i > 0 && uClass === tones[1]) cost -= 0.4
         found.push({ bass, upper, cost: cost + random() * 0.05 })
@@ -535,11 +702,13 @@ export function chromaticCounterpoint(
     const bassMove = b.bass - a.bass
     const upperMove = b.upper - a.upper
     let cost = semiMotion(bassMove, false) + semiMotion(upperMove, true)
+    // Reward smooth half-step guide-tone voice leading (e.g. b7 -> 3 across ii7 -> V7 -> I or I7 -> IV7)
+    if (col > 0 && Math.abs(upperMove) === 1) cost -= 0.35 * col
     if (bassMove && upperMove) cost += Math.sign(bassMove) === Math.sign(upperMove) ? 0.25 : -0.3
     const was = (a.upper - a.bass) % 12
     const is = (b.upper - b.bass) % 12
     if (perfectSemitones.has(was) && was === is && bassMove && upperMove) cost += 10
-    if (i === last && ending === 'full' && Math.abs(upperMove) > 2) cost += 3
+    if (i === last && ending === 'full' && Math.abs(upperMove) > 2) cost += 3 * (1 - 0.4 * col)
     return cost
   }
 
@@ -564,12 +733,19 @@ export function chromaticCounterpoint(
     at = best[i]![at]!.from
   }
 
-  // Place each chord's `leadSemitone` in `[0..12]` closest to its upper voice (or next chord's upper voice)
+  // Place each chord's `leadSemitone` in `[0..12]` closest to its upper voice (or next chord's upper voice).
+  // If upper already sings the 7th, expose the chord's 3rd as `leadSemitone` so MusicGen hears bass -> 7th -> 3rd.
   const lead = specs.map((spec, i) => {
-    if (spec.leadClass === undefined) return undefined
+    let cls = spec.leadClass
+    if (cls === undefined) return undefined
+    const upperClass = mod12(chosen[i]!.upper)
+    if (spec.extension && cls === upperClass) {
+      const thirdClass = mod12(spec.semitone + triadIntervals(spec.quality)[1])
+      if (thirdClass !== upperClass) cls = thirdClass
+    }
     const target = chosen[i + 1]?.upper ?? chosen[i]!.upper
-    const candidates = [spec.leadClass, spec.leadClass + 12, spec.leadClass - 12].filter((p) => p >= -2 && p <= 14)
-    return candidates.reduce((bestP, p) => (Math.abs(p - target) < Math.abs(bestP - target) ? p : bestP), spec.leadClass)
+    const candidates = [cls, cls + 12, cls - 12].filter((p) => p >= -2 && p <= 14)
+    return candidates.reduce((bestP, p) => (Math.abs(p - target) < Math.abs(bestP - target) ? p : bestP), cls)
   })
 
   return {

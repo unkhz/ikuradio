@@ -24,6 +24,7 @@ import {
   setBridge,
   setLine,
   shapePhrases,
+  swingScore,
   vocalRange,
   wrongness,
   type ChordSource,
@@ -117,22 +118,29 @@ export function melodyFor(base: Melody, parameters?: Readonly<Record<string, num
   if (!parameters) return base
   const bounce = parameters.bounce ?? base.bounce
   const leap = parameters.leap ?? base.leap
+  const blue = parameters.blue ?? base.blue
+  const swing = parameters.swing ?? base.swing
+  const push = parameters.push ?? base.push
   return {
     ceiling: parameters.ceiling ?? base.ceiling,
     span: parameters.span ?? base.span,
     travel: parameters.travel ?? base.travel,
     ...(bounce !== undefined ? { bounce } : {}),
     ...(leap !== undefined ? { leap } : {}),
+    ...(blue !== undefined ? { blue } : {}),
+    ...(swing !== undefined ? { swing } : {}),
+    ...(push !== undefined ? { push } : {}),
   }
 }
 
-/** Layers explicit harmonic clarity / grounding overrides from an Arrangement instance over Tides + Perspectives. */
+/** Layers explicit harmonic clarity / grounding / color overrides from an Arrangement instance over Tides + Perspectives. */
 export function progressionFor(base: Progression, parameters?: Readonly<Record<string, number>>): Progression {
-  if (!parameters || (parameters.clarity === undefined && parameters.grounding === undefined)) return base
+  if (!parameters || (parameters.clarity === undefined && parameters.grounding === undefined && parameters.color === undefined)) return base
   return {
     ...base,
     ...(parameters.clarity !== undefined ? { clarity: parameters.clarity } : {}),
     ...(parameters.grounding !== undefined ? { grounding: parameters.grounding } : {}),
+    ...(parameters.color !== undefined ? { color: parameters.color } : {}),
   }
 }
 
@@ -219,7 +227,7 @@ function scopeOf(
   if (tempo !== undefined) parts.push(`bpm=${tempo === null ? 'free' : tempo}`)
   if (ending !== undefined) parts.push(`end=${ending}`)
   if (parameters) {
-    for (const key of ['ceiling', 'span', 'travel', 'bounce', 'leap', 'clarity', 'grounding'] as const) {
+    for (const key of ['ceiling', 'span', 'travel', 'bounce', 'leap', 'blue', 'swing', 'push', 'clarity', 'grounding', 'color'] as const) {
       if (parameters[key] !== undefined) parts.push(`${key}=${parameters[key]}`)
     }
   }
@@ -313,16 +321,22 @@ export async function perform(
   const wordModeOf = (p: PerformedPart): WordMode =>
     p.words ?? p.part?.words ?? (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
 
+  const regionMelody = (part: string, parameters?: Readonly<Record<string, number>>): Melody => {
+    const base = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
+    return melodyFor(base, parameters)
+  }
+
   const phrasesFor = (p: PerformedPart, regionIdx: number): readonly Phrase[] | undefined => {
     const custom = p.part
       ? p.part.phrases(tune, { iteration, last: regionIdx === parts.length - 1, ...(p.ending ? { ending: p.ending } : {}) })
       : []
     const base = custom.length ? custom : undefined
-    const partBounce = (p.type === 'chorus' ? settings.melody.chorus.bounce : settings.melody.verse.bounce) ?? 0
-    const effectiveBounce = p.parameters?.bounce ?? partBounce
-    if (effectiveBounce > 0) {
+    const mel = regionMelody(p.type, p.parameters)
+    const effectiveBounce = mel.bounce ?? 0
+    const effectivePush = mel.push ?? 0
+    if (effectiveBounce > 0 || effectivePush > 0) {
       const source = base ?? (p.type === 'chorus' ? tune.chorus : tune.verse)
-      return shapePhrases(source, effectiveBounce)
+      return shapePhrases(source, effectiveBounce, effectivePush)
     }
     return base
   }
@@ -443,6 +457,7 @@ export async function perform(
     bpm = mood.character.tempo,
     explicit?: readonly Phrase[],
     voice?: Readonly<Record<string, number | string>>,
+    push = 0,
   ): Promise<Fitted & { hummed: boolean }> => {
     // a line with nothing a throat can sing is hummed: one "ooh" for every note of its tune
     let syllables = await countSyllables(line, lang).catch(() => 0)
@@ -472,6 +487,7 @@ export async function perform(
       tune,
       rate,
       words: stressed,
+      ...(push > 0 ? { push } : {}),
     })
     // sparse lines get breathing room after long word endings and commas before melody/chords are written
     if (!hummed && stressed) score = breatheSparse(score, stressed)
@@ -492,6 +508,7 @@ export async function perform(
     explicit?: readonly Phrase[],
     voice?: Readonly<Record<string, number | string>>,
     regionIndex?: number,
+    melody?: Melody,
   ): Promise<Omit<SungLine, 'at'>> => {
     const { score: tuned, hummed } = await fitted
     const voices = singersOf(part, voice)
@@ -526,6 +543,13 @@ export async function perform(
         })
       }
     }
+    // Apply continuous eighth-note swing before choir harmonization so lead and choir share the exact swing pocket
+    const effectiveSwing = melody?.swing ?? 0
+    if (effectiveSwing > 0) {
+      const minSwingBeats = rate > 0 ? ((led.bpm / 60) / rate) * 1.15 : 0
+      led = swingScore(led, effectiveSwing, minSwingBeats)
+    }
+    const effectiveBlue = melody?.blue ?? 0
     const scores = choirOf(led, voices, key, chords)
     const takes = voices.map((singer, v) => {
       const score = scores[v]!
@@ -534,11 +558,22 @@ export async function perform(
       const vibrato = roleTone && roleTone.vibratoDepth !== 1
         ? Math.round(clamp(humanized.vibrato * roleTone.vibratoDepth, 0, 110) * 100) / 100
         : humanized.vibrato
+      const shapedThroat = applyVoiceTone(throatForBreath(singer.throat, breathPreset), roleTone)
+      const blueThroat =
+        v === 0 && effectiveBlue > 0
+          ? {
+              pressure: shapedThroat?.pressure ?? 9,
+              tension: shapedThroat?.tension ?? 0.55,
+              breathiness: shapedThroat?.breathiness ?? 0.15,
+              ...shapedThroat,
+              glide: round3(clamp((shapedThroat?.glide ?? 0.025) + 0.028 * effectiveBlue, 0.005, 0.12)),
+            }
+          : shapedThroat
       const take = {
         ...humanized,
         vibrato,
-        // each singer breathes through a throat of their own, optionally shaped by block `breath` and `voice` Tides/Perspectives
-        ...applyVoiceTone(throatForBreath(singer.throat, breathPreset), roleTone),
+        // each singer breathes through a throat of their own, optionally shaped by block `breath`, `voice` Tides, and blue glide
+        ...blueThroat,
       }
       // a line that would come too quickly is never sung: the iteration fails, and is made again
       keepsPace(take, rate, `"${line}" in iteration ${iteration}, voice ${v}`)
@@ -832,10 +867,11 @@ export async function perform(
     const bpm = regionBpmOf(tempo)
     const scope = regionScope(part, s, parameters, tempo, ending, voice)
     const explicit = phrasesFor(one, s)
+    const effectivePush = regionMelody(part, parameters).push ?? 0
     for (const { line, index } of linesOf(content)) {
       const key = lineKey(part, index, line, scope)
       if (fits.has(key)) continue
-      const fitting = fit(part, index, line, bpm, explicit, voice)
+      const fitting = fit(part, index, line, bpm, explicit, voice, effectivePush)
       // a line that cannot be fitted fails the iteration when it is sung, not before
       fitting.catch(() => {})
       fits.set(key, fitting)
@@ -1041,9 +1077,10 @@ export async function perform(
       }
       continue
     }
+    const regionMel = regionMelody(part, parameters)
     for (const { line, index } of writtenLines) {
       const key = lineKey(part, index, line, scope)
-      if (!takes.has(key)) takes.set(key, sing(part, index, line, fits.get(key)!, written.get(key), bpm, key, explicit, voice, s))
+      if (!takes.has(key)) takes.set(key, sing(part, index, line, fits.get(key)!, written.get(key), bpm, key, explicit, voice, s, regionMel))
       order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
     }
   }

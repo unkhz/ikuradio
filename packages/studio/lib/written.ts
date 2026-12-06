@@ -133,8 +133,8 @@ export type Unwritten = {
   progression?: UsedProgression
   /** If the following section modulates to another key shift (semitones), pivot into it at the end of this section. */
   nextShift?: number
-  /** How high, bouncy, and hooky its melody is: the writer's own, unless its part's melody says otherwise. */
-  melody?: { ceiling: number; span: number; travel: number; bounce?: number; leap?: number }
+  /** How high, bouncy, hooky, blue, swung, and pushed its melody is: the writer's own, unless its part's melody says otherwise. */
+  melody?: { ceiling: number; span: number; travel: number; bounce?: number; leap?: number; blue?: number; swing?: number; push?: number }
 }
 
 /**
@@ -198,7 +198,7 @@ export function writeSections({
         ...(nextShift !== undefined ? { nextShift } : {}),
       })
     shared.set(same, guide)
-    const chromatic = isChromaticGuide(guide)
+    const chromatic = isChromaticGuide(guide) || (melody?.blue ?? 0) > 0
     let from: number | undefined
     let fromMidi: number | undefined
     for (const [i, { key, index }] of lines.entries()) {

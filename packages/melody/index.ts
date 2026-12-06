@@ -34,6 +34,7 @@ export {
   type Progression,
   inTurns,
   timedLine,
+  type ChordExtension,
   type ChordFunction,
   type ChordQuality,
   type ChromaticFlavor,
@@ -45,11 +46,14 @@ export {
 } from './lib/guide.js'
 export {
   chordBassMidi,
+  chordIntervals,
   chordLeadMidi,
   chordPitchClasses,
   chordUpperMidi,
   chromaticCounterpoint,
   chromaticSteps,
+  colorizeSpecs,
+  extensionSeventh,
   inTurnsPitches,
   isChromaticGuide,
   tonicizedSteps,
@@ -57,7 +61,7 @@ export {
   type MidiTurn,
 } from './lib/chromatic.js'
 export { degreeOf, nearestDegree, vocalRange } from './lib/reach.js'
-export { standing, unfamiliarVerse, writeOverGuide, writeOverGuideChromatic, writerCosts } from './lib/writer.js'
+export { bluePitchClasses, standing, unfamiliarVerse, writeOverGuide, writeOverGuideChromatic, writerCosts } from './lib/writer.js'
 export {
   harmonizeChoir,
   parallel,
@@ -86,6 +90,9 @@ export {
   RHYTHM_PROFILES,
   shapePhrase,
   shapePhrases,
+  swingNotes,
+  swingScore,
+  warpBeat,
   type RhythmProfile,
 } from './lib/rhythm.js'
 export {
@@ -94,6 +101,7 @@ export {
   growOnReciting,
   mostSyllables,
   paceOf,
+  pushedStrength,
   recitingOf,
   shortestBeats,
   spacing,
@@ -205,6 +213,8 @@ export type LineOptions = {
    * syllables on the strong beats.
    */
   words?: readonly Syllables[]
+  /** 0..1 rhythmic anticipation / syncopated push (0 = straight downbeat placement, 1 = off-beat pushed entries). */
+  push?: number
 }
 
 /** Sets one line of lyrics to its tune, for one voice. */
@@ -220,6 +230,7 @@ export function setLine({
   tune = firstTune,
   rate,
   words,
+  push = 0,
 }: LineOptions): Score {
   const phrases = explicit?.length ? explicit : part === 'chorus' ? tune.chorus : tune.verse
   const phrase = phrases[line % phrases.length]!
@@ -231,10 +242,10 @@ export function setLine({
   const k = rate ? spacing(character.tempo, rate) : 1
   let fitted: Phrase | undefined
   if (rate && words && counted === syllables) {
-    if (reciting !== undefined) fitted = growOnReciting({ ...phrase, reciting }, words, k)
+    if (reciting !== undefined) fitted = growOnReciting({ ...phrase, reciting }, words, k, Infinity, push)
     else {
       // a line written to its count: its own bars, or one of grace, and never more
-      fitted = fitToCount(phrase, words, k)?.phrase
+      fitted = fitToCount(phrase, words, k, push)?.phrase
       if (!fitted) throw new NoRoom(`"${lyrics}" does not fit its bars, even with one more`)
     }
   }

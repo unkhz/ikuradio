@@ -19,7 +19,7 @@ class Chorus extends Part {
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
     const given = this.given(parameters)
-    const phrase = shapePhrase(tune.chorus[line % tune.chorus.length]!, given.bounce ?? 0, line)
+    const phrase = shapePhrase(tune.chorus[line % tune.chorus.length]!, given.bounce ?? 0, line, given.push ?? 0)
     // the line that has a reciting note grows on it, a bar at a time: melody says which
     if (chorusHook[line % chorusHook.length]?.reciting !== undefined) return { ...countOf(phrase, tempo, rate), grows: true }
     return wordyMeasure(phrase, tempo, rate, given.wordiness!)

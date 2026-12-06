@@ -11,4 +11,4 @@ leads: parts
 
 The Settings drift slowly, over many Songs, each by an envelope of its own.
 
-A Tide moves one numeric Setting of one part — or a Song-level Facet such as `harmony.lift` — rising and falling over several Songs. Thirteen active Tides move vocal ceiling, wordiness, harmonic `clarity`, counterpoint `grounding`, choir `lift`, rhythmic `bounce`, and melodic `leap` independently before any Perspectives turn the Song.
+A Tide moves one numeric Setting of one part — or a Song-level Facet such as `harmony.lift` or `harmony.tension` — rising and falling over several Songs. Twenty-two active Tides move vocal ceiling, wordiness, harmonic `clarity`, `grounding`, and `color`, choir `lift` and `tension`, and melodic `bounce`, `leap`, `blue`, `swing`, and `push` independently before any Perspectives turn the Song.

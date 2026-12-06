@@ -120,6 +120,18 @@ export const strength = (sixteenth: number) => {
   return at === 0 ? 3 : at === 8 ? 2 : at % 4 === 0 ? 1.5 : at % 2 === 0 ? 0.5 : 0
 }
 
+/** Metric strength with optional syncopated `push` (`0..1`), boosting off-beat anticipation eighths (& of 2, & of 4). */
+export const pushedStrength = (sixteenth: number, push = 0) => {
+  const p = Math.max(0, Math.min(1, Number.isFinite(push) ? push : 0))
+  if (p <= 0) return strength(sixteenth)
+  const at = ((sixteenth % 16) + 16) % 16
+  if (at === 0) return 3 - 1.1 * p
+  if (at === 8) return 2 - 0.5 * p
+  if (at === 6 || at === 14) return 0.5 + 2.4 * p
+  if (at === 2 || at === 10) return 0.5 + 1.0 * p
+  return at % 4 === 0 ? 1.5 : 0
+}
+
 /**
  * What placing a syllable away from where the tune has a note costs: more
  * than stress can ever gain, so the tune is kept wherever the words allow,
@@ -147,7 +159,8 @@ const noComma = 0.5
  * if the words do not fit the phrase at this spacing: then the line needs
  * more time than its phrase has.
  */
-export function fitBars(phrase: Phrase, words: readonly Syllables[], k: number): Phrase | undefined {
+export function fitBars(phrase: Phrase, words: readonly Syllables[], k: number, push = 0): Phrase | undefined {
+  const psh = Math.max(0, Math.min(1, Number.isFinite(push) ? push : 0))
   const syllables = words.flatMap((word, w) =>
     word.stresses.map((stress, i) => ({
       weight: stress === 1 ? 1 : stress === 2 ? 0.5 : 0,
@@ -171,12 +184,18 @@ export function fitBars(phrase: Phrase, words: readonly Syllables[], k: number):
 
   const cost = (s: number, p: number) => {
     const { weight } = syllables[s]!
-    return (onTune.has(p) ? 0 : offTheTune) - leaning * weight * strength(p) + (weight === 0 && p % 16 === 0 ? weakDownbeat : 0)
+    const at16 = ((p % 16) + 16) % 16
+    const isPushSlot = at16 === 6 || at16 === 14 || at16 === 2 || at16 === 10
+    const offCost = onTune.has(p) ? 0 : offTheTune * (psh > 0 && isPushSlot ? 1 - 0.72 * psh : 1)
+    return offCost - leaning * weight * pushedStrength(p, psh) + (weight === 0 && at16 === 0 ? weakDownbeat : 0)
   }
   const crossing = (s: number, from: number, to: number) => {
     if (Math.floor(from / 16) === Math.floor(to / 16) && to % 16 !== 0) return 0
     const { begins, afterComma } = syllables[s]!
-    return !begins ? midWord : afterComma ? 0 : noComma
+    if (!begins) return midWord
+    if (afterComma) return 0
+    // Pushing across a barline from & of 4 (14) is idiomatic syncopated phrasing
+    return psh > 0 && from % 16 === 14 ? noComma * (1 - 0.75 * psh) : noComma
   }
   // the cheapest placement, syllable by syllable: best[s][p] for syllable s starting at sixteenth p
   const best: { cost: number; from: number }[][] = [[]]
@@ -230,6 +249,7 @@ export function growOnReciting(
   words: readonly Syllables[],
   k: number,
   most = Infinity,
+  push = 0,
 ): Phrase | undefined {
   const at = phrase.reciting ?? recitingOf(phrase)
   if (at === undefined || !phrase.notes[at]) return undefined
@@ -240,7 +260,7 @@ export function growOnReciting(
       ...phrase,
       notes: phrase.notes.map(([degree, beats], i): Note => [degree, i === at ? beats + 4 * bars : beats]),
     }
-    const fitted = fitBars(grown, words, pace)
+    const fitted = fitBars(grown, words, pace, push)
     if (fitted) return fitted
   }
   return undefined
@@ -269,10 +289,10 @@ export type Fit = { phrase: Phrase; grown: number } | undefined
  * whole bar of grace on its reciting note, at the phrase's own pace.
  * Undefined if it needs more than that: the words were not written to fit.
  */
-export function fitToCount(phrase: Phrase, words: readonly Syllables[], k: number): Fit {
-  const fitted = fitBars(phrase, words, k)
+export function fitToCount(phrase: Phrase, words: readonly Syllables[], k: number, push = 0): Fit {
+  const fitted = fitBars(phrase, words, k, push)
   if (fitted) return { phrase: fitted, grown: 0 }
-  const graced = growOnReciting({ ...phrase, reciting: recitingOf(phrase) }, words, k, 1)
+  const graced = growOnReciting({ ...phrase, reciting: recitingOf(phrase) }, words, k, 1, push)
   if (!graced) return undefined
   const length = (p: Phrase) => p.notes.reduce((sum, [, beats]) => sum + beats, 0) + p.rest
   return { phrase: graced, grown: Math.round((length(graced) - length(phrase)) / 4) }
