@@ -96,6 +96,30 @@ describe('the cache', () => {
     expect(page.songs.find((s) => s.song === '3')).not.toHaveProperty('name')
   })
 
+  it('updates rewritten Songs whose slug changed in names.json and refreshes FTS5 + seconds on Archive version bump', async () => {
+    const oldSession = { ...session('aeolian'), name: 'Talven Laulu', seconds: 171, mood: ['old frost'] } as unknown as Session
+    const newSession = { ...session('ionian'), name: 'Lumivalkea', seconds: 124, mood: ['bright carol'] } as unknown as Session
+    await db.fill([{ song: '7', begins: t0, seconds: 171 }], async () => oldSession)
+
+    // Before rewrite: old slug and old FTS5 term match
+    expect((await db.page({}, 0, 10, now)).songs[0]).toMatchObject({ song: '7', name: 'Talven Laulu', slug: 'talven-laulu', seconds: 171 })
+    expect((await db.page({ q: 'Talven' }, 0, 10, now)).total).toBe(1)
+
+    // After rewrite: names.json maps new slug "lumivalkea" -> "7"
+    expect(await db.renamed({ lumivalkea: '7' }, async () => newSession)).toBe(1)
+    expect((await db.page({}, 0, 10, now)).songs[0]).toMatchObject({ song: '7', name: 'Lumivalkea', slug: 'lumivalkea', seconds: 124 })
+    expect((await db.page({ q: 'Lumivalkea' }, 0, 10, now)).total).toBe(1)
+    expect((await db.page({ q: 'Talven' }, 0, 10, now)).total).toBe(0)
+
+    // Same-name rewrite refreshed via archiveVersion + refresh()
+    const revised = { ...newSession, tempo: 122, mood: ['sparkling bells'] } as unknown as Session
+    expect(db.archiveVersion()).toBeUndefined()
+    expect(await db.refresh(['7'], async () => revised)).toBe(1)
+    db.setArchiveVersion('2026-12-06T20:40:28Z-abc123')
+    expect(db.archiveVersion()).toBe('2026-12-06T20:40:28Z-abc123')
+    expect((await db.page({ q: 'sparkling' }, 0, 10, now)).total).toBe(1)
+  })
+
   it('pages the Songs received newest first, the one on now marked, nothing before its time', async () => {
     await db.fill(airings, async (song) => sessions[song])
     const page = await db.page({}, 0, 3, now)

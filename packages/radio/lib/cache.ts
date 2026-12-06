@@ -179,12 +179,20 @@ export class SongCache {
   /** Makes the tables, or, when their shape has changed, drops and makes them again. */
   async prepare() {
     const { user_version: kept } = this.db.query('pragma user_version').get() as { user_version: number }
-    if (kept === schemaVersion) return
+    if (kept === schemaVersion) {
+      this.db.exec('create table if not exists cache_meta (key text primary key, value text not null);')
+      return
+    }
     this.db.transaction(() => {
       this.db.exec(`
+        drop table if exists cache_meta;
         drop table if exists songs_fts;
         drop table if exists song_perspectives;
         drop table if exists songs;
+        create table cache_meta (
+          key text primary key,
+          value text not null
+        );
         create table songs (
           song text primary key,
           sortable text not null,
@@ -322,35 +330,104 @@ export class SongCache {
     return added
   }
 
+  /** The Archive version stamp last synced into this cache DB, if any. */
+  archiveVersion(): string | undefined {
+    const row = this.db.query("select value from cache_meta where key = 'archive_version'").get() as { value: string } | null
+    return row?.value
+  }
+
+  /** Records the Archive version stamp last synced into this cache DB. */
+  setArchiveVersion(version: string) {
+    this.db
+      .query("insert into cache_meta (key, value) values ('archive_version', ?) on conflict(key) do update set value = excluded.value")
+      .run(version)
+  }
+
+  /** The newest `limit` Song numbers held in the cache. */
+  newest(limit: number): string[] {
+    return (
+      this.db.query('select song from songs order by begins desc, sortable desc limit ?').all(limit) as { song: string }[]
+    ).map(({ song }) => song)
+  }
+
   /**
-   * The Songs it holds without a name, and the Archive has named since it
-   * kept them: a Song is read as it is now, and kept again. `worn` is the
-   * set of Song numbers the Archive has named. Returns how many it named.
+   * The Songs it holds without a name (or whose slug changed in `names.json` after a rewrite),
+   * read again as they are now and replaced in the cache. `worn` may be a Set of named Song numbers
+   * or the Archive's `{ [slug]: song }` map from `names.json`. Returns how many it updated.
    */
   async renamed(
-    worn: ReadonlySet<string>,
+    worn: ReadonlySet<string> | Readonly<Record<string, string>>,
     session: (song: string) => Promise<Session | undefined>,
     few = 4,
   ): Promise<number> {
-    const unnamed = (
-      this.db.query('select song, begins, seconds from songs where name is null').all() as {
+    let stale: { song: string; begins: number; seconds: number }[]
+    if (worn instanceof Set) {
+      stale = (
+        this.db.query('select song, begins, seconds from songs where name is null').all() as {
+          song: string
+          begins: number
+          seconds: number
+        }[]
+      ).filter(({ song }) => worn.has(song))
+    } else {
+      const slugBySong = new Map<string, string>()
+      for (const [slug, song] of Object.entries(worn)) slugBySong.set(song, slug)
+      stale = (
+        this.db.query('select song, begins, seconds, name, slug from songs').all() as {
+          song: string
+          begins: number
+          seconds: number
+          name: string | null
+          slug: string | null
+        }[]
+      ).filter(({ song, name, slug }) => {
+        const expected = slugBySong.get(song)
+        return expected !== undefined && (name === null || slug !== expected)
+      })
+    }
+    let updated = 0
+    for (let i = 0; i < stale.length; i += few) {
+      await Promise.all(
+        stale.slice(i, i + few).map(async (held) => {
+          const found = await session(held.song).catch(() => undefined)
+          if (!found?.name) return
+          await this.add(cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }))
+          updated++
+        }),
+      )
+    }
+    return updated
+  }
+
+  /**
+   * Refreshes already-cached Songs from the Archive (e.g. after `version.json` changes when a Song
+   * is rewritten). Pass specific `songs` to refresh only those, or `undefined` to refresh all held.
+   */
+  async refresh(
+    targetSongs: readonly string[] | undefined,
+    session: (song: string) => Promise<Session | undefined>,
+    few = 4,
+  ): Promise<number> {
+    const wanted = targetSongs ? new Set(targetSongs) : undefined
+    const rows = (
+      this.db.query('select song, begins, seconds from songs').all() as {
         song: string
         begins: number
         seconds: number
       }[]
-    ).filter(({ song }) => worn.has(song))
-    let named = 0
-    for (let i = 0; i < unnamed.length; i += few) {
+    ).filter(({ song }) => !wanted || wanted.has(song))
+    let refreshed = 0
+    for (let i = 0; i < rows.length; i += few) {
       await Promise.all(
-        unnamed.slice(i, i + few).map(async (held) => {
+        rows.slice(i, i + few).map(async (held) => {
           const found = await session(held.song).catch(() => undefined)
-          if (!found?.name) return
-          await this.add(cachedFrom(found, { song: held.song, begins: held.begins, seconds: held.seconds }))
-          named++
+          if (!found) return
+          await this.add(cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }))
+          refreshed++
         }),
       )
     }
-    return named
+    return refreshed
   }
 
   /** Visibility predicate for `alias`: either calendar-capped (`maxSong`) or aired by `now`. */

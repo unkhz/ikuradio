@@ -349,15 +349,39 @@ async function keepCache() {
       cached = true
       console.log('the cache of the Songs received is there')
     }
+    const readFresh = async (song: string) => {
+      const found = await read<Session>(paths.session(song))
+      if (found) {
+        summaries.set(song, {
+          mood: found.mood,
+          ...(found.name ? { name: found.name, slug: slugOf(found.name) } : {}),
+        })
+        if (defaultShow.calendar && calendarCatalog.has(song)) {
+          calendarCatalog.set(song, { ...calendarCatalog.get(song)!, seconds: found.seconds })
+        }
+      }
+      return found
+    }
     const source = defaultShow.calendar ? calendarAll() : tactus.history
-    const added = await cache.fill(source, (song) => read<Session>(paths.session(song)))
+    const added = await cache.fill(source, readFresh)
     if (added) console.log(`the cache keeps ${added} more Songs`)
-    // a Song kept without a name may have been named since it was kept: the
-    // names worn, and the Sessions of the Songs they name, read again
+    // Detect newly named Songs AND rewritten Songs whose slug changed in names.json
     const names = await read<Record<string, string>>(paths.names)
     if (names) {
-      const found = await cache.renamed(new Set(Object.values(names)), (song) => read<Session>(paths.session(song)))
-      if (found) console.log(`the cache has found names for ${found} more Songs`)
+      const found = await cache.renamed(names, readFresh)
+      if (found) console.log(`the cache updated names for ${found} Songs`)
+    }
+    // When the Archive's version stamp changes (a Song was rewritten), refresh affected rows in SQLite
+    if (archiveVersion && archiveVersion !== cache.archiveVersion()) {
+      const heldCount = (await cache.held()).size
+      const targets = archiveVersionSong
+        ? [archiveVersionSong]
+        : heldCount <= 200
+          ? undefined
+          : cache.newest(24)
+      const refreshed = await cache.refresh(targets, readFresh)
+      cache.setArchiveVersion(archiveVersion)
+      if (refreshed) console.log(`the cache refreshed ${refreshed} Songs for Archive version ${archiveVersion}`)
     }
   } catch (error) {
     if (cached) console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
@@ -397,9 +421,22 @@ function learnIntros() {
  * a Receiver knows when what it holds of either is old.
  */
 let archiveVersion: string | null = null
+let archiveVersionSong: string | undefined
 async function readVersion() {
-  const stamp = await read<{ version?: string }>(paths.version)
-  if (stamp?.version) archiveVersion = stamp.version
+  const stamp = await read<{ version?: string; song?: string }>(paths.version)
+  if (!stamp?.version) return
+  const changed = archiveVersion !== null && stamp.version !== archiveVersion
+  archiveVersion = stamp.version
+  archiveVersionSong = stamp.song
+  if (changed) {
+    summaries.clear()
+    aheadCatalog.clear()
+    if (defaultShow.calendar) {
+      calendarCatalog.clear()
+      await syncCalendar()
+    }
+    void keepCache()
+  }
 }
 
 await Promise.all([readVersion(), defaultShow.calendar ? syncCalendar() : listen()])

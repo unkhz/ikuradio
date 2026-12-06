@@ -144,13 +144,13 @@ export class BucketStore implements ArchiveStore {
     )
     await this.put(paths.index, JSON.stringify({ songs: listed }), 'application/json')
     // a Song put in afresh, one the Archive already listed, changes the Archive's version
-    if (songs.includes(session.song)) await this.stamp()
+    if (songs.includes(session.song)) await this.stamp(session.song)
   }
 
-  /** Stamps the Archive with a new version: the moment, and a little chance, so two stamps in a moment differ. */
-  async stamp() {
+  /** Stamps the Archive with a new version: the moment, a little chance, and optionally the rewritten Song number. */
+  async stamp(song?: string) {
     const version = `${new Date().toISOString()}-${Math.random().toString(36).slice(2, 8)}`
-    await this.put(paths.version, JSON.stringify({ version }), 'application/json')
+    await this.put(paths.version, JSON.stringify({ version, ...(song ? { song } : {}) }), 'application/json')
   }
 
   async putDiary({ writing, books }: { writing: string; books: string[] }) {
