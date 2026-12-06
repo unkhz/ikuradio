@@ -14,7 +14,7 @@ import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/
 import { dirname } from 'node:path'
 import { modes, type Breath, type ModeName, type Singer } from 'melody'
 import type { Mood } from 'mood'
-import { clash, readPerspectives, type PerspectiveRecord } from 'perspectives'
+import { clash, readPerspectives, type PerspectiveRecord, type Settings } from 'perspectives'
 import { chosen } from './arrangement.js'
 
 const validModes = new Set<string>(Object.keys(modes))
@@ -48,7 +48,42 @@ export type QueuedSongSpec = {
   breath?: Breath
   /** Override syllable rate limit (syllables per second, 2–12). */
   rate?: number
+  /** Override harmonic clarity (0..1) across every part's progression. */
+  clarity?: number
+  /** Override counterpoint grounding (0..1) across every part's progression. */
+  grounding?: number
+  /** Override blues/jazz harmonic color (0..1) across every part's progression. */
+  color?: number
+  /** Override choir lift (0..1) on the harmony Facet. */
+  lift?: number
+  /** Override choir tension (0..1) on the harmony Facet. */
+  tension?: number
+  /** Override rhythmic phrase bounce (0..1) across every part's melody. */
+  bounce?: number
+  /** Override melodic leap & hooks (0..1) across every part's melody. */
+  leap?: number
+  /** Override blue-note inflection (0..1) across every part's melody. */
+  blue?: number
+  /** Override continuous swing feel (0..1) across every part's melody. */
+  swing?: number
+  /** Override syncopated rhythmic push (0..1) across every part's melody. */
+  push?: number
 }
+
+export const axisKeys = [
+  'clarity',
+  'grounding',
+  'color',
+  'lift',
+  'tension',
+  'bounce',
+  'leap',
+  'blue',
+  'swing',
+  'push',
+] as const
+
+export type AxisKey = (typeof axisKeys)[number]
 
 /** One entry persisted in `memory/queue.jsonl`. */
 export type QueuedSong = QueuedSongSpec & {
@@ -69,6 +104,7 @@ const specKeys = new Set<string>([
   'lead',
   'breath',
   'rate',
+  ...axisKeys,
 ])
 
 const persistedKeys = new Set<string>([...specKeys, 'id', 'queued', 'attempts'])
@@ -140,6 +176,12 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   if (record.rate !== undefined && (typeof record.rate !== 'number' || !Number.isFinite(record.rate) || record.rate < 2 || record.rate > 12)) {
     return 'rate must be a number between 2 and 12 syllables per second'
   }
+  for (const axis of axisKeys) {
+    const val = record[axis]
+    if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 1)) {
+      return `${axis} must be a number between 0 and 1`
+    }
+  }
   return undefined
 }
 
@@ -196,7 +238,30 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.lead !== undefined) out.lead = spec.lead
   if (spec.breath !== undefined) out.breath = spec.breath
   if (spec.rate !== undefined) out.rate = spec.rate
+  for (const axis of axisKeys) {
+    if (spec[axis] !== undefined) out[axis] = Math.round(spec[axis]! * 1000) / 1000
+  }
   return out
+}
+
+/** Layers explicit `QueuedSongSpec` continuous axis weights (`0..1`) onto a Song's resolved `Settings`. */
+export function applyQueuedSettings(base: Settings, queued: QueuedSongSpec): Settings {
+  const hasAxis = axisKeys.some((k) => queued[k] !== undefined)
+  if (!hasAxis) return base
+  const next = structuredClone(base)
+  for (const part of ['verse', 'chorus', 'bridge'] as const) {
+    if (queued.clarity !== undefined) next.progression[part].clarity = queued.clarity
+    if (queued.grounding !== undefined) next.progression[part].grounding = queued.grounding
+    if (queued.color !== undefined) next.progression[part].color = queued.color
+    if (queued.bounce !== undefined) next.melody[part].bounce = queued.bounce
+    if (queued.leap !== undefined) next.melody[part].leap = queued.leap
+    if (queued.blue !== undefined) next.melody[part].blue = queued.blue
+    if (queued.swing !== undefined) next.melody[part].swing = queued.swing
+    if (queued.push !== undefined) next.melody[part].push = queued.push
+  }
+  if (queued.lift !== undefined) next.harmony.lift = queued.lift
+  if (queued.tension !== undefined) next.harmony.tension = queued.tension
+  return next
 }
 
 /** Layers explicit `QueuedSongSpec` character overrides (`mode`, `tempo`, `sound`, `lead`, `breath`, `mood`) onto a Mood. */
@@ -238,6 +303,9 @@ export function describeQueued(entry: QueuedSong): string {
   if (entry.lead) bits.push(`lead=${entry.lead}`)
   if (entry.breath) bits.push(`breath=${entry.breath}`)
   if (entry.rate !== undefined) bits.push(`rate=${entry.rate}`)
+  for (const axis of axisKeys) {
+    if (entry[axis] !== undefined) bits.push(`${axis}=${entry[axis]}`)
+  }
   if (entry.note) bits.push(`note="${entry.note}"`)
   if (entry.attempts) bits.push(`attempts=${entry.attempts}`)
   return bits.length ? bits.join(' ') : '(all autonomous defaults)'

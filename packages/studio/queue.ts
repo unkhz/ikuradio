@@ -26,7 +26,8 @@
 
 import type { Breath, ModeName, Singer } from 'melody'
 import { memoryDirForShow, resolveShowOption } from 'shows'
-import { describeQueued, SongQueue, validateQueuedSong, type QueuedSongSpec } from './lib/queue.js'
+import { chooser } from './lib/arrangement.js'
+import { axisKeys, describeQueued, SongQueue, validateQueuedSong, type QueuedSongSpec } from './lib/queue.js'
 
 const help = () => {
   console.log(
@@ -49,6 +50,9 @@ const help = () => {
       '      --lead <male|female|child>      Lead singer body',
       '      --breath <soft|plain|pressed>   Choir breath preset',
       '      --rate <2-12>                   Syllables per second limit',
+      '      --clarity/--grounding/--color <0-1>  Harmonic axis overrides',
+      '      --lift/--tension <0-1>          Choir voicing axis overrides',
+      '      --bounce/--leap/--blue/--swing/--push <0-1>  Melody/rhythm overrides',
       '  -n, --note <text>                   Note logged when Studio builds the Song',
       '      --count <1-10>                  Enqueue N copies (default 1)',
       '      --json <object>                 JSON spec merged with flags',
@@ -87,13 +91,17 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
   }
 
   let resolvedFile = file
-  if (!resolvedFile) {
+  const resolvedShow = (() => {
     try {
-      resolvedFile = `${memoryDirForShow(resolveShowOption(showFlag))}/queue.jsonl`
+      return resolveShowOption(showFlag)
     } catch (error) {
       console.error((error as Error).message)
-      return 2
+      return undefined
     }
+  })()
+  if (!resolvedShow) return 2
+  if (!resolvedFile) {
+    resolvedFile = `${memoryDirForShow(resolvedShow)}/queue.jsonl`
   }
   const queue = new SongQueue(resolvedFile)
   const cmd = args[0] ?? 'list'
@@ -245,8 +253,15 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
             i++
             break
           }
-          default:
+          default: {
+            const axisName = flag.startsWith('--') ? flag.slice(2) : ''
+            if ((axisKeys as readonly string[]).includes(axisName)) {
+              spec[axisName as (typeof axisKeys)[number]] = Number(need(i, flag))
+              i++
+              break
+            }
             throw new Error(`Unknown option: ${flag}`)
+          }
         }
       }
       if (sawMood) spec.mood = moods
@@ -255,7 +270,16 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
       return 2
     }
 
-    const problem = await validateQueuedSong(spec)
+    const checkArrangement = resolvedShow.world?.arrangementsDir
+      ? async (id: string) => {
+          const pick = await chooser(undefined, {
+            home: resolvedShow.world!.arrangementsDir,
+            ...(resolvedShow.world!.maxIterationsPerSong !== undefined ? { maxIterations: resolvedShow.world!.maxIterationsPerSong } : {}),
+          })
+          return pick.byId(id)
+        }
+      : undefined
+    const problem = await validateQueuedSong(spec, checkArrangement ? { checkArrangement } : {})
     if (problem) {
       console.error(`Refused: ${problem}`)
       return 1

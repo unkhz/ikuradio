@@ -38,7 +38,7 @@ import { stressedLine } from './stressed.js'
 import { defaults, perspectivesFor, type Chosen, type Settings } from 'perspectives'
 import { applyTides, positionOf, readTides, type TideReading } from 'tides'
 import type { Diary, Page, SongPlace } from './diary.js'
-import { applyQueuedMood, type QueuedSongSpec } from './queue.js'
+import { applyQueuedMood, applyQueuedSettings, type QueuedSongSpec } from './queue.js'
 
 export type Iteration = {
   iteration: bigint
@@ -434,6 +434,10 @@ export async function composer(
       if (world) {
         const lang: 'en' | 'fi' = world.defaultLanguage ?? 'en'
         if (lang === 'fi') settings = { ...settings, language: { code: 'fi' } }
+      }
+      if (queued) settings = applyQueuedSettings(settings, queued)
+      if (world) {
+        const lang: 'en' | 'fi' = world.defaultLanguage ?? 'en'
         const seedLyrics = world.firstLyrics ?? (lang === 'fi' ? firstFinnishLyrics : firstLyrics)
         const arrangement = arrangementOf ? await arrangementOf(place.arrangement) : undefined
         const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
@@ -472,6 +476,7 @@ export async function composer(
               ? { always: world.perspectives.always, exclude: world.perspectives.exclude }
               : {}),
         }))
+        if (queued) settings = applyQueuedSettings(settings, queued)
       } else {
         perspectives = last.perspectives ?? []
         // the Song's Perspectives turn again, on top of where the Tides stand now: the same Turns, a little further along

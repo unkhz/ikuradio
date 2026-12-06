@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { firstMood } from 'mood'
+import { defaults } from 'perspectives'
 import { runQueueCli } from '../queue.js'
 import {
   applyQueuedMood,
+  applyQueuedSettings,
   describeQueued,
   refuseQueuedSpec,
   SongQueue,
@@ -192,6 +194,61 @@ describe('manual production SongQueue', () => {
       // clear remaining
       expect(await runQueueCli(['--file', queue.file, 'clear'])).toBe(0)
       expect(await queue.list()).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('validates and applies continuous harmony/choir/melody axis weights via queue CLI and applyQueuedSettings', async () => {
+    expect(refuseQueuedSpec({ color: 0.9, tension: 0.85, blue: 0.8, swing: 0.75, push: 0.7 })).toBeUndefined()
+    expect(refuseQueuedSpec({ blue: 1.5 })).toContain('blue must be a number between 0 and 1')
+    expect(refuseQueuedSpec({ push: -0.1 })).toContain('push must be a number between 0 and 1')
+
+    const base = defaults(3)
+    const turned = applyQueuedSettings(base, {
+      clarity: 0.2,
+      grounding: 0.45,
+      color: 0.9,
+      lift: 0.5,
+      tension: 0.88,
+      bounce: 0.3,
+      leap: 0.35,
+      blue: 0.9,
+      swing: 0.82,
+      push: 0.7,
+    })
+    expect(turned.progression.verse).toMatchObject({ clarity: 0.2, grounding: 0.45, color: 0.9 })
+    expect(turned.progression.chorus).toMatchObject({ clarity: 0.2, grounding: 0.45, color: 0.9 })
+    expect(turned.harmony).toMatchObject({ lift: 0.5, tension: 0.88 })
+    expect(turned.melody.verse).toMatchObject({ bounce: 0.3, leap: 0.35, blue: 0.9, swing: 0.82, push: 0.7 })
+    expect(turned.melody.chorus).toMatchObject({ bounce: 0.3, leap: 0.35, blue: 0.9, swing: 0.82, push: 0.7 })
+    expect(base.melody.verse.blue).toBe(0)
+
+    const { dir, queue } = tempQueue()
+    try {
+      expect(
+        await runQueueCli([
+          '--show',
+          'joulu',
+          '--file',
+          queue.file,
+          'add',
+          '--arrangement',
+          'tonttumarssi',
+          '--clarity',
+          '0.92',
+          '--color',
+          '0',
+          '--blue',
+          '0.85',
+          '--swing',
+          '0.8',
+          '--push',
+          '0.7',
+        ]),
+      ).toBe(0)
+      const [item] = await queue.list()
+      expect(item).toMatchObject({ arrangement: 'tonttumarssi', clarity: 0.92, color: 0, blue: 0.85, swing: 0.8, push: 0.7 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
