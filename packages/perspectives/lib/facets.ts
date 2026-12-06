@@ -153,14 +153,14 @@ export const usualVoice: VoiceTone = {
   morph: 0.15,
 }
 
-/** How high and how far a part's melody goes. */
-export type Melody = { ceiling: number; span: number; travel: number }
+/** How high, bouncy, and hooky a part's melody is. */
+export type Melody = { ceiling: number; span: number; travel: number; bounce?: number; leap?: number }
 
 /** How wordy a part's lines are. */
 export type Lyrics = { wordiness: number }
 
-/** The melody as the writer always wrote it: the weightiest word two steps below the top, nothing narrowing or stilling it. */
-export const usualMelody: Melody = { ceiling: 2, span: 0, travel: 0 }
+/** The melody as the writer always wrote it: the weightiest word two steps below the top, stepwise legato phrasing. */
+export const usualMelody: Melody = { ceiling: 2, span: 0, travel: 0, bounce: 0, leap: 0 }
 
 /** The words as the song always wrote them. */
 export const usualLyrics: Lyrics = { wordiness: 0.5 }
@@ -174,14 +174,18 @@ export function defaults(choirSize: number): Settings {
   return {
     development: { ornaments: 1, steps: 1 },
     choir: { size: choirSize, verses: false },
-    harmony: { ...traditional },
+    harmony: { ...traditional, lift: 0 },
     humanness: { scale: 1 },
     'bridge-singers': { humming: 0.5, choir: false },
     'bridge-voice': {},
     'bridge-beds': { melody: true },
     'verse-tune': { unfamiliar: false },
     drift: { letGo: 1 },
-    progression: { verse: { ...roaming }, chorus: { ...roaming }, bridge: { ...roaming } },
+    progression: {
+      verse: { ...roaming, clarity: 0, grounding: 0 },
+      chorus: { ...roaming, clarity: 0, grounding: 0 },
+      bridge: { ...roaming, clarity: 0, grounding: 0 },
+    },
     melody: { verse: { ...usualMelody }, chorus: { ...usualMelody }, bridge: { ...usualMelody } },
     lyrics: { verse: { ...usualLyrics }, chorus: { ...usualLyrics } },
     language: { code: 'en' },

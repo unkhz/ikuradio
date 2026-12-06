@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import {
+  composeGuide,
+  degreeToMidi,
+  firstTune,
+  harmonizeChoir,
+  keyFor,
+  modes,
+  roaming,
+  setLine,
+  shapePhrases,
+  writeOverGuide,
+  wrongness,
+  type TimedSyllable,
+} from 'melody'
 import { samplePalette, sampleSparks } from 'mood'
 import { defaults, perspectivesFor } from 'perspectives'
 import {
@@ -227,6 +241,179 @@ describe('joulu musical world & Christmas bands', () => {
       guidance: jouluWorld.thoughtGuidance,
     })
     expect(thoughtPrompt).toContain('pieni kone hiljaisessa talvisessa tuvassa')
+  })
+
+  it('produces an unmistakable bright-upbeat Christmas carol from core parameters alone (tonttumarssi testbed) and evolves all 9 harmonic/melodic Tides across Advent', async () => {
+    const tides = await readTides()
+    // Every one of the 9 new harmony/counterpoint/melody Tides evolves independently across the 24 Advent doors
+    const series = Array.from({ length: 24 }, (_, d) => applyTides(defaults(3), tides, d + 1, jouluWorld.tides).settings)
+    const spanOf = (pick: (s: (typeof series)[number]) => number | undefined) => {
+      const vals = series.map((s) => pick(s) ?? 0)
+      return Math.max(...vals) - Math.min(...vals)
+    }
+    expect(spanOf((s) => s.progression.verse.clarity)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.chorus.clarity)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.verse.grounding)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.chorus.grounding)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.harmony.lift)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.bounce)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.chorus.bounce)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.leap)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.chorus.leap)).toBeGreaterThan(0.5)
+
+    // Read tonttumarssi's real core parameters and verify they transform Ionian Finnish chorus output
+    // from solemn "paatos" (0.0, 80 bpm) into a bright, grounded, bouncy, hooky carol.
+    const tm = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../joulu/arrangements/tonttumarssi/arrangement.json', import.meta.url)), 'utf8'),
+    ) as {
+      tempo: { bpm: number }[]
+      instances: { name: string; parameters?: Record<string, number> }[]
+    }
+    const chorusParams = tm.instances.find((i) => i.name === 'chorus')!.parameters!
+    const tmBpm = tm.tempo[0]!.bpm
+    expect(tmBpm).toBeGreaterThanOrEqual(112)
+
+    const lyrics = [
+      'Avataan joulun luukku kaksi,',
+      'taas joulun taika herää lauluksi,',
+      'kynttilän valo lämpimänä hohtaa,',
+      'kuule kun joulun luukku avautuu...',
+    ]
+    const counts = [9, 10, 11, 10]
+    const leadKey = keyFor('female', 'ionian')
+    const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, leadKey) - degreeToMidi(b, leadKey))
+    const choirVoices = [
+      { body: 'child' as const, harmony: -2 },
+      { body: 'female' as const, harmony: -4 },
+    ]
+    const baseHarmony = defaults(3).harmony
+
+    const run = (cfg: { bpm: number; clarity: number; grounding: number; bounce: number; leap: number; lift: number }) => {
+      const phrases = shapePhrases(firstTune.chorus, cfg.bounce)
+      const scores = lyrics.map((line, i) =>
+        setLine({
+          part: 'chorus',
+          phrases,
+          line: i,
+          lyrics: line,
+          syllables: counts[i]!,
+          singer: 'female',
+          character: { mode: 'ionian', tempo: cfg.bpm },
+          tune: firstTune,
+          rate: 6,
+        }),
+      )
+      let offset = 0
+      const timed: TimedSyllable[][] = scores.map((score) => {
+        const line: TimedSyllable[] = []
+        let at = offset
+        for (const [m, b] of score.notes) {
+          if (m > 0) line.push({ at, beats: b, stress: line.length % 2 === 0 ? 1 : 0, begins: line.length % 2 === 0, comma: false, lineEnd: false })
+          at += b
+        }
+        if (line.length) line.at(-1)!.lineEnd = true
+        offset = at
+        return line
+      })
+
+      let primary = 0
+      let chordsTotal = 0
+      let rootBass = 0
+      let hookMoves = 0
+      let totalMoves = 0
+      let aboveLead = 0
+      let choirTotal = 0
+      for (let t = 0; t < 16; t++) {
+        const guide = composeGuide({
+          syllables: timed.flat(),
+          beats: offset,
+          bpm: cfg.bpm,
+          mode: modes.ionian,
+          ending: 'full',
+          random: wrongness(`joulu-carol:${t}`),
+          progression: { ...roaming, clarity: cfg.clarity, grounding: cfg.grounding },
+        })
+        for (const c of guide.chords) {
+          chordsTotal++
+          const r = ((c.root % 7) + 7) % 7
+          if (r === 0 || r === 3 || r === 4) primary++
+          let at = 0
+          for (const [deg, b] of guide.lower) {
+            if (at <= c.at + 1e-6 && at + b > c.at + 1e-6) {
+              if (((deg % 7) + 7) % 7 === r) rootBass++
+              break
+            }
+            at += b
+          }
+        }
+        let from: number | undefined
+        for (let i = 0; i < timed.length; i++) {
+          const degs = writeOverGuide({
+            syllables: timed[i]!,
+            guide,
+            low: -4,
+            high: 8,
+            random: wrongness(`joulu-carol-mel:${t}:${i}`),
+            semitones,
+            from,
+            closes: i === timed.length - 1,
+            leap: cfg.leap,
+          })
+          for (let j = 1; j < degs.length; j++) {
+            totalMoves++
+            const d = Math.abs(degs[j]! - degs[j - 1]!)
+            if (d === 0 || (d >= 2 && d <= 4)) hookMoves++
+          }
+          from = degs.at(-1)
+        }
+        const leadAvg =
+          scores[0]!.notes.filter(([m]) => m > 0).reduce((s, [m]) => s + m, 0) / scores[0]!.notes.filter(([m]) => m > 0).length
+        const choirScores = harmonizeChoir({
+          lead: scores[0]!,
+          leadKey,
+          frame: leadKey,
+          keyOf: (b) => keyFor(b, 'ionian'),
+          voices: choirVoices,
+          harmony: { ...baseHarmony, lift: cfg.lift },
+          random: wrongness(`joulu-carol-choir:${t}`),
+        })
+        for (const hs of choirScores) {
+          choirTotal++
+          const ns = hs.notes.filter(([m]) => m > 0)
+          if (ns.reduce((s, [m]) => s + m, 0) / ns.length > leadAvg) aboveLead++
+        }
+      }
+      const avgRest = phrases.reduce((s, p) => s + p.rest, 0) / phrases.length
+      const avgHold = phrases.reduce((s, p) => s + p.notes.at(-1)![1], 0) / phrases.length
+      return {
+        primaryRatio: primary / chordsTotal,
+        rootBassRatio: rootBass / chordsTotal,
+        hookRatio: hookMoves / totalMoves,
+        aboveRatio: aboveLead / choirTotal,
+        avgRest,
+        avgHold,
+      }
+    }
+
+    const solemn = run({ bpm: 80, clarity: 0, grounding: 0, bounce: 0, leap: 0, lift: 0 })
+    const bright = run({
+      bpm: tmBpm,
+      clarity: chorusParams.clarity!,
+      grounding: chorusParams.grounding!,
+      bounce: chorusParams.bounce!,
+      leap: chorusParams.leap!,
+      lift: 0.85,
+    })
+
+    expect(bright.primaryRatio).toBeGreaterThanOrEqual(0.85)
+    expect(bright.primaryRatio).toBeGreaterThan(solemn.primaryRatio + 0.2)
+    expect(bright.rootBassRatio).toBeGreaterThanOrEqual(0.95)
+    expect(bright.rootBassRatio).toBeGreaterThan(solemn.rootBassRatio + 0.15)
+    expect(bright.hookRatio).toBeGreaterThan(solemn.hookRatio + 0.1)
+    expect(bright.aboveRatio).toBe(1)
+    expect(solemn.aboveRatio).toBe(0)
+    expect(bright.avgRest).toBeLessThan(solemn.avgRest * 0.5)
+    expect(bright.avgHold).toBeLessThan(solemn.avgHold * 0.7)
   })
 })
 

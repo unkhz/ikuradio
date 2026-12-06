@@ -59,8 +59,8 @@ describe("every Perspective's record, at the Composer", () => {
 describe("every Tide, at the Composer", () => {
   it('is accepted, and is formatted as the two files it is', async () => {
     const { drafts, movable } = await get('/tides.json')
-    expect(drafts).toHaveLength(4)
-    expect(Object.keys(movable).sort()).toEqual(['lyrics', 'melody'])
+    expect(drafts).toHaveLength(13)
+    expect(Object.keys(movable).sort()).toEqual(['harmony', 'lyrics', 'melody', 'progression'])
     for (const draft of drafts) {
       expect((await post('/tide/check?song=5', draft)).refusal).toBeUndefined()
       const said = await post('/tide/format', draft)

@@ -243,12 +243,23 @@ export function changePoints(syllables: readonly TimedSyllable[], beats: number,
   return [0, ...points]
 }
 
+const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFinite(x) ? x! : 0))
+
 /** What moving from one chord's root to the next costs: by a fourth or fifth, by step, to its relative, or staying. */
-function moveCost(a: number, b: number): number {
+function moveCost(a: number, b: number, clarity = 0): number {
   const d = (((b - a) % 7) + 7) % 7
   let cost = d === 3 || d === 4 ? 0.3 : d === 1 || d === 6 ? 0.6 : d === 2 || d === 5 ? 0.7 : 2.5
   if (a === 4 && b === 0) cost -= 0.2
   if (a === 6) cost += b === 0 ? -0.2 : 1.5
+  if (clarity > 0) {
+    // At higher harmonic clarity, allow bright tonic pedals (I -> I) and primary holds (IV -> IV, V -> V)
+    if (a === 0 && b === 0) cost -= 2.25 * clarity
+    else if (a === b && (a === 3 || a === 4)) cost -= 1.7 * clarity
+    // Slightly reward direct primary-triad moves (I <-> IV, I <-> V, IV -> V)
+    if (a !== b && (a === 0 || a === 3 || a === 4) && (b === 0 || b === 3 || b === 4)) {
+      cost -= 0.2 * clarity
+    }
+  }
   return cost
 }
 
@@ -282,6 +293,10 @@ export type Progression = {
   shift?: number
   temperature: number
   pull: number
+  /** 0..1 primary-triad harmonic clarity (0 = rich secondary wandering ii/iii/vi, 1 = bright I-IV-V + tonic pedals). */
+  clarity?: number
+  /** 0..1 accompaniment voicing directness (0 = 16th-c. chorale counterpoint, 1 = grounded root-position block triads). */
+  grounding?: number
 }
 
 /** How a section's chords are chosen unless a Perspective says otherwise: roaming, as the guide always has. */
@@ -328,6 +343,16 @@ export function chordPath(
   if (count === 2 && ending === 'full') fixed.delete(0)
   const known = progression.style === 'known' ? progression.known?.roots : undefined
   if (known?.length) return laidByPlace(count, known, fixed)
+  const clarity = clamp01(progression.clarity)
+  const secondaryPenalty = (root: number) => {
+    if (clarity <= 0) return 0
+    if (root === 2) return 2.6 * clarity
+    if (root === 1) return 2.1 * clarity
+    if (root === 6) return 2.2 * clarity
+    if (root === 5) return 1.2 * clarity
+    return 0
+  }
+  const arcWeight = guideCosts.arc * (1 - 0.65 * clarity)
   const target = (i: number) => {
     const x = count === 1 ? 0 : i / (count - 1)
     return x <= 0.75 ? (1.6 * x) / 0.75 : 1.6
@@ -341,7 +366,10 @@ export function chordPath(
       ? fixed.get(i) === root
         ? 0
         : Infinity
-      : guideCosts.arc * Math.abs(distance[root]! - target(i)) + pull(i, root) + (mode && !stable(root, mode) ? guideCosts.unstable : 0)
+      : arcWeight * Math.abs(distance[root]! - target(i)) +
+        secondaryPenalty(root) +
+        pull(i, root) +
+        (mode && !stable(root, mode) ? guideCosts.unstable : 0)
   const weight = (cost: number) => (Number.isFinite(cost) ? Math.exp(-cost / progression.temperature) : 0)
   // forward: how well each root can be reached at each chord
   const forward: number[][] = []
@@ -351,7 +379,7 @@ export function chordPath(
         const here = weight(node(i, r))
         if (i === 0) return here
         let sum = 0
-        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r))
+        for (let q = 0; q < 7; q++) sum += forward[i - 1]![q]! * weight(moveCost(q, r, clarity))
         return sum * here
       }),
     )
@@ -365,7 +393,7 @@ export function chordPath(
   }
   const roots = new Array<number>(count)
   roots[count - 1] = pick(forward[count - 1]!)
-  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!))))
+  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity))))
   return roots
 }
 
@@ -392,7 +420,9 @@ export function counterpoint(
   ending: Ending,
   mode: readonly number[],
   random: () => number,
+  grounding = 0,
 ): { bass: number[]; upper: number[] } {
+  const g = clamp01(grounding)
   const key: Key = { tonic: frameTonic, mode }
   const midi = (d: number) => degreeToMidi(d, key)
   const last = roots.length - 1
@@ -411,7 +441,10 @@ export function counterpoint(
         const edge = i === 0 || i === last
         let cost = consonant.has(folded) ? 0 : perfect.has(folded) ? (edge ? 0.2 : 0.8) : Infinity
         if (!Number.isFinite(cost)) continue
-        cost += inversion === 0 ? 0 : inversion === 2 ? 0.6 : 1.2
+        // Grounding locks bass firmly to root position instead of wandering chorale inversions
+        cost += inversion === 0 ? 0 : inversion === 2 ? 0.6 + 3.0 * g : 1.2 + 3.0 * g
+        // Bright open upper voicings when grounded
+        if (g > 0 && upper >= 2) cost -= 0.35 * g
         if (apart > 24) cost += 1
         // the cadence: the last chord in root position, and home in the upper voice at a full close
         if (i === last && inversion !== 0) cost += 5
@@ -423,18 +456,19 @@ export function counterpoint(
     return found
   }
   const motion = (from: number, to: number, costs: readonly number[]) => costs[Math.abs(to - from)] ?? costs.at(-1)! + Math.abs(to - from)
+  const upperCosts = [0.3 * (1 - g), 0, 0.5 * (1 - 0.8 * g), 1.2 * (1 - 0.65 * g), 2.5 * (1 - 0.5 * g)]
   const step = (a: Pair, b: Pair, i: number) => {
     const bassMove = b.bass - a.bass
     const upperMove = b.upper - a.upper
-    let cost = motion(a.bass, b.bass, [0.4, 0.3, 0.6, 0.2, 0.2, 1.5]) + motion(a.upper, b.upper, [0.3, 0, 0.5, 1.2, 2.5])
-    if (bassMove && upperMove) cost += Math.sign(bassMove) === Math.sign(upperMove) ? 0.3 : -0.3
+    let cost = motion(a.bass, b.bass, [0.4 * (1 - 0.7 * g), 0.3, 0.6, 0.2, 0.2, 1.5]) + motion(a.upper, b.upper, upperCosts)
+    if (bassMove && upperMove) cost += (Math.sign(bassMove) === Math.sign(upperMove) ? 0.3 : -0.3) * (1 - g)
     const was = (midi(a.upper) - midi(a.bass)) % 12
     const is = (midi(b.upper) - midi(b.bass)) % 12
     if (perfect.has(was) && was === is && bassMove && upperMove) cost += 10
     // into a perfect interval by similar motion, the upper voice leaping: a hidden fifth or octave
-    if (perfect.has(is) && bassMove && upperMove && Math.sign(bassMove) === Math.sign(upperMove) && Math.abs(upperMove) > 1) cost += 1
-    // the close: the upper voice arrives by step, 2 to 1 or 7 to 1 at a full close
-    if (i === last && Math.abs(upperMove) !== 1) cost += ending === 'full' ? 5 : 1
+    if (perfect.has(is) && bassMove && upperMove && Math.sign(bassMove) === Math.sign(upperMove) && Math.abs(upperMove) > 1) cost += 1 * (1 - 0.6 * g)
+    // the close: chorale closes by step (2->1 / 7->1); grounded voicing may leap cleanly into home
+    if (i === last && Math.abs(upperMove) !== 1) cost += (ending === 'full' ? 5 : 1) * (1 - 0.75 * g)
     return cost
   }
   const columns = roots.map((_, i) => pairs(i))
@@ -557,6 +591,7 @@ export function composeGuide({
   const needsPivot = ending === 'half' && nextShift !== undefined && mod12(nextShift) !== shift
   const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot
 
+  const grounding = clamp01(progression?.grounding)
   if (isChromatic) {
     let specs =
       progression?.style === 'chromatic'
@@ -569,7 +604,7 @@ export function composeGuide({
             )
     if (shift !== 0) specs = shiftChords(specs, shift)
     if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
-    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random)
+    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding)
     const chords: GuideChord[] = spans.map((span, i) => {
       const spec = specs[i]!
       const root = nearestScaleDegree(spec.semitone, mode)
@@ -597,7 +632,7 @@ export function composeGuide({
   }
 
   const roots = chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode, progression })
-  const { bass, upper } = counterpoint(roots, ending, mode, random)
+  const { bass, upper } = counterpoint(roots, ending, mode, random, grounding)
   const chords: GuideChord[] = spans.map((span, i) => ({
     ...span,
     root: roots[i]!,
@@ -606,13 +641,13 @@ export function composeGuide({
     function: functionOf(roots[i]!),
   }))
   // the lower voice holds a note a chord; the upper fills a third between two chords with
-  // the note between, where the chord is long enough that both halves last half a second
+  // the note between in chorale style (`grounding < 0.5`), or holds clean block chords when grounded
   const lower: [number, number][] = chords.map(({ bass: b, beats: length }) => [b, length])
   const upperNotes: [number, number][] = []
   for (const [i, chord] of chords.entries()) {
     const next = chords[i + 1]
     const halfSeconds = ((chord.beats / 2) * 60) / bpm
-    if (next && Math.abs(next.upper - chord.upper) === 2 && halfSeconds >= 0.5) {
+    if (grounding < 0.5 && next && Math.abs(next.upper - chord.upper) === 2 && halfSeconds >= 0.5) {
       upperNotes.push([chord.upper, chord.beats / 2], [(chord.upper + next.upper) / 2, chord.beats / 2])
     } else upperNotes.push([chord.upper, chord.beats])
   }

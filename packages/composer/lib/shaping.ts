@@ -88,7 +88,12 @@ export async function perspectivesAnswer() {
   }
   const canMove = (path: string[]) => ({
     perspectives: perspectives.filter((p) => p.facet === path[0] && (!p.part || p.part === path[1])).map((p) => p.slug),
-    tides: tides.filter((t) => t.moves.facet === path[0] && t.moves.part === path[1] && t.moves.setting === path[2]).map((t) => t.slug),
+    tides: tides
+      .filter((t) =>
+        t.moves.facet === path[0] &&
+        (t.moves.part ? t.moves.part === path[1] && t.moves.setting === path[2] : t.moves.setting === path[1]),
+      )
+      .map((t) => t.slug),
   })
   const active = records.filter((r) => r.state === 'active')
   const drafts = perspectiveDrafts()

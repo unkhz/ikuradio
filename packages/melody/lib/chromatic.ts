@@ -476,7 +476,9 @@ export function chromaticCounterpoint(
   specs: readonly ChromaticSpec[],
   ending: Ending,
   random: () => number,
+  grounding = 0,
 ): { bass: number[]; upper: number[]; lead: (number | undefined)[] } {
+  const g = Math.max(0, Math.min(1, Number.isFinite(grounding) ? grounding : 0))
   const last = specs.length - 1
   type Pair = { bass: number; upper: number; cost: number }
   const pairs = (i: number): Pair[] => {
@@ -500,8 +502,8 @@ export function chromaticCounterpoint(
           cost = 0.45
         }
         if (!Number.isFinite(cost)) continue
-        // Root position strongly preferred on grounded/arrival chords so MusicGen hears the new root clearly
-        cost += inv === 0 ? 0 : spec.grounded ? 3.5 : inv === 1 ? 0.55 : 1.1
+        // Root position strongly preferred on grounded/arrival chords and when `grounding` is raised
+        cost += inv === 0 ? 0 : spec.grounded ? 3.5 : (inv === 1 ? 0.55 : 1.1) + 3.0 * g
         if (apart > 22) cost += 0.8
         if (i === last && inv !== 0) cost += 4
         if (i === last && ending === 'full' && uClass !== mod12(spec.center)) cost += 3.5

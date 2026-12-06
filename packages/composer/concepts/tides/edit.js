@@ -76,9 +76,11 @@ function drawEdit(root, data) {
     $('t-slug').value = draft.slug
     $('t-state').value = draft.state
     $('t-facet').value = draft.moves.facet
-    fill($('t-part'), movable[draft.moves.facet]?.parts ?? [draft.moves.part])
+    const partsForFacet = movable[draft.moves.facet]?.parts ?? (draft.moves.part ? [draft.moves.part] : [])
+    fill($('t-part'), partsForFacet)
+    $('t-part').disabled = partsForFacet.length === 0
     fill($('t-setting'), movable[draft.moves.facet]?.settings ?? [draft.moves.setting])
-    $('t-part').value = draft.moves.part
+    $('t-part').value = draft.moves.part ?? ''
     $('t-setting').value = draft.moves.setting
     $('t-age0').value = draft.age[0]
     $('t-age1').value = draft.age[1]
@@ -104,7 +106,9 @@ function drawEdit(root, data) {
   $('t-state').addEventListener('change', () => set((draft) => (draft.state = $('t-state').value)))
   $('t-facet').addEventListener('change', () => set((draft) => {
     const kind = movable[$('t-facet').value]
-    draft.moves = { facet: $('t-facet').value, part: kind.parts[0], setting: kind.settings[0] }
+    draft.moves = kind.parts.length
+      ? { facet: $('t-facet').value, part: kind.parts[0], setting: kind.settings[0] }
+      : { facet: $('t-facet').value, setting: kind.settings[0] }
   }))
   $('t-part').addEventListener('change', () => set((draft) => (draft.moves = { ...draft.moves, part: $('t-part').value })))
   $('t-setting').addEventListener('change', () => set((draft) => (draft.moves = { ...draft.moves, setting: $('t-setting').value })))

@@ -147,5 +147,12 @@ export async function progressionOf(
     find.warn(`the ${name}'s favourite ${part} ${favourite.name} gave no chords${session ? '' : ': its Session could not be read'}; the next is tried`)
   }
   find.warn(`none of the ${name}'s favourite ${part}s could be sung; the ${part} roams`)
-  return { style: 'roaming', temperature: setting.temperature, pull: setting.pull, unfound: name }
+  return {
+    style: 'roaming',
+    temperature: setting.temperature,
+    pull: setting.pull,
+    ...(setting.clarity !== undefined ? { clarity: setting.clarity } : {}),
+    ...(setting.grounding !== undefined ? { grounding: setting.grounding } : {}),
+    unfound: name,
+  }
 }

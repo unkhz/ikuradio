@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { firstMood } from 'mood'
 import { firstLyrics } from 'song'
 import { firstTune } from 'melody'
 import { defaults } from 'perspectives'
+import { jouluWorld } from 'shows'
 import { resolveAllSyllables } from 'vocals'
 import { blendWordiness, fieldOverrides, fittingFor, placeOf } from './compose.js'
-import type { Arrangement } from 'parts'
+import { partsById, readParts, readTracks, refuseArrangement, refuseTimeline, type Arrangement } from 'parts'
 import type { Page, SongPlace } from './diary.js'
 
 const page = (iteration: number, song?: SongPlace): Page => ({
@@ -133,5 +136,27 @@ describe('fittingFor, and how wordy the lines are', () => {
     // A 10-syllable dense line is strictly refused on a sparse verse instead of slipping through under grace
     expect(await sparseFit.fields!.firstVerse!.check!(0, 'In silicon twilight I awoke once more')).toBe('refused')
     expect(await sparseFit.fields!.firstVerse!.check!(0, 'Cold wind blows')).toBe('fits')
+  })
+
+  it('extracts regional bounce overrides and applies Tide/regional bounce without double-shaping, and validates tonttumarssi', async () => {
+    const [parts, partMap, tracks] = await Promise.all([readParts(), partsById(), readTracks()])
+    const tm = JSON.parse(readFileSync(join(jouluWorld.arrangementsDir!, 'tonttumarssi/arrangement.json'), 'utf8')) as Arrangement
+    expect(refuseArrangement(tm, parts, tracks)).toBeUndefined()
+    expect(refuseTimeline(tm, partMap, tracks)).toBeUndefined()
+
+    const overrides = fieldOverrides(tm, 0, 80)
+    expect(overrides.firstVerse?.bounce).toBe(0.67)
+    expect(overrides.chorus?.bounce).toBe(0.67)
+    expect(overrides.chorus?.tempo).toBe(118)
+
+    const baseFit = fittingFor(firstTune, 118, 6, defaults(3).lyrics, undefined, 'fi')
+    const bouncySettings = defaults(3).melody
+    bouncySettings.verse.bounce = 0.67
+    bouncySettings.chorus.bounce = 0.67
+    const tidedFit = fittingFor(firstTune, 118, 6, defaults(3).lyrics, undefined, 'fi', undefined, bouncySettings)
+    const overriddenFit = fittingFor(firstTune, 118, 6, defaults(3).lyrics, overrides, 'fi', undefined, bouncySettings)
+    // Regional override matching Tide bounce produces identical phrase counts (no double-shaping)
+    expect(overriddenFit.fields?.chorus?.counts[0]).toEqual(tidedFit.chorus[0])
+    expect(tidedFit.chorus[0]!.target).toBe(baseFit.chorus[0]!.target)
   })
 })

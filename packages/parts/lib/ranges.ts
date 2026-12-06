@@ -6,11 +6,15 @@ import { Type, type TNumber } from 'typebox'
 /** How wordy a part's lines are, from 0, sparse, to 1, as full as the phrase can carry; 0.5 is the song as it always was. */
 export const wordiness = (): TNumber => Type.Number({ minimum: 0, maximum: 1, default: 0.5, description: 'How wordy the lines are: 0.5 is the song as it always was' })
 
-/** How high and how far a part's melody goes: the usual melody is the weightiest word two steps below the top, nothing narrowing or stilling it. */
+/** How high, bouncy, and hooky a part's melody is, plus optional per-section harmonic clarity & grounding overrides. */
 export const melody = () => ({
   ceiling: Type.Number({ minimum: 0, maximum: 14, default: 2, description: 'Steps below the top of the voice that the weightiest word stands' }),
   span: Type.Number({ minimum: 0, maximum: 10, default: 0, description: 'How far the melody is narrowed' }),
   travel: Type.Number({ minimum: 0, maximum: 10, default: 0, description: 'How far the melody is stilled' }),
+  bounce: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Rhythmic phrase bounce: 0 hymn legato, 1 crisp dancing phrasing' }),
+  leap: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Melodic hookiness & triad arpeggiation: 0 stepwise, 1 repeated hooks & bright triad leaps' }),
+  clarity: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional harmonic clarity override: 0 modal/secondary wandering, 1 primary I-IV-V triads' }),
+  grounding: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional counterpoint grounding override: 0 chorale counterpoint, 1 root-position block triads' }),
 })
 
 /** Declarative browser-side Web Audio mixing sends and tone shaping available on every heard Track. */

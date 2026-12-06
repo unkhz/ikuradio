@@ -1,5 +1,5 @@
 import { Type } from 'typebox'
-import type { Phrase, Tune } from 'melody'
+import { shapePhrase, type Phrase, type Tune } from 'melody'
 import { wordyMeasure } from '../lib/counting.js'
 import { Part, type LineContext, type LineMeasure } from '../lib/part.js'
 import { melody, wordiness } from '../lib/ranges.js'
@@ -12,7 +12,9 @@ class Verse extends Part {
   readonly parameters = Type.Object({ wordiness: wordiness(), ...melody() })
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
-    return wordyMeasure(tune.verse[line % tune.verse.length]!, tempo, rate, this.given(parameters).wordiness!)
+    const given = this.given(parameters)
+    const phrase = shapePhrase(tune.verse[line % tune.verse.length]!, given.bounce ?? 0, line)
+    return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 
   phrases(tune: Tune): Phrase[] {

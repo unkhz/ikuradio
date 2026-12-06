@@ -23,10 +23,12 @@ import {
   scoreSeconds,
   setBridge,
   setLine,
+  shapePhrases,
   vocalRange,
   wrongness,
   type ChordSource,
   type Phrase,
+  type Progression,
   type Score,
   type Syllables,
 } from 'melody'
@@ -113,10 +115,24 @@ export function scat(syllables: readonly string[], random: () => number) {
 /** Layers explicit melody parameters from an Arrangement instance over the iteration's Settings (Tides + Perspectives). */
 export function melodyFor(base: Melody, parameters?: Readonly<Record<string, number>>): Melody {
   if (!parameters) return base
+  const bounce = parameters.bounce ?? base.bounce
+  const leap = parameters.leap ?? base.leap
   return {
     ceiling: parameters.ceiling ?? base.ceiling,
     span: parameters.span ?? base.span,
     travel: parameters.travel ?? base.travel,
+    ...(bounce !== undefined ? { bounce } : {}),
+    ...(leap !== undefined ? { leap } : {}),
+  }
+}
+
+/** Layers explicit harmonic clarity / grounding overrides from an Arrangement instance over Tides + Perspectives. */
+export function progressionFor(base: Progression, parameters?: Readonly<Record<string, number>>): Progression {
+  if (!parameters || (parameters.clarity === undefined && parameters.grounding === undefined)) return base
+  return {
+    ...base,
+    ...(parameters.clarity !== undefined ? { clarity: parameters.clarity } : {}),
+    ...(parameters.grounding !== undefined ? { grounding: parameters.grounding } : {}),
   }
 }
 
@@ -203,7 +219,7 @@ function scopeOf(
   if (tempo !== undefined) parts.push(`bpm=${tempo === null ? 'free' : tempo}`)
   if (ending !== undefined) parts.push(`end=${ending}`)
   if (parameters) {
-    for (const key of ['ceiling', 'span', 'travel'] as const) {
+    for (const key of ['ceiling', 'span', 'travel', 'bounce', 'leap', 'clarity', 'grounding'] as const) {
       if (parameters[key] !== undefined) parts.push(`${key}=${parameters[key]}`)
     }
   }
@@ -298,9 +314,17 @@ export async function perform(
     p.words ?? p.part?.words ?? (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
 
   const phrasesFor = (p: PerformedPart, regionIdx: number): readonly Phrase[] | undefined => {
-    if (!p.part) return undefined
-    const custom = p.part.phrases(tune, { iteration, last: regionIdx === parts.length - 1, ...(p.ending ? { ending: p.ending } : {}) })
-    return custom.length ? custom : undefined
+    const custom = p.part
+      ? p.part.phrases(tune, { iteration, last: regionIdx === parts.length - 1, ...(p.ending ? { ending: p.ending } : {}) })
+      : []
+    const base = custom.length ? custom : undefined
+    const partBounce = (p.type === 'chorus' ? settings.melody.chorus.bounce : settings.melody.verse.bounce) ?? 0
+    const effectiveBounce = p.parameters?.bounce ?? partBounce
+    if (effectiveBounce > 0) {
+      const source = base ?? (p.type === 'chorus' ? tune.chorus : tune.verse)
+      return shapePhrases(source, effectiveBounce)
+    }
+    return base
   }
 
   /**
@@ -829,7 +853,10 @@ export async function perform(
       if (wordModeOf(one) !== 'written' || part === 'flow') continue
       const bpm = regionBpmOf(tempo)
       const scope = regionScope(part, s, parameters, tempo, ending, voice)
-      const progSetting = settings.progression[part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse
+      const progSetting = progressionFor(
+        settings.progression[part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse,
+        parameters,
+      )
       const nextMusical = parts.slice(s + 1).find((p) => {
         const wm = wordModeOf(p)
         return wm !== 'silent' && wm !== 'spoken'

@@ -255,6 +255,7 @@ export function writeOverGuide({
   ceiling = 2,
   span = 0,
   travel = 0,
+  leap = 0,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -273,10 +274,14 @@ export function writeOverGuide({
   span?: number
   /** What each step of all the line's intervals costs: 0, as always, leaves it free to wander. */
   travel?: number
+  /** 0..1 melodic hookiness & triad arpeggiation (0 = stepwise legato, 1 = repeated hook notes + bright triad leaps). */
+  leap?: number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
   const c = writerCosts
+  const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
+  const runLimit = lp >= 0.6 ? 4 : 3
   const degrees = Array.from({ length: high - low + 1 }, (_, k) => low + k)
   // the whole line's register follows the ceiling: the middle every note leans to moves with it,
   // half a step for each step the ceiling moves from where the song always had it
@@ -300,7 +305,7 @@ export function writeOverGuide({
     } else if (!tone) cost += c.passing
     if (breath(s)) {
       const step = cls(d - chord.root)
-      cost += step === 4 ? c.breathFifth : step === 0 || step === 2 ? 0 : c.breathOff
+      cost += step === 4 ? c.breathFifth * (1 - 0.8 * lp) : step === 0 || step === 2 ? 0 : c.breathOff
     }
     if (closes && i === n - 1 && cls(d) !== cls(finalUpper)) cost += c.cadence
     if (i === summit) cost += summitPull * Math.max(0, high - ceiling - d)
@@ -311,12 +316,23 @@ export function writeOverGuide({
   const move = (i: number, a: number | undefined, b: number, d: number) => {
     const steps = Math.abs(d - b)
     let cost = (c.motion[steps] ?? 3 + steps) + travel * steps
+    if (lp > 0) {
+      // At higher `leap`, reward punchy repeated hook notes (e.g. 3-3-3) and consonant chord-tone arpeggios (3-5-1)
+      if (steps === 0) {
+        cost -= 0.42 * lp
+      } else if (steps >= 2 && steps <= 4 && chordTone(i - 1, b) && chordTone(i, d)) {
+        const arpRelief = [0, 0, 0.65, 1.05, 1.45][steps]!
+        cost -= arpRelief * lp
+      }
+    }
     if (semitones(b, d) % 12 === 6) cost += c.tritone
-    if (steps >= 3 && !standing(syllables[i]!)) cost += c.leapLight
+    if (steps >= 3 && !standing(syllables[i]!)) cost += c.leapLight * (1 - 0.6 * lp)
     // a note off the chord is reached and left by step
     if (steps > 1 && (!chordTone(i - 1, b) || !chordTone(i, d))) cost += c.unprepared
     if (a !== undefined && Math.abs(b - a) >= 3) {
-      cost += Math.sign(d - b) === Math.sign(b - a) ? c.afterLeap : steps === 1 ? c.turnBack : 0
+      const arpeggio = lp > 0 && chordTone(i - 1, b) && chordTone(i, d)
+      const sameDirPenalty = arpeggio ? c.afterLeap * (1 - 0.75 * lp) : c.afterLeap
+      cost += Math.sign(d - b) === Math.sign(b - a) ? sameDirPenalty : steps === 1 ? c.turnBack : 0
     }
     // across a change of chord, no fifths or octaves in parallel with the lower voice
     if (at[i]!.chord !== at[i - 1]!.chord && d !== b) {
@@ -348,7 +364,7 @@ export function writeOverGuide({
     for (const [k, { state, cost }] of layers[i - 1]!) {
       for (const d of degrees) {
         const run = d === state.b ? Math.min(state.run + 1, 6) : 1
-        const step = move(i, state.a, state.b, d) + node(i, d) + (run > 3 ? c.sameAgain * (run - 3) : 0)
+        const step = move(i, state.a, state.b, d) + node(i, d) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
         const to = { a: state.b, b: d, run }
         const tk = keyOf(to)
         const total = cost + step
@@ -413,6 +429,7 @@ export function writeOverGuideChromatic({
   ceiling = 2,
   span = 0,
   travel = 0,
+  leap = 0,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -429,10 +446,13 @@ export function writeOverGuideChromatic({
   ceiling?: number
   span?: number
   travel?: number
+  leap?: number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
   const c = writerCosts
+  const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
+  const runLimit = lp >= 0.6 ? 4 : 3
   const pitches = Array.from({ length: Math.max(1, highMidi - lowMidi + 1) }, (_, k) => lowMidi + k)
   // Convert ceiling from scale steps (~1.7 semitones each) into semitone headroom
   const ceilingSemi = Math.round(ceiling * 1.7)
@@ -464,7 +484,7 @@ export function writeOverGuideChromatic({
     }
     if (breath(s)) {
       const idx = tones.indexOf(pc)
-      cost += idx === 2 ? c.breathFifth : idx === 0 || idx === 1 ? 0 : c.breathOff
+      cost += idx === 2 ? c.breathFifth * (1 - 0.8 * lp) : idx === 0 || idx === 1 ? 0 : c.breathOff
     }
     if (closes && i === n - 1 && pc !== finalUpperClass) cost += c.cadence
     if (i === summit) cost += summitPull * Math.max(0, highMidi - ceilingSemi - m)
@@ -487,10 +507,18 @@ export function writeOverGuideChromatic({
   const move = (i: number, a: number | undefined, b: number, m: number) => {
     const d = Math.abs(m - b)
     let cost = semiMoveCost(d) + travel * (d / 1.7)
-    if (d >= 5 && !standing(syllables[i]!)) cost += c.leapLight
-    if (d > 2 && (!chordTones[i - 1]!.includes(mod12(b)) || !chordTones[i]!.includes(mod12(m)))) cost += c.unprepared
+    const bothChord = chordTones[i - 1]!.includes(mod12(b)) && chordTones[i]!.includes(mod12(m))
+    if (lp > 0) {
+      if (d === 0) cost -= 0.42 * lp
+      else if (bothChord && (d === 3 || d === 4)) cost -= 0.6 * lp
+      else if (bothChord && d === 5) cost -= 1.0 * lp
+      else if (bothChord && d === 7) cost -= 1.4 * lp
+    }
+    if (d >= 5 && !standing(syllables[i]!)) cost += c.leapLight * (1 - 0.6 * lp)
+    if (d > 2 && !bothChord) cost += c.unprepared
     if (a !== undefined && Math.abs(b - a) >= 5) {
-      cost += Math.sign(m - b) === Math.sign(b - a) ? c.afterLeap : d <= 2 ? c.turnBack : 0
+      const sameDirPenalty = lp > 0 && bothChord ? c.afterLeap * (1 - 0.75 * lp) : c.afterLeap
+      cost += Math.sign(m - b) === Math.sign(b - a) ? sameDirPenalty : d <= 2 ? c.turnBack : 0
     }
     if (at[i]!.chord !== at[i - 1]!.chord && m !== b) {
       const prevBass = chordBassMidi(at[i - 1]!.chord, mode, tonic)
@@ -523,7 +551,7 @@ export function writeOverGuideChromatic({
       for (const m of pitches) {
         if (Math.abs(m - state.b) > 12) continue // keep DP tight and vocal
         const run = m === state.b ? Math.min(state.run + 1, 6) : 1
-        const step = move(i, state.a, state.b, m) + node(i, m) + (run > 3 ? c.sameAgain * (run - 3) : 0)
+        const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
         const to = { a: state.b, b: m, run }
         const tk = keyOf(to)
         const total = cost + step

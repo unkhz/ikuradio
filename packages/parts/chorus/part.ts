@@ -1,5 +1,5 @@
 import { Type } from 'typebox'
-import { chorusHook, type Phrase, type Tune } from 'melody'
+import { chorusHook, shapePhrase, type Phrase, type Tune } from 'melody'
 import { chorusOpening } from 'song'
 import { countOf, wordyMeasure } from '../lib/counting.js'
 import { Part, type LineContext, type LineMeasure, type Place } from '../lib/part.js'
@@ -18,10 +18,11 @@ class Chorus extends Part {
   readonly parameters = Type.Object({ wordiness: wordiness(), ...melody() })
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
-    const phrase = tune.chorus[line % tune.chorus.length]!
+    const given = this.given(parameters)
+    const phrase = shapePhrase(tune.chorus[line % tune.chorus.length]!, given.bounce ?? 0, line)
     // the line that has a reciting note grows on it, a bar at a time: melody says which
     if (chorusHook[line % chorusHook.length]?.reciting !== undefined) return { ...countOf(phrase, tempo, rate), grows: true }
-    return wordyMeasure(phrase, tempo, rate, this.given(parameters).wordiness!)
+    return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 
   phrases(tune: Tune): Phrase[] {

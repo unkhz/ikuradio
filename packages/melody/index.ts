@@ -61,6 +61,7 @@ export { standing, unfamiliarVerse, writeOverGuide, writeOverGuideChromatic, wri
 export {
   harmonizeChoir,
   parallel,
+  placementOf,
   sidesOf,
   traditional,
   voiceLine,
@@ -80,6 +81,13 @@ export {
 } from './lib/flow.js'
 export type { Phrase, Key, ModeName }
 export type { Note } from './lib/fit.js'
+export {
+  profileForBounce,
+  RHYTHM_PROFILES,
+  shapePhrase,
+  shapePhrases,
+  type RhythmProfile,
+} from './lib/rhythm.js'
 export {
   fitBars,
   fitToCount,

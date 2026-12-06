@@ -33,6 +33,8 @@ export type Harmony = {
   above: number
   /** How widely the voices below spread from the lead: 1 as a choir stands, more for a wider one. */
   spread: number
+  /** 0..1 continuous choir brightness & agility (0 = low chorale below lead, 0.5 = alternating, 1 = lifted above & agile). */
+  lift?: number
 }
 
 /** A choir as it has always stood, led by the rules. */
@@ -44,6 +46,15 @@ export const traditional: Harmony = { style: 'voiced', placement: 'below', above
  * where it is not known.
  */
 export type ChordSource = (beat: number) => readonly number[] | undefined
+
+const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFinite(x) ? x! : 0))
+
+/** Resolves effective choir placement from explicit `placement` and continuous `lift` (`0..1`). */
+export function placementOf({ placement, lift = 0 }: Pick<Harmony, 'placement' | 'lift'>): Harmony['placement'] {
+  if (placement !== 'below') return placement
+  const lifted = clamp01(lift)
+  return lifted >= 0.72 ? 'above' : lifted >= 0.35 ? 'alternating' : 'below'
+}
 
 /** Which side of the lead each harmony voice sings on, in order. */
 export function sidesOf(placement: Harmony['placement'], voices: number): ('below' | 'above')[] {
@@ -104,6 +115,7 @@ export function voiceLine({
   neighbour,
   random,
   chords,
+  lift = 0,
 }: {
   lead: Score
   frame: Key
@@ -112,7 +124,10 @@ export function voiceLine({
   neighbour: readonly number[]
   random: () => number
   chords?: ChordSource
+  lift?: number
 }): Score {
+  const lifted = clamp01(lift)
+  const stepMotion = (steps: number) => motionCost(steps) * (steps === 0 ? 1 : 1 - 0.55 * lifted)
   const side = home < 0 ? -1 : 1
   const sounding = lead.notes.flatMap(([midi], i) => (midi === 0 ? [] : [i]))
   const beatAt = lead.notes.reduce<number[]>((at, [, beats], i) => [...at, (at[i] ?? 0) + beats], [0])
@@ -197,15 +212,15 @@ export function voiceLine({
       choices.map((choice) => {
         let cheapest = { cost: Infinity, from: 0 }
         for (const [p, prior] of before.choices.entries()) {
-          let cost = best[c - 1]![p]!.cost + motionCost(Math.abs(choice.degree - prior.degree))
+          let cost = best[c - 1]![p]!.cost + stepMotion(Math.abs(choice.degree - prior.degree))
           const moved = choice.midi !== prior.midi
-          if (!moved && leadIs !== leadWas) cost -= 0.2
+          if (!moved && leadIs !== leadWas) cost -= 0.2 * (1 - lifted)
           // no fifths or octaves in parallel with the lead
           const was = Math.abs(prior.midi - leadWas) % 12
           const is = Math.abs(choice.midi - leadIs) % 12
           if (perfect.has(was) && was === is && moved && leadIs !== leadWas) cost += 6
-          // into the end of a line, against the lead
-          if (i === last && moved && sign(choice.midi - prior.midi) === sign(leadIs - leadWas)) cost += 1
+          // into the end of a line, against the lead in chorale mode; lifted choirs may cadence in parallel 3rds/6ths
+          if (i === last && moved && sign(choice.midi - prior.midi) === sign(leadIs - leadWas)) cost += 1 * (1 - lifted)
           if (cost < cheapest.cost) cheapest = { cost, from: p }
         }
         return { cost: cheapest.cost + choice.cost, from: cheapest.from }
@@ -250,7 +265,8 @@ export function harmonizeChoir({
   if (harmony.style === 'parallel') {
     return voices.map((voice) => parallel(lead, leadKey, keyOf(voice.body), voice.harmony))
   }
-  const sides = sidesOf(harmony.placement, voices.length)
+  const lift = clamp01(harmony.lift)
+  const sides = sidesOf(placementOf(harmony), voices.length)
   const leadNotes = lead.notes.map(([midi]) => midi)
   const placed = { below: 0, above: 0 }
   const nearest = { below: leadNotes, above: leadNotes }
@@ -264,6 +280,7 @@ export function harmonizeChoir({
       neighbour: nearest[side],
       random,
       chords,
+      lift,
     })
     nearest[side] = line.notes.map(([midi]) => midi)
     return line

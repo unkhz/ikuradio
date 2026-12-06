@@ -10,7 +10,9 @@ export type TideFile = { slug: string; id: number; state: string; body: string }
 
 /** What a Tide may move: the parts of each Facet, and the settings of each. */
 export const movable = {
-  melody: { parts: ['verse', 'chorus', 'bridge'], settings: ['ceiling', 'span', 'travel'] },
+  melody: { parts: ['verse', 'chorus', 'bridge'], settings: ['ceiling', 'span', 'travel', 'bounce', 'leap'] },
+  progression: { parts: ['verse', 'chorus', 'bridge'], settings: ['clarity', 'grounding'] },
+  harmony: { parts: [], settings: ['lift'] },
   lyrics: { parts: ['verse', 'chorus'], settings: ['wordiness'] },
 } as const
 
@@ -36,8 +38,11 @@ export function formatTideRecord(file: TideFile): string {
 /** The text of an actions.ts: what the Tide moves, and its envelope, a field to a line. */
 export function formatTideActions(file: TideFile): string {
   const { moves } = file
+  const movesLine = moves.part
+    ? `  moves: { facet: '${moves.facet}', part: '${moves.part}', setting: '${moves.setting}' },`
+    : `  moves: { facet: '${moves.facet}', setting: '${moves.setting}' },`
   const lines = [
-    `  moves: { facet: '${moves.facet}', part: '${moves.part}', setting: '${moves.setting}' },`,
+    movesLine,
     `  age: [${file.age[0]}, ${file.age[1]}],`,
     `  attack: ${file.attack},`,
     `  hold: ${file.hold},`,
@@ -64,7 +69,12 @@ export function refuseTide(file: TideFile, others: readonly Pick<TideRecord, 'sl
   const moves = file.moves
   const kind = moves && (movable as Record<string, { parts: readonly string[]; settings: readonly string[] }>)[moves.facet]
   if (!kind) return `moves: a Tide moves ${Object.keys(movable).join(' or ')}`
-  if (!kind.parts.includes(moves.part)) return `moves: the ${moves.facet} Facet has the parts ${kind.parts.join(', ')}`
+  if (kind.parts.length > 0 && (!moves.part || !kind.parts.includes(moves.part))) {
+    return `moves: the ${moves.facet} Facet has the parts ${kind.parts.join(', ')}`
+  }
+  if (kind.parts.length === 0 && moves.part !== undefined) {
+    return `moves: the ${moves.facet} Facet is not split by part`
+  }
   if (!kind.settings.includes(moves.setting)) return `moves: the ${moves.facet} Facet has the settings ${kind.settings.join(', ')}`
   if (!Array.isArray(file.age) || file.age.length !== 2 || !file.age.every(finite)) return 'age: a range of two numbers of Songs'
   for (const field of ['attack', 'hold', 'decay', 'min', 'max'] as const) if (!finite(file[field])) return `${field}: a number`
@@ -82,7 +92,7 @@ export function refuseTide(file: TideFile, others: readonly Pick<TideRecord, 'sl
   for (const field of ['min', 'max'] as const) if (file[field] < lo || file[field] > hi) return `${field}: the ${moves.setting} can be ${lo} to ${hi}`
   if (file.state === 'active') {
     const twin = others.find((other) => other.slug !== file.slug && other.state === 'active' && other.moves.facet === moves.facet && other.moves.part === moves.part && other.moves.setting === moves.setting)
-    if (twin) return `moves: ${twin.slug} already moves the ${moves.setting} of the ${moves.part}: one Tide a setting a part`
+    if (twin) return `moves: ${twin.slug} already moves the ${moves.setting}${moves.part ? ` of the ${moves.part}` : ''}: one Tide a setting a part`
   }
   return undefined
 }

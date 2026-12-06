@@ -1,5 +1,5 @@
 import { Type } from 'typebox'
-import type { Phrase, Tune } from 'melody'
+import { shapePhrase, type Phrase, type Tune } from 'melody'
 import { wordyMeasure } from '../lib/counting.js'
 import { Part, type LineContext, type LineMeasure } from '../lib/part.js'
 import { melody, wordiness } from '../lib/ranges.js'
@@ -21,8 +21,10 @@ class Refrain extends Part {
   })
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
+    const given = this.given(parameters)
     const phrases = this.phrases(tune)
-    return wordyMeasure(phrases[line % phrases.length]!, tempo, rate, this.given(parameters).wordiness!)
+    const phrase = shapePhrase(phrases[line % phrases.length]!, given.bounce ?? 0, line)
+    return wordyMeasure(phrase, tempo, rate, given.wordiness!)
   }
 
   phrases(tune: Tune): Phrase[] {

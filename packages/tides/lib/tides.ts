@@ -12,19 +12,26 @@ import { fileURLToPath } from 'node:url'
 import type { Settings } from 'perspectives'
 import { readAt, wanderAt, type Envelope, type Phase } from './envelope.js'
 
-/** The numeric settings a Tide may move, each in one part. */
+/** The numeric settings a Tide may move, each on its Facet (and part, for part-scoped Facets). */
 export type Moves =
-  | { facet: 'melody'; part: 'verse' | 'chorus' | 'bridge'; setting: 'ceiling' | 'span' | 'travel' }
+  | { facet: 'melody'; part: 'verse' | 'chorus' | 'bridge'; setting: 'ceiling' | 'span' | 'travel' | 'bounce' | 'leap' }
+  | { facet: 'progression'; part: 'verse' | 'chorus' | 'bridge'; setting: 'clarity' | 'grounding' }
+  | { facet: 'harmony'; part?: undefined; setting: 'lift' }
   | { facet: 'lyrics'; part: 'verse' | 'chorus'; setting: 'wordiness' }
 
 /** What an actions.ts exports: what the Tide moves, and its envelope. */
 export type Tide = Envelope & { moves: Moves }
 
-/** What each setting a Tide may move can be: a ceiling never above the compass top, wordiness within 0 and 1. */
+/** What each setting a Tide may move can be: a ceiling never above the compass top, normalized axes within 0 and 1. */
 export const validRange: Record<Moves['setting'], readonly [number, number]> = {
   ceiling: [0, 14],
   span: [0, 10],
   travel: [0, 10],
+  bounce: [0, 1],
+  leap: [0, 1],
+  clarity: [0, 1],
+  grounding: [0, 1],
+  lift: [0, 1],
   wordiness: [0, 1],
 }
 
@@ -38,7 +45,7 @@ export type TideRecord = Tide & { slug: string; title: string; state: 'draft' | 
 export type TideReading = {
   slug: string
   facet: Moves['facet']
-  part: Moves['part']
+  part?: 'verse' | 'chorus' | 'bridge'
   setting: Moves['setting']
   value: number
   phase: Phase
@@ -103,7 +110,7 @@ export async function readTides(home = tidesHome): Promise<TideRecord[]> {
   const active = found.filter((t) => t.state === 'active')
   for (const [i, t] of active.entries()) {
     const twin = active.slice(0, i).find((u) => u.moves.facet === t.moves.facet && u.moves.part === t.moves.part && u.moves.setting === t.moves.setting)
-    if (twin) throw new Error(`${t.slug} and ${twin.slug} both move ${t.moves.facet}.${t.moves.setting} in the ${t.moves.part}: one Tide a setting a part`)
+    if (twin) throw new Error(`${t.slug} and ${twin.slug} both move ${t.moves.facet}.${t.moves.setting}${t.moves.part ? ` in the ${t.moves.part}` : ''}: one Tide a setting a part`)
   }
   return found
 }
@@ -168,8 +175,20 @@ export function applyTides(
     const { envelope: _, ...reading } = valueAt(effective, position)
     const { facet, part, setting } = t.moves
     const value = Math.round(reading.value * 1000) / 1000
-    ;((next[facet] as Record<string, Record<string, number>>)[part] ??= {})[setting] = value
-    readings.push({ slug: t.slug, facet, part, setting, ...reading, value, through: Math.round(reading.through * 1000) / 1000 })
+    if (part) {
+      ;((next[facet] as Record<string, Record<string, number>>)[part] ??= {})[setting] = value
+    } else {
+      ;(next[facet] as Record<string, unknown>)[setting] = value
+    }
+    readings.push({
+      slug: t.slug,
+      facet,
+      ...(part ? { part } : {}),
+      setting,
+      ...reading,
+      value,
+      through: Math.round(reading.through * 1000) / 1000,
+    })
   }
   return { settings: next, readings }
 }

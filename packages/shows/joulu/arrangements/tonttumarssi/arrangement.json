@@ -3,16 +3,16 @@
   "title": "Tonttumarssi",
   "instances": [
     { "name": "sleigh-intro", "part": "interlude", "parameters": { "bars": 4 } },
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.48, "ceiling": 2.5 } },
-    { "name": "spark", "part": "pre-chorus", "parameters": { "wordiness": 0.5, "ceiling": 2 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8 }, "ending": "full" },
-    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.5, "ceiling": 2.5 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8 }, "ending": "full" },
-    { "name": "verse-3", "part": "verse", "parameters": { "wordiness": 0.48, "ceiling": 2.5 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8 }, "ending": "full" },
-    { "name": "bell-tag", "part": "refrain", "parameters": { "lines": 1, "wordiness": 0.45, "ceiling": 2 }, "ending": "full" }
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.48, "ceiling": 2.5, "clarity": 0.85, "grounding": 0.85, "bounce": 0.67, "leap": 0.7 } },
+    { "name": "spark", "part": "pre-chorus", "parameters": { "wordiness": 0.5, "ceiling": 2, "clarity": 0.85, "grounding": 0.8, "bounce": 0.67, "leap": 0.75 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8, "clarity": 0.92, "grounding": 0.9, "bounce": 0.67, "leap": 0.82 }, "ending": "full" },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.5, "ceiling": 2.5, "clarity": 0.85, "grounding": 0.85, "bounce": 0.67, "leap": 0.7 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8, "clarity": 0.92, "grounding": 0.9, "bounce": 0.67, "leap": 0.82 }, "ending": "full" },
+    { "name": "verse-3", "part": "verse", "parameters": { "wordiness": 0.48, "ceiling": 2.5, "clarity": 0.85, "grounding": 0.85, "bounce": 0.67, "leap": 0.7 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.8, "clarity": 0.92, "grounding": 0.9, "bounce": 0.67, "leap": 0.82 }, "ending": "full" },
+    { "name": "bell-tag", "part": "refrain", "parameters": { "lines": 1, "wordiness": 0.45, "ceiling": 2, "clarity": 0.95, "grounding": 0.95, "bounce": 0.67, "leap": 0.85 }, "ending": "full" }
   ],
-  "tempo": [{ "bpm": "mood" }],
+  "tempo": [{ "bpm": 118 }],
   "tracks": ["voice", "bed", "guide", "pulse"],
   "blocks": [
     { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.8, "reverb": 0.28 } },

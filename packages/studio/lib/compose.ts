@@ -24,6 +24,8 @@ import {
   fitToCount,
   keyFor,
   mostSyllables,
+  placementOf,
+  shapePhrases,
   sidesOf,
   spacing,
   unfamiliarVerse,
@@ -135,8 +137,8 @@ export function placeOf(
   return begins(BigInt(before.number) + 1n)
 }
 
-/** Per-field wordiness and tempo overrides read from an Arrangement's regions in one pass. */
-export type FieldOverride = { wordiness?: number; tempo?: number }
+/** Per-field wordiness, tempo, and bounce overrides read from an Arrangement's regions in one pass. */
+export type FieldOverride = { wordiness?: number; tempo?: number; bounce?: number }
 
 const classicFields = new Set<string>(['firstVerse', 'secondVerse', 'thirdVerse', 'chorus', 'finalChorus'])
 
@@ -165,6 +167,7 @@ export function extraPartsFor(
   parts: ReadonlyMap<string, Part>,
   lyrics: Settings['lyrics'] = defaults(1).lyrics,
   lang: 'en' | 'fi' = 'en',
+  melody: Settings['melody'] = defaults(1).melody,
 ): ExtraPartAsk[] {
   const passOf = iterationsOf(arrangement.instances, arrangement.turns)
   const fields = fieldsOf(arrangement.instances, undefined, parts)
@@ -192,14 +195,17 @@ export function extraPartsFor(
     const raw = tempi[i]
     const bpm = typeof raw === 'number' ? raw : moodTempo
     const wordiness = blendWordiness(lyrics.verse.wordiness, instance.parameters?.wordiness)
-    const phrases = part.phrases(sung, { iteration: 1n, last: false })
+    const effectiveBounce = instance.parameters?.bounce ?? melody.verse.bounce ?? 0
+    const basePhrases = part.phrases(sung, { iteration: 1n, last: false })
+    const phrases = effectiveBounce > 0 && basePhrases.length ? shapePhrases(basePhrases, effectiveBounce) : basePhrases
     const k = spacing(bpm, rate)
     const counts = Array.from({ length: lines }, (_, line) => {
-      const m = part.measure({ line, tune: sung, tempo: bpm, rate, parameters: { ...(instance.parameters ?? {}), wordiness } })
+      const m = part.measure({ line, tune: sung, tempo: bpm, rate, parameters: { ...(instance.parameters ?? {}), wordiness, bounce: effectiveBounce } })
       return { target: m.target, most: m.most }
     })
     const note = wordinessWords(wordiness)
     const measureLine = (text: string) => countSyllables(text, lang)
+    const fallbackPhrases = effectiveBounce > 0 ? shapePhrases(sung.verse, effectiveBounce) : sung.verse
     const check = async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
@@ -210,7 +216,7 @@ export function extraPartsFor(
         if (syllables > hardMax) return 'refused'
         return cap !== undefined && syllables > cap ? 'grace' : 'fits'
       }
-      const phrase = phrases[line % phrases.length] ?? sung.verse[line % sung.verse.length]!
+      const phrase = phrases[line % phrases.length] ?? fallbackPhrases[line % fallbackPhrases.length]!
       if (cap !== undefined && syllables > cap + 2) return 'refused'
       const words = await stressedLine(text, syllables, { lang })
       if (!words) {
@@ -253,15 +259,17 @@ export function fieldOverrides(arrangement: Arrangement, pass: number, moodTempo
     const current = (found[field] ??= {})
     const w = instance.parameters?.wordiness
     if (w !== undefined && current.wordiness === undefined) current.wordiness = w
+    const b = instance.parameters?.bounce
+    if (b !== undefined && current.bounce === undefined) current.bounce = b
     const raw = tempi[i]
     const bpm = raw === 'mood' ? moodTempo : raw
     if (typeof bpm === 'number' && (current.tempo === undefined || bpm > current.tempo)) current.tempo = bpm
   }
-  // drop entries that neither override wordiness nor differ from moodTempo
+  // drop entries that neither override wordiness/bounce nor differ from moodTempo
   for (const field of Object.keys(found) as (keyof Lyrics)[]) {
     const entry = found[field]!
     if (entry.tempo === moodTempo) delete entry.tempo
-    if (entry.wordiness === undefined && entry.tempo === undefined) delete found[field]
+    if (entry.wordiness === undefined && entry.tempo === undefined && entry.bounce === undefined) delete found[field]
   }
   return found
 }
@@ -280,24 +288,30 @@ export function fittingFor(
   overrides?: Partial<Record<keyof Lyrics, FieldOverride>>,
   lang: 'en' | 'fi' = 'en',
   measure?: (text: string) => Promise<number>,
+  melody: Settings['melody'] = defaults(1).melody,
 ): Fitting {
-  const phraseOf = (part: 'verse' | 'chorus', line: number) => (part === 'chorus' ? sung.chorus : sung.verse)[line % 4]!
+  const phrasesForPart = (part: 'verse' | 'chorus', bounce?: number) => {
+    const base = part === 'chorus' ? sung.chorus : sung.verse
+    const effective = bounce ?? melody[part].bounce ?? 0
+    return effective > 0 ? shapePhrases(base, effective) : base
+  }
   const measureLine = measure ?? ((text: string) => countSyllables(text, lang))
-  const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number) => {
+  const countsFor = (part: 'verse' | 'chorus', bpm: number, wordiness: number, bounce?: number) => {
     const k = spacing(bpm, rate)
-    const phrases = part === 'chorus' ? sung.chorus : sung.verse
+    const phrases = phrasesForPart(part, bounce)
     return phrases.map((phrase, line) => {
       const count = { target: phrase.notes.length, most: mostSyllables(phrase, k) }
       // the chorus's first line, the number, is never touched by wordiness
       return part === 'chorus' && line === 0 ? count : wordyCount(count, wordiness)
     })
   }
-  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[]) => {
+  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[], bounce?: number) => {
     const k = spacing(bpm, rate)
+    const phrases = phrasesForPart(part, bounce)
     return async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
-      const phrase = phraseOf(part, line)
+      const phrase = phrases[line % phrases.length]!
       const cap = counts[line % counts.length]?.most
       // strictly enforce sparse ceilings (> cap + 2 is refused, cap + 1..2 allowed only under grace)
       if (cap !== undefined && syllables > cap + 2) return 'refused'
@@ -329,12 +343,14 @@ export function fittingFor(
       const part: 'verse' | 'chorus' = field === 'chorus' ? 'chorus' : 'verse'
       const bpm = override.tempo ?? tempo
       const wordiness = blendWordiness(lyrics[part].wordiness, override.wordiness)
-      const counts = countsFor(part, bpm, wordiness)
+      const counts = countsFor(part, bpm, wordiness, override.bounce)
       const note = wordinessWords(wordiness)
       fields[field] = {
         counts,
         ...(note ? { say: note } : {}),
-        ...(bpm !== tempo || override.wordiness !== undefined ? { check: checkAt(part, bpm, counts) } : {}),
+        ...(bpm !== tempo || override.wordiness !== undefined || override.bounce !== undefined
+          ? { check: checkAt(part, bpm, counts, override.bounce) }
+          : {}),
       }
     }
   }
@@ -417,9 +433,9 @@ export async function composer(
         const arrangement = arrangementOf ? await arrangementOf(place.arrangement) : undefined
         const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
         const overrides = arrangement ? fieldOverrides(arrangement, 0, mood.character.tempo) : undefined
-        const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang) : undefined
+        const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang, settings.melody) : undefined
         if (extras?.length || world.lyricGuidance || world.chorus) {
-          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang)
+          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
           const chorusCount = world.chorus?.countBy === 'song' ? place.number : iteration
           lyrics = await writeLyrics(iteration, mood.descriptions, seedLyrics, memories, {
             fitting,
@@ -484,7 +500,7 @@ export async function composer(
       const targetChoirSize = queued?.choir ?? settings.choir.size
       choir = beginsSong
         ? gather(targetChoirSize, Math.random, mood.character.voice, {
-            high: sidesOf(settings.harmony.placement, targetChoirSize - 1).map((side) => side === 'above'),
+            high: sidesOf(placementOf(settings.harmony), targetChoirSize - 1).map((side) => side === 'above'),
             morph: settings.voice?.lead.morph,
             harmonyMorph: settings.voice?.harmony.morph,
             mood: `${mood.descriptions.join(' ')} ${mood.character.sound ?? ''} ${mood.character.mode}`,
@@ -517,8 +533,8 @@ export async function composer(
       const pass = Number(iteration - place.began)
       const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
       const overrides = arrangement ? fieldOverrides(arrangement, pass, mood.character.tempo) : undefined
-      const extras = arrangement ? extraPartsFor(arrangement, pass, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang) : undefined
-      const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang)
+      const extras = arrangement ? extraPartsFor(arrangement, pass, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang, settings.melody) : undefined
+      const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
       const chorusCount = world?.chorus?.countBy === 'song' ? place.number : iteration
       lyrics = await writeLyrics(iteration, mood.descriptions, previousLyrics, memories, {
         deep,
