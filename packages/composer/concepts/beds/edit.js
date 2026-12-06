@@ -79,7 +79,12 @@ function drawEdit(root, data) {
       input.addEventListener('input', () => {
         state[spec.key] = Number(input.value)
         syncControls()
-        scheduleAsk()
+        markDirtyAndSchedule()
+      })
+      input.addEventListener('change', () => {
+        state[spec.key] = Number(input.value)
+        syncControls()
+        flushAsk()
       })
       return el(
         'div',
@@ -119,13 +124,17 @@ function drawEdit(root, data) {
   })
 
   const stage = el('section', { id: 'bench-stage', className: 'block-section stage' })
-  const stageLoading = el(
+  const syncSpinner = el('span', { className: 'spinner', 'aria-hidden': 'true' })
+  const syncText = el('span', { className: 'sync-text', textContent: 'Synced with controls' })
+  const retryBtn = el('button', { type: 'button', className: 'chip sync-retry', textContent: '↻ Retry', hidden: true })
+  const syncBanner = el(
     'div',
-    { className: 'bench-busy', hidden: true, role: 'status', 'aria-live': 'polite' },
-    el('span', { className: 'spinner', 'aria-hidden': 'true' }),
-    el('span', { textContent: 'Updating harmony & choir…' }),
+    { className: 'bench-sync is-synced', role: 'status', 'aria-live': 'polite' },
+    syncSpinner,
+    syncText,
+    retryBtn,
   )
-  const outputCol = el('div', { className: 'beds-output-col' }, stageLoading, stage)
+  const outputCol = el('div', { className: 'beds-output-col' }, syncBanner, stage)
   const controlsCol = el(
     'div',
     { className: 'beds-controls-col' },
@@ -184,20 +193,62 @@ function drawEdit(root, data) {
 
   let asking = 0
   let timer = 0
-  function scheduleAsk() {
-    clearTimeout(timer)
-    timer = setTimeout(show, 70)
+  let inflightAbort = null
+  let renderedSnapshot = ''
+  let freshTimer = 0
+  const snapshotOf = () => JSON.stringify(state)
+
+  function setSyncState(mode, message) {
+    syncBanner.classList.toggle('is-synced', mode === 'synced')
+    syncBanner.classList.toggle('is-dirty', mode === 'dirty')
+    syncBanner.classList.toggle('is-updating', mode === 'updating')
+    syncBanner.classList.toggle('is-error', mode === 'error')
+    syncSpinner.hidden = mode !== 'dirty' && mode !== 'updating'
+    retryBtn.hidden = mode !== 'error'
+    syncText.textContent = message
+    const stale = mode === 'dirty' || mode === 'updating' || mode === 'error'
+    stage.classList.toggle('is-updating', stale)
+    stage.classList.toggle('is-stale', mode === 'dirty' || mode === 'error')
+    if (stale) stage.setAttribute('aria-busy', 'true')
+    else stage.removeAttribute('aria-busy')
+    const playButton = stage.querySelector('.play-btn.primary')
+    if (playButton) playButton.disabled = stale
   }
 
-  async function show() {
-    const mine = ++asking
+  function markDirtyAndSchedule() {
     if (typeof choirPlayer !== 'undefined' && choirPlayer.isPlaying()) choirPlayer.stop()
-    stageLoading.hidden = false
-    stage.classList.add('is-updating')
-    stage.setAttribute('aria-busy', 'true')
+    if (snapshotOf() !== renderedSnapshot) {
+      setSyncState('dirty', 'Settings changed — updating preview…')
+    }
+    clearTimeout(timer)
+    timer = setTimeout(show, 120)
+  }
+
+  function flushAsk() {
+    clearTimeout(timer)
+    if (snapshotOf() !== renderedSnapshot) show()
+  }
+
+  retryBtn.addEventListener('click', () => show())
+
+  async function show() {
+    clearTimeout(timer)
+    const targetSnap = snapshotOf()
+    const mine = ++asking
+    if (inflightAbort) inflightAbort.abort()
+    inflightAbort = new AbortController()
+    if (typeof choirPlayer !== 'undefined' && choirPlayer.isPlaying()) choirPlayer.stop()
+    setSyncState('updating', 'Updating harmony & choir…')
     try {
-      const answer = await fetch('/bench/beds', { method: 'POST', body: JSON.stringify(state) }).then((r) => r.json())
+      const response = await fetch('/bench/beds', {
+        method: 'POST',
+        body: targetSnap,
+        signal: inflightAbort.signal,
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const answer = await response.json()
       if (mine !== asking) return
+      renderedSnapshot = targetSnap
       drawHarmonyStage(stage, {
         guide: answer.guide,
         choir: answer.choir,
@@ -206,20 +257,27 @@ function drawEdit(root, data) {
           : 'The guide a section is grown from',
       })
       kindsBox.replaceChildren(drawKindsTable(answer))
-    } finally {
-      if (mine === asking) {
-        stageLoading.hidden = true
-        stage.classList.remove('is-updating')
-        stage.removeAttribute('aria-busy')
+      if (snapshotOf() === renderedSnapshot) {
+        setSyncState('synced', 'Preview synced with current controls')
+        clearTimeout(freshTimer)
+        stage.classList.add('is-fresh')
+        freshTimer = setTimeout(() => stage.classList.remove('is-fresh'), 450)
+      } else {
+        markDirtyAndSchedule()
       }
+    } catch (error) {
+      if (error?.name === 'AbortError' || mine !== asking) return
+      setSyncState('error', `Settings changed — preview could not update (${error?.message ?? 'network error'})`)
     }
   }
 
   partSel.addEventListener('change', () => { state.part = partSel.value; show() })
   modeSel.addEventListener('change', () => { state.mode = modeSel.value; show() })
   endSel.addEventListener('change', () => { state.ending = endSel.value; show() })
-  tempoRange.addEventListener('input', () => { state.tempo = Number(tempoRange.value); syncControls(); scheduleAsk() })
-  tempoNum.addEventListener('input', () => { const n = Number(tempoNum.value); if (Number.isFinite(n) && n >= 20 && n <= 300) { state.tempo = n; tempoRange.value = String(Math.min(150, Math.max(60, n))); scheduleAsk() } })
+  tempoRange.addEventListener('input', () => { state.tempo = Number(tempoRange.value); syncControls(); markDirtyAndSchedule() })
+  tempoRange.addEventListener('change', () => { state.tempo = Number(tempoRange.value); syncControls(); flushAsk() })
+  tempoNum.addEventListener('input', () => { const n = Number(tempoNum.value); if (Number.isFinite(n) && n >= 20 && n <= 300) { state.tempo = n; tempoRange.value = String(Math.min(150, Math.max(60, n))); markDirtyAndSchedule() } })
+  tempoNum.addEventListener('change', () => { const n = Number(tempoNum.value); if (Number.isFinite(n) && n >= 20 && n <= 300) { state.tempo = n; tempoRange.value = String(Math.min(150, Math.max(60, n))); flushAsk() } })
   rollBtn.addEventListener('click', () => { state.seed = (state.seed + 1) % 1000; show() })
   backBtn.addEventListener('click', () => {
     if (typeof choirPlayer !== 'undefined') choirPlayer.stop()

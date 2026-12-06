@@ -328,8 +328,10 @@ button.chip.lit { border-color: var(--shapes); color: var(--shapes); }
 /* harmony, melody & choir audition lab */
 .facet-table code { color: var(--made); font-size: 0.85rem; }
 .facet-table .spectrum { color: var(--dim); white-space: nowrap; }
-.stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; transition: opacity 0.14s ease; }
-.stage.is-updating { opacity: 0.65; }
+.stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; transition: opacity 0.14s ease, border-color 0.2s ease, box-shadow 0.25s ease; }
+.stage.is-updating { opacity: 0.62; border-color: #e8c06f; }
+.stage.is-stale { border-style: dashed; }
+.stage.is-fresh { border-color: var(--made); box-shadow: 0 0 0 2px rgba(70, 184, 168, 0.25); }
 .stage-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .stage-head h2 { margin: 0; color: var(--words); font-size: 1.05rem; }
 .transport-bar, .play-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -348,8 +350,12 @@ button.chip.lit { border-color: var(--shapes); color: var(--shapes); }
 .audio-status.is-busy { border-color: var(--shapes); color: var(--words); }
 .audio-status.is-playing { border-color: var(--made); color: var(--made); }
 .audio-status.is-error { border-color: #e8806f; color: #ffb4a8; }
-.bench-busy { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--shapes); background: var(--panel); color: var(--words); font-size: 0.8rem; }
-.bench-busy[hidden] { display: none; }
+.bench-sync { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-size: 0.78rem; min-height: 28px; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.bench-sync.is-synced::before { content: '●'; color: var(--made); font-size: 0.7rem; }
+.bench-sync.is-dirty, .bench-sync.is-updating { border-color: #e8c06f; background: rgba(232, 192, 111, 0.12); color: #f6dc9c; font-weight: 600; }
+.bench-sync.is-error { border-color: #e8806f; background: rgba(232, 128, 111, 0.14); color: #ffb4a8; font-weight: 600; }
+.bench-sync .sync-retry { margin-left: auto; padding: 1px 9px; font-size: 0.75rem; border-color: #e8806f; color: #ffb4a8; }
+.bench-sync .sync-retry[hidden] { display: none; }
 
 /* separated Voices mixer panel */
 .voices-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 6px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--night); font-size: 0.82rem; }
