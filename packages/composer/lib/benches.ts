@@ -6,6 +6,7 @@ import { degreeToMidi, firstTune, keyFor, modes, motifIds, patternIds, pitchName
 import type { PartRecord } from 'parts'
 import { ageLine, bedsAnswer, fittedLine, songAnswer, syllablesOf, tuneAnswer, wordsOf } from './making.js'
 import { moodAnswer } from './shaping.js'
+import { composeSongAnswer, shapingAtAnswer } from './workbench.js'
 
 type Input = Record<string, unknown>
 export type Bench = { refusal: string } | Record<string, unknown>
@@ -16,7 +17,7 @@ const number = (value: unknown, fallback: number, least: number, most: number) =
 }
 
 /** Every bench there is, by the concept it belongs to: what it is asked, and the answer the Learn page of that concept would draw for it. */
-export const benches: Record<string, (input: Input, context: { records: readonly PartRecord[]; arrangementsDir: string; tempo: number }) => Promise<Bench> | Bench> = {
+export const benches: Record<string, (input: Input, context: { records: readonly PartRecord[]; arrangementsDir: string; tracksDir?: string; tempo: number }) => Promise<Bench> | Bench> = {
   // the weather picked, and the mode and tempo heard in it: the tempo settles, since it may not leap
   mood: (input) => {
     const descriptions = Array.isArray(input.descriptions) ? input.descriptions.filter((one): one is string => typeof one === 'string').slice(0, 8) : undefined
@@ -113,5 +114,11 @@ export const benches: Record<string, (input: Input, context: { records: readonly
 
   // an Arrangement laid out as the Session it would make
   song: (input, { records, arrangementsDir, tempo }) => songAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.arrangement === 'string' ? input.arrangement : undefined),
+
+  // whole-song audition across an Arrangement's sections with Song-wide style + per-section overrides (no LLM, no MusicGen)
+  compose: (input, { records, arrangementsDir, tracksDir, tempo }) => composeSongAnswer(input, { records, arrangementsDir, tracksDir, tempo }),
+
+  // evaluate real Tides at Song #N + optional active Perspectives into Song Workbench parameters
+  shaping: (input) => shapingAtAnswer(input),
 }
 

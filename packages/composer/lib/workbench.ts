@@ -1,0 +1,590 @@
+// Whole-Song Edit Workbench backend (Phase 6): composes an entire Song across any Arrangement's
+// sections using the live melody, guide, motif, and choir pipeline — zero LLM calls and zero MusicGen.
+// Honors Song-wide musical parameters, Arrangement tempo maps, cycle turns, built-in instance parameters,
+// vocal ensemble sizes (solo / duet / choir), and interactive per-section overrides.
+
+import {
+  firstTune,
+  modes,
+  motifIds,
+  patternIds,
+  scaleFamilies,
+  type ModeName,
+  type MotifId,
+  type PatternId,
+  type SectionRole,
+} from 'melody'
+import { readArrangements, readTracks, type Arrangement, type Part, type PartRecord, type TrackRecord } from 'parts'
+import { defaults, readPerspectives, resolve } from 'perspectives'
+import { applyTides, positionOf, readTides } from 'tides'
+import { layoutOf } from './layout.js'
+import { buildSectionSample, buildWordlessSample, radarPresets, songsArrangement } from './making.js'
+import { timelineOf } from './timeline.js'
+
+export type SingersMode = 'solo' | 'duet' | 'choir' | 'none'
+
+export type SongParams = {
+  mode: ModeName
+  pattern: PatternId
+  motif: MotifId
+  chordPace: number
+  departure: number
+  voicing: number
+  grounding: number
+  repeat: number
+  leap: number
+  bounce: number
+  swing: number
+  push: number
+  lift: number
+  tension: number
+  bend: number
+  wordiness: number
+  ceiling: number
+}
+
+export type SectionOverride = Partial<SongParams> & {
+  ending?: 'half' | 'full'
+  singers?: SingersMode
+  tempo?: number
+}
+
+const DEFAULT_SONG_PARAMS: SongParams = {
+  mode: 'blues',
+  pattern: 'blues-8',
+  motif: 'aab',
+  chordPace: 0.25,
+  departure: 0.1,
+  voicing: 0.45,
+  grounding: 0.9,
+  repeat: 0.85,
+  leap: 0.3,
+  bounce: 0.2,
+  swing: 0.75,
+  push: 0.4,
+  lift: 0.3,
+  tension: 0.35,
+  bend: 0.9,
+  wordiness: 0.5,
+  ceiling: 2,
+}
+
+const clamp = (value: unknown, fallback: number, min: number, max: number): number => {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+
+const isMode = (value: unknown): value is ModeName => typeof value === 'string' && value in modes
+const isPattern = (value: unknown): value is PatternId => typeof value === 'string' && (patternIds as readonly string[]).includes(value)
+const isMotif = (value: unknown): value is MotifId => typeof value === 'string' && (motifIds as readonly string[]).includes(value)
+const isEnding = (value: unknown): value is 'half' | 'full' => value === 'half' || value === 'full'
+const isSingers = (value: unknown): value is SingersMode =>
+  value === 'solo' || value === 'duet' || value === 'choir' || value === 'none'
+
+/** Whole-Song workbench presets: the 8 Axis Radar archetypes + 2 multi-section Song showcases. */
+export function workbenchPresets(arrangements: readonly { id: string; declaration: Arrangement }[]) {
+  const ascent = arrangements.find((a) => a.id === 'the-ascent')?.declaration
+  // Pick the arrangement's climax full-ending written section dynamically (no part names hardcoded)
+  const dropTarget =
+    ascent?.instances.find((inst) => inst.ending === 'full')?.name ??
+    arrangements[0]?.declaration.instances.find((inst) => inst.ending === 'full')?.name
+
+  const songShowcases = [
+    {
+      id: 'song-arc-blues',
+      title: 'Whole Song · Blues Arc',
+      note: 'Coherent blues band across the entire Arrangement: steady I7–IV7–V7 cycle, AAB vocal calls, and natural section pacing with zero style breaks.',
+      arrangement: arrangements.some((a) => a.id === songsArrangement) ? songsArrangement : arrangements[0]?.id,
+      cycle: 'first' as const,
+      tempo: 78,
+      mode: 'blues' as ModeName,
+      pattern: 'blues-8' as PatternId,
+      motif: 'aab' as MotifId,
+      chordPace: 0.25,
+      departure: 0.1,
+      voicing: 0.45,
+      grounding: 0.9,
+      repeat: 0.85,
+      leap: 0.3,
+      bounce: 0.2,
+      swing: 0.75,
+      push: 0.4,
+      lift: 0.35,
+      tension: 0.35,
+      bend: 0.9,
+      wordiness: 0.5,
+      ceiling: 2,
+      overrides: {} as Record<string, SectionOverride>,
+    },
+    {
+      id: 'hybrid-ambient-drop',
+      title: 'Whole Song · Ambient → Drop',
+      note: 'Hybrid electronic contrast: serene Dorian drone opening that explicitly overrides its climax section into a choppy, syncopated shuttle drop.',
+      arrangement: ascent ? 'the-ascent' : arrangements[0]?.id,
+      cycle: 'first' as const,
+      tempo: 104,
+      mode: 'dorian' as ModeName,
+      pattern: 'drone' as PatternId,
+      motif: 'free' as MotifId,
+      chordPace: 0.1,
+      departure: 0.05,
+      voicing: 0.1,
+      grounding: 0.85,
+      repeat: 0.25,
+      leap: 0.2,
+      bounce: 0.1,
+      swing: 0,
+      push: 0.1,
+      lift: 0.2,
+      tension: 0.15,
+      bend: 0.1,
+      wordiness: 0.35,
+      ceiling: 3,
+      overrides: dropTarget
+        ? {
+            [dropTarget]: {
+              pattern: 'shuttle' as PatternId,
+              motif: 'riff' as MotifId,
+              chordPace: 0.55,
+              departure: 0.15,
+              voicing: 0.3,
+              repeat: 0.8,
+              bounce: 0.85,
+              push: 0.7,
+              lift: 0.82,
+              tension: 0.35,
+              singers: 'choir' as SingersMode,
+            },
+          }
+        : {},
+    },
+  ]
+
+  const archetypes = radarPresets.map((p) => ({
+    ...p,
+    wordiness: 0.5,
+    ceiling: 2,
+    overrides: {} as Record<string, SectionOverride>,
+  }))
+
+  return [...songShowcases, ...archetypes]
+}
+
+/** Bootstrap payload for the unified Edit Song Workbench (`/edit.json`). */
+export async function editBootstrapAnswer({
+  records,
+  arrangementsDir,
+  tracksDir,
+  tempo,
+}: {
+  records: readonly PartRecord[]
+  arrangementsDir: string
+  tracksDir?: string
+  tempo: number
+}) {
+  const tracks = await readTracks(tracksDir)
+  const loaded = (await readArrangements(records, arrangementsDir, tracks)).filter((a) => a.state === 'active')
+  const parts = new Map(records.map(({ part }) => [part.id, part]))
+
+  const arrangements = loaded.map(({ arrangement, title, text }) => {
+    const layout = layoutOf(arrangement, parts, firstTune, tempo)
+    const firstTempo = arrangement.tempo?.[0]?.bpm
+    return {
+      id: arrangement.id,
+      title,
+      text,
+      instances: layout.instances.length,
+      turns: arrangement.turns?.length ?? 0,
+      defaultTempo: typeof firstTempo === 'number' ? firstTempo : null,
+      seconds: Math.round(layout.seconds * 10) / 10,
+      tracks: arrangement.tracks ?? [],
+    }
+  })
+
+  const perspectives = readPerspectives()
+    .filter((p) => p.state === 'active')
+    .map((p) => ({
+      slug: p.slug,
+      title: p.title,
+      facet: p.facet,
+      ...(p.part ? { part: p.part } : {}),
+    }))
+
+  const activeTides = (await readTides()).filter((t) => t.state === 'active')
+
+  return {
+    tempo,
+    defaultArrangement: loaded.some((a) => a.arrangement.id === songsArrangement) ? songsArrangement : (loaded[0]?.arrangement.id ?? ''),
+    arrangements,
+    parts: records
+      .filter(({ state }) => state === 'active')
+      .map(({ part, title }) => ({ id: part.id, title, words: part.words, ending: part.ending })),
+    modes: Object.keys(modes),
+    scaleFamilies,
+    patterns: [...patternIds],
+    motifs: [...motifIds],
+    presets: workbenchPresets(loaded.map(({ arrangement }) => ({ id: arrangement.id, declaration: arrangement }))),
+    perspectives,
+    tidesCount: activeTides.length,
+    defaults: DEFAULT_SONG_PARAMS,
+  }
+}
+
+/** Evaluates real Tides at Song #N plus any chosen active Perspectives into Song Workbench parameters. */
+export async function shapingAtAnswer(input: Record<string, unknown>) {
+  const songNumber = Math.max(1, Math.floor(clamp(input.songNumber, 1, 1, 1_000_000)))
+  const slugs = Array.isArray(input.perspectives) ? input.perspectives.filter((s): s is string => typeof s === 'string') : []
+  const allTides = await readTides()
+  const base = defaults(3)
+  const tideStep = applyTides(base, allTides, positionOf(BigInt(songNumber), 0, 1))
+  const allPerspectives = readPerspectives().filter((p) => p.state === 'active')
+  const picked = slugs.length ? allPerspectives.filter((p) => slugs.includes(p.slug)) : []
+  const resolved = picked.length ? await resolve(picked, `composer:song:${songNumber}`, 3, tideStep.settings) : { settings: tideStep.settings, perspectives: [] }
+  const s = resolved.settings
+  const prog = Object.values(s.progression)[0] ?? {}
+  const mel = Object.values(s.melody)[0] ?? {}
+  const lyr = Object.values(s.lyrics)[0] ?? {}
+
+  return {
+    songNumber,
+    perspectives: resolved.perspectives.map((p) => ({ slug: p.slug, variant: p.variant })),
+    readings: tideStep.readings.map((r) => ({ slug: r.slug, setting: r.setting, value: r.value, phase: r.phase })),
+    song: {
+      pattern: isPattern(prog.pattern) ? prog.pattern : 'free',
+      motif: isMotif(mel.motif) ? mel.motif : 'free',
+      chordPace: clamp(prog.chordPace, 0.95, 0, 1),
+      departure: clamp(prog.departure, 0, 0, 1),
+      voicing: clamp(prog.voicing ?? prog.color, 0, 0, 1),
+      grounding: clamp(prog.grounding, 0, 0, 1),
+      repeat: clamp(mel.repeat, 0, 0, 1),
+      leap: clamp(mel.leap, 0, 0, 1),
+      bounce: clamp(mel.bounce, 0, 0, 1),
+      swing: clamp(mel.swing, 0, 0, 1),
+      push: clamp(mel.push, 0, 0, 1),
+      lift: clamp(s.harmony.lift, 0, 0, 1),
+      tension: clamp(s.harmony.tension, 0, 0, 1),
+      bend: clamp(mel.bend ?? mel.blue, 0, 0, 1),
+      wordiness: clamp(lyr.wordiness, 0.5, 0, 1),
+      ceiling: clamp(mel.ceiling, 2, 0, 6),
+    },
+  }
+}
+
+function normalizeSongParams(raw: Record<string, unknown> | undefined): SongParams {
+  const src = raw ?? {}
+  return {
+    mode: isMode(src.mode) ? src.mode : DEFAULT_SONG_PARAMS.mode,
+    pattern: isPattern(src.pattern) ? src.pattern : DEFAULT_SONG_PARAMS.pattern,
+    motif: isMotif(src.motif) ? src.motif : DEFAULT_SONG_PARAMS.motif,
+    chordPace: clamp(src.chordPace, DEFAULT_SONG_PARAMS.chordPace, 0, 1),
+    departure: clamp(src.departure, DEFAULT_SONG_PARAMS.departure, 0, 1),
+    voicing: clamp(src.voicing ?? src.color, DEFAULT_SONG_PARAMS.voicing, 0, 1),
+    grounding: clamp(src.grounding, DEFAULT_SONG_PARAMS.grounding, 0, 1),
+    repeat: clamp(src.repeat, DEFAULT_SONG_PARAMS.repeat, 0, 1),
+    leap: clamp(src.leap, DEFAULT_SONG_PARAMS.leap, 0, 1),
+    bounce: clamp(src.bounce, DEFAULT_SONG_PARAMS.bounce, 0, 1),
+    swing: clamp(src.swing, DEFAULT_SONG_PARAMS.swing, 0, 1),
+    push: clamp(src.push, DEFAULT_SONG_PARAMS.push, 0, 1),
+    lift: clamp(src.lift, DEFAULT_SONG_PARAMS.lift, 0, 1),
+    tension: clamp(src.tension, DEFAULT_SONG_PARAMS.tension, 0, 1),
+    bend: clamp(src.bend ?? src.blue, DEFAULT_SONG_PARAMS.bend, 0, 1),
+    wordiness: clamp(src.wordiness, DEFAULT_SONG_PARAMS.wordiness, 0, 1),
+    ceiling: clamp(src.ceiling, DEFAULT_SONG_PARAMS.ceiling, 0, 6),
+  }
+}
+
+function extractOverride(raw: Record<string, unknown> | undefined): SectionOverride {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: SectionOverride = {}
+  if (isMode(raw.mode)) out.mode = raw.mode
+  if (isPattern(raw.pattern)) out.pattern = raw.pattern
+  if (isMotif(raw.motif)) out.motif = raw.motif
+  if (isEnding(raw.ending)) out.ending = raw.ending
+  if (isSingers(raw.singers)) out.singers = raw.singers
+  if (raw.tempo !== undefined) out.tempo = clamp(raw.tempo, 78, 20, 300)
+  for (const key of ['chordPace', 'departure', 'voicing', 'grounding', 'repeat', 'leap', 'bounce', 'swing', 'push', 'lift', 'tension', 'bend', 'wordiness'] as const) {
+    if (raw[key] !== undefined) out[key] = clamp(raw[key], 0, 0, 1)
+  }
+  if (raw.color !== undefined && out.voicing === undefined) out.voicing = clamp(raw.color, 0, 0, 1)
+  if (raw.blue !== undefined && out.bend === undefined) out.bend = clamp(raw.blue, 0, 0, 1)
+  if (raw.ceiling !== undefined) out.ceiling = clamp(raw.ceiling, 2, 0, 6)
+  return out
+}
+
+function singersForInstance(arrangement: Arrangement, instanceName: string, hearing: number): SingersMode | undefined {
+  for (const block of arrangement.blocks ?? []) {
+    const raw = block.parameters?.singers
+    if (!isSingers(raw)) continue
+    const matchesSource = block.source?.includes(instanceName)
+    const matchesRegion = block.from.region === instanceName && (block.from.hearing === undefined || block.from.hearing === hearing)
+    if (matchesSource && matchesRegion) return raw
+  }
+  for (const block of arrangement.blocks ?? []) {
+    const raw = block.parameters?.singers
+    if (isSingers(raw) && block.source?.includes(instanceName)) return raw
+  }
+  return undefined
+}
+
+function sectionRoleFor(part: Part): SectionRole {
+  if (part.id === 'pre-chorus') return 'pre-chorus'
+  if (part.words === 'none') return part.id as SectionRole
+  return 'main'
+}
+
+/**
+ * Composes an entire Song across an Arrangement's sections (no LLM, no MusicGen), returning
+ * per-section guides, multi-voice MIDI choir tracks, pure-sine guide tracks, and timing.
+ */
+export async function composeSongAnswer(
+  input: Record<string, unknown>,
+  {
+    records,
+    arrangementsDir,
+    tracksDir,
+    tempo: fallbackTempo,
+  }: {
+    records: readonly PartRecord[]
+    arrangementsDir: string
+    tracksDir?: string
+    tempo: number
+  },
+) {
+  const tracks: readonly TrackRecord[] = await readTracks(tracksDir)
+  const loaded = (await readArrangements(records, arrangementsDir, tracks)).filter((a) => a.state === 'active')
+  const wantedId = typeof input.arrangement === 'string' ? input.arrangement : songsArrangement
+  const chosen = loaded.find((a) => a.arrangement.id === wantedId) ?? loaded.find((a) => a.arrangement.id === songsArrangement) ?? loaded[0]
+  if (!chosen) return { refusal: 'no active Arrangement found' }
+
+  const arrangement = chosen.arrangement
+  const parts = new Map(records.map(({ part }) => [part.id, part]))
+  const baseTempo = Math.round(clamp(input.tempo, fallbackTempo, 20, 300))
+  const seed = Math.floor(clamp(input.seed, 1, 0, 10000))
+  const cycle = input.cycle === 'all' ? 'all' : 'first'
+  const songParams = normalizeSongParams((input.song as Record<string, unknown> | undefined) ?? input)
+
+  const rawOverrides = (input.overrides && typeof input.overrides === 'object' ? input.overrides : {}) as Record<string, Record<string, unknown>>
+
+  const layout = layoutOf(arrangement, parts, firstTune, baseTempo)
+  const resolvedTimeline = timelineOf(arrangement, layout, tracks, baseTempo)
+  const timeline = 'refusal' in resolvedTimeline ? undefined : resolvedTimeline
+
+  // Determine how many sections to render: 1st cycle up to first turn, or all cycles
+  const firstTurnSec = timeline?.turns[0]?.seconds
+  const firstTurnIndex =
+    firstTurnSec !== undefined && timeline
+      ? timeline.regions.findIndex((r) => r.startSeconds >= firstTurnSec - 1e-4)
+      : undefined
+  const totalInstances = layout.instances.length
+  const count = cycle === 'first' && firstTurnIndex !== undefined && firstTurnIndex > 0 ? firstTurnIndex : totalInstances
+
+  const hearings = new Map<string, number>()
+  type BuiltSample = ReturnType<typeof buildWordlessSample>
+  const sectionCache = new Map<string, Awaited<ReturnType<typeof buildSectionSample>> | BuiltSample>()
+  const sections: {
+    index: number
+    name: string
+    part: string
+    words: Part['words']
+    singers: SingersMode
+    tempo: number
+    freeTime: boolean
+    startSeconds: number
+    seconds: number
+    startBeat: number
+    beats: number
+    ending: 'half' | 'full'
+    arrangementOverrides: string[]
+    userOverrides: string[]
+    effective: SongParams
+    guide: BuiltSample[keyof Pick<BuiltSample, 'choir'>] extends never ? never : BuiltSample extends { guide: infer G } ? G | null : never
+    choir: BuiltSample['choir'] | null
+  }[] = []
+
+  let cursorSeconds = 0
+  let cursorBeats = 0
+
+  for (let i = 0; i < count; i++) {
+    const inst = arrangement.instances[i]!
+    const lay = layout.instances[i]!
+    const part = parts.get(inst.part)!
+    const hearing = (hearings.get(inst.name) ?? 0) + 1
+    hearings.set(inst.name, hearing)
+
+    const region = timeline?.regions[i]
+    const freeTime = region ? region.tempo === null : false
+    const arrTempo = region?.tempo ?? baseTempo
+    const arrSingers = singersForInstance(arrangement, inst.name, hearing)
+
+    const arrOverride = extractOverride(inst.parameters as Record<string, unknown> | undefined)
+    const userByName = extractOverride(rawOverrides[inst.name])
+    const userByIndex = extractOverride(rawOverrides[`#${i}`])
+    const userOverride: SectionOverride = { ...userByName, ...userByIndex }
+
+    const effective: SongParams = {
+      ...songParams,
+      ...arrOverride,
+      ...userOverride,
+    }
+    const sectionTempo = Math.round(clamp(userOverride.tempo ?? arrTempo, baseTempo, 20, 300))
+    const sectionEnding: 'half' | 'full' = userOverride.ending ?? inst.ending ?? part.ending
+    const defaultSingers: SingersMode = part.words === 'silent' || part.words === 'spoken' ? 'none' : (arrSingers ?? 'choir')
+    const sectionSingers: SingersMode = userOverride.singers ?? defaultSingers
+
+    const arrangementOverrideKeys = Object.keys(arrOverride)
+    const userOverrideKeys = Object.keys(userOverride)
+
+    if (part.words === 'silent') {
+      const secs = region?.seconds ?? lay.seconds
+      const beats = Math.max(0, Math.round((secs * sectionTempo) / 60 * 10) / 10)
+      sections.push({
+        index: i,
+        name: inst.name,
+        part: part.id,
+        words: part.words,
+        singers: 'none',
+        tempo: sectionTempo,
+        freeTime,
+        startSeconds: Math.round(cursorSeconds * 100) / 100,
+        seconds: Math.round(secs * 100) / 100,
+        startBeat: Math.round(cursorBeats * 100) / 100,
+        beats,
+        ending: sectionEnding,
+        arrangementOverrides: arrangementOverrideKeys,
+        userOverrides: userOverrideKeys,
+        effective,
+        guide: null,
+        choir: null,
+      })
+      cursorSeconds += secs
+      cursorBeats += beats
+      continue
+    }
+
+    const rawPhrases = part.words === 'written' ? part.phrases(firstTune, { iteration: 1n, last: false }) : []
+    const requestedLines = typeof inst.parameters?.lines === 'number' && inst.parameters.lines > 0 ? Math.floor(inst.parameters.lines) : undefined
+    const phrases = requestedLines && rawPhrases.length ? rawPhrases.slice(0, requestedLines) : rawPhrases
+    const role = sectionRoleFor(part)
+
+    // Deterministic per-section seed: identical instance names share the same musical material (true tarinan kaari!)
+    let nameHash = 0
+    for (const ch of inst.name) nameHash = (nameHash * 31 + ch.charCodeAt(0)) & 0xfff
+    const sectionSeed = (seed * 97 + nameHash) % 10000
+
+    const cacheKey = JSON.stringify({
+      name: inst.name,
+      part: part.id,
+      words: part.words,
+      tempo: sectionTempo,
+      ending: sectionEnding,
+      singers: sectionSingers,
+      beats: lay.beats,
+      phraseCount: phrases.length,
+      effective,
+      seed: sectionSeed,
+    })
+
+    let built = sectionCache.get(cacheKey)
+    if (!built) {
+      const opts = {
+        mode: effective.mode,
+        ending: sectionEnding,
+        pattern: effective.pattern,
+        motif: effective.motif,
+        chordPace: effective.chordPace,
+        departure: effective.departure,
+        voicing: effective.voicing,
+        grounding: effective.grounding,
+        color: effective.voicing,
+        lift: effective.lift,
+        tension: effective.tension,
+        bounce: effective.bounce,
+        leap: effective.leap,
+        repeat: effective.repeat,
+        blue: effective.bend,
+        bend: effective.bend,
+        swing: effective.swing,
+        push: effective.push,
+        ceiling: effective.ceiling,
+        wordiness: effective.wordiness,
+        singers: sectionSingers,
+        sectionRole: role,
+        seed: sectionSeed,
+      }
+      if (phrases.length) {
+        built = await buildSectionSample({
+          partId: part.id,
+          phrases,
+          tempo: sectionTempo,
+          ...opts,
+        })
+      } else {
+        const wordlessBeats = lay.beats > 0 ? lay.beats : Math.max(8, Math.round(((region?.seconds ?? lay.seconds) * sectionTempo) / 60))
+        built = buildWordlessSample({
+          partId: part.id,
+          beats: Math.min(64, Math.max(4, Math.round(wordlessBeats))),
+          tempo: sectionTempo,
+          ...opts,
+        })
+      }
+      if (built) sectionCache.set(cacheKey, built)
+    }
+
+    const sectionBeats = built?.guide.beats ?? lay.beats
+    const sectionSeconds = (sectionBeats * 60) / sectionTempo
+
+    sections.push({
+      index: i,
+      name: inst.name,
+      part: part.id,
+      words: part.words,
+      singers: sectionSingers,
+      tempo: sectionTempo,
+      freeTime,
+      startSeconds: Math.round(cursorSeconds * 100) / 100,
+      seconds: Math.round(sectionSeconds * 100) / 100,
+      startBeat: Math.round(cursorBeats * 100) / 100,
+      beats: sectionBeats,
+      ending: sectionEnding,
+      arrangementOverrides: arrangementOverrideKeys,
+      userOverrides: userOverrideKeys,
+      effective,
+      guide: built?.guide ?? null,
+      choir: built?.choir ?? null,
+    })
+    cursorSeconds += sectionSeconds
+    cursorBeats += sectionBeats
+  }
+
+  const totalChords = sections.reduce((sum, s) => sum + (s.guide?.chords.length ?? 0), 0)
+  const modesUsed = [...new Set(sections.filter((s) => s.guide).map((s) => s.effective.mode))]
+  const patternsUsed = [...new Set(sections.filter((s) => s.guide).map((s) => s.effective.pattern))]
+  const overriddenSections = sections.filter((s) => s.userOverrides.length > 0).length
+
+  return {
+    arrangement: {
+      id: arrangement.id,
+      title: chosen.title,
+      text: chosen.text,
+      totalInstances,
+      hasTurns: Boolean(firstTurnIndex && firstTurnIndex > 0 && firstTurnIndex < totalInstances),
+      cycle,
+    },
+    tempo: baseTempo,
+    seed,
+    song: songParams,
+    totalBeats: Math.round(cursorBeats * 100) / 100,
+    totalSeconds: Math.round(cursorSeconds * 100) / 100,
+    sections,
+    summary: {
+      sectionCount: sections.length,
+      totalChords,
+      modesUsed,
+      patternsUsed,
+      overriddenSections,
+      vocalSections: sections.filter((s) => s.words === 'written').length,
+      wordlessSections: sections.filter((s) => s.words === 'none').length,
+      silentSections: sections.filter((s) => s.words === 'silent' || s.words === 'spoken').length,
+    },
+  }
+}

@@ -26,7 +26,7 @@ function drawConcept(root, data) {
           'div',
           { className: 'stage-head' },
           el('h2', { textContent: 'Hear the range: choir-only examples' }),
-          el('a', { className: 'chip lit bench-link', href: '/beds/?mode=edit', textContent: 'Explore all sliders in Edit bench →' }),
+          el('a', { className: 'chip lit bench-link', href: '/edit/', textContent: 'Try entire Songs in Edit Workbench →' }),
         ),
         el('p', {
           className: 'facts',

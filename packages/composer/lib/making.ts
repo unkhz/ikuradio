@@ -50,6 +50,7 @@ import {
   type PatternId,
   type Phrase,
   type Score,
+  type SectionRole,
   type Singer,
   type Tune,
 } from 'melody'
@@ -620,6 +621,36 @@ export type ChoirSampleOptions = {
   swing?: number
   push?: number
   seed?: number
+  /** Optional vocal ceiling in scale steps below compass top (0 = full height, 6 = low). */
+  ceiling?: number
+  /** Optional lyric density (0 = sparse, 0.5 = medium, 1 = dense) using deterministic sample pools. */
+  wordiness?: number
+  /** Vocal ensemble size for this section: solo (lead only), duet (2 voices), choir (3 voices), or none (guide only). */
+  singers?: 'solo' | 'duet' | 'choir' | 'none'
+  /** Optional harmonic section role passed to cyclic pattern templates. */
+  sectionRole?: SectionRole
+}
+
+const sampleSparse = [
+  'Quiet silver night,',
+  'Falling snow is bright.',
+  'Cold and still we stay,',
+  'Till the break of day.',
+]
+
+const sampleWordy = [
+  'In the shimmering crystalline memory of a midnight winter sky,',
+  'Every solitary silver lantern softly glows and drifts on by,',
+  'Through the quiet evergreen valleys where the frozen rivers wind,',
+  'We are singing out a timeless melody that lingers in the mind.',
+]
+
+function sampleLinesFor(ending: 'half' | 'full', wordiness?: number): readonly string[] {
+  if (wordiness !== undefined) {
+    if (wordiness < 0.34) return sampleSparse
+    if (wordiness > 0.68) return sampleWordy
+  }
+  return ending === 'full' ? sampleRefrain : sampleVerse
 }
 
 const romanUpper = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const
@@ -773,7 +804,7 @@ async function buildBaseDemoSong({
  * song for `(partId, mode, ending, tempo, seed)` so moving any slider deterministically modifies
  * that base song in-place rather than rerolling a new song from scratch.
  */
-async function buildSectionSample({
+export async function buildSectionSample({
   partId,
   phrases,
   tempo,
@@ -797,6 +828,10 @@ async function buildSectionSample({
   swing = 0,
   push = 0,
   seed = 0,
+  ceiling,
+  wordiness,
+  singers = 'choir',
+  sectionRole,
 }: {
   partId: string
   phrases: readonly Phrase[]
@@ -827,12 +862,14 @@ async function buildSectionSample({
   const baseDemo = await buildBaseDemoSong({ partId, phrases, tempo, mode, ending, seed })
   if (!baseDemo) return undefined
 
-  const sampleLines = ending === 'full' ? sampleRefrain : sampleVerse
+  const sampleLines = sampleLinesFor(ending, wordiness)
   const shaped = bo > 0 || psh > 0 ? shapePhrases(phrases, bo, psh) : phrases
   const lineEntries: { offset: number; beats: number; rest: number; notes: [number, number][]; timed: ReturnType<typeof timedLine> }[] = []
   let at = 0
-  for (const [i, line] of sampleLines.entries()) {
+  const lineCount = wordiness !== undefined ? shaped.length : Math.min(sampleLines.length, shaped.length)
+  for (let i = 0; i < lineCount; i++) {
     const phrase = shaped[i]
+    const line = sampleLines[i % sampleLines.length]!
     if (!phrase) break
     const fitted = await fittedLine(phrase, line, tempo, 6, psh)
     const notes = fitted.fitted?.notes ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
@@ -846,7 +883,7 @@ async function buildSectionSample({
   if (!allSyllables.length) return undefined
 
   const seedTag = seed ? `:${seed}` : ''
-  const guideUnchanged = !hasNewHarmonic && cl === 0 && gr === 0 && col === 0 && bo === 0 && psh === 0
+  const guideUnchanged = !hasNewHarmonic && wordiness === undefined && !sectionRole && cl === 0 && gr === 0 && col === 0 && bo === 0 && psh === 0
   const guide = guideUnchanged
     ? baseDemo.guide
     : composeGuide({
@@ -855,6 +892,7 @@ async function buildSectionSample({
         bpm: tempo,
         mode: modes[mode],
         ending,
+        ...(sectionRole ? { sectionRole } : {}),
         previous: baseDemo.guide,
         random: wrongness(`composer:g${seedTag}`),
         progression: {
@@ -876,10 +914,14 @@ async function buildSectionSample({
   const frame = keyFor('female', mode)
   const [low, high] = leadCompass(mode, 'female')
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const baseHighMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const highMidi =
+    ceiling !== undefined && Number.isFinite(ceiling)
+      ? Math.max(lowMidi + 5, Math.min(vocalRange.female[1], degreeToMidi(high - Math.max(0, Math.min(6, Math.round(ceiling))), leadKey)))
+      : baseHighMidi
   const placement = placementOf({ placement: 'below', lift: li })
   const harmony = { ...traditional, lift: li, tension: ten }
-  const choirBodies: { name: string; body: Singer; harmony: number }[] =
+  const fullChoirBodies: { name: string; body: Singer; harmony: number }[] =
     placement === 'above'
       ? [
           { name: 'Harmony 1 (child)', body: 'child', harmony: 2 },
@@ -889,6 +931,12 @@ async function buildSectionSample({
           { name: 'Harmony 1 (child)', body: 'child', harmony: -2 },
           { name: 'Harmony 2 (male)', body: 'male', harmony: -4 },
         ]
+  const choirBodies =
+    singers === 'none' || singers === 'solo'
+      ? []
+      : singers === 'duet'
+        ? fullChoirBodies.slice(0, 1)
+        : fullChoirBodies
 
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
@@ -897,7 +945,7 @@ async function buildSectionSample({
   // Count genuine blue-note inflections outside the active mode's scale (b5 in Aeolian/Dorian; b3/b5/b7 in Ionian)
   const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
   const melodyUnchanged =
-    !hasNewHarmonic && activeMotif === 'free' && rep === 0 && cl === 0 && col === 0 && lp === 0 && effBlue === 0 && bo === 0 && psh === 0
+    !hasNewHarmonic && ceiling === undefined && wordiness === undefined && activeMotif === 'free' && rep === 0 && cl === 0 && col === 0 && lp === 0 && effBlue === 0 && bo === 0 && psh === 0
   let fromMidi: number | undefined
   const writtenSectionLines: number[][] = []
   let repeatMoves = 0
@@ -980,17 +1028,19 @@ async function buildSectionSample({
     let lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
     if (sw > 0) lineScore = swingScore(lineScore, sw, ((tempo / 60) / 6) * 1.15)
     const chords = chordsHeard(guide, modes[mode], { offset: entry.offset, bpm: tempo, lineBpm: tempo })
-    const harmonized = harmonizeChoir({
-      lead: lineScore,
-      leadKey,
-      frame,
-      keyOf: (body) => keyFor(body, mode),
-      voices: choirBodies,
-      harmony,
-      // Deterministic choir voicing so moving lift/tension/swing never introduces random jitter
-      random: () => 0.5,
-      chords,
-    })
+    const harmonized = choirBodies.length
+      ? harmonizeChoir({
+          lead: lineScore,
+          leadKey,
+          frame,
+          keyOf: (body) => keyFor(body, mode),
+          voices: choirBodies,
+          harmony,
+          // Deterministic choir voicing so moving lift/tension/swing never introduces random jitter
+          random: () => 0.5,
+          chords,
+        })
+      : []
     leadNotes.push(...lineScore.notes)
     const lineHarmTracks: [number, number][][] = []
     harmonized.forEach((score, v) => {
@@ -1139,7 +1189,7 @@ const wordlessBaseCache = new Map<string, ReturnType<typeof composeGuide>>()
  * (e.g. a 4-bar transitional journey or an 8-bar instrumental section), anchored to a seeded base
  * journey so all 10 continuous sliders modify it monotonically in-place.
  */
-function buildWordlessSample({
+export function buildWordlessSample({
   partId,
   beats,
   tempo,
@@ -1163,6 +1213,8 @@ function buildWordlessSample({
   swing = 0,
   push = 0,
   seed = 0,
+  ceiling,
+  singers = 'choir',
 }: {
   partId: string
   beats: number
@@ -1193,7 +1245,11 @@ function buildWordlessSample({
   const frame = keyFor('female', mode)
   const [low, high] = leadCompass(mode, 'female')
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const baseHighMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const highMidi =
+    ceiling !== undefined && Number.isFinite(ceiling)
+      ? Math.max(lowMidi + 5, Math.min(vocalRange.female[1], degreeToMidi(high - Math.max(0, Math.min(6, Math.round(ceiling))), leadKey)))
+      : baseHighMidi
 
   const form = seed % 2 === 1 ? 'walk' : 'foreshadow'
   const baseNotes = journey({
@@ -1261,7 +1317,7 @@ function buildWordlessSample({
   const straightNotes = parameterized.straightNotes
   const placement = placementOf({ placement: 'below', lift: li })
   const harmony = { ...traditional, lift: li, tension: ten }
-  const choirBodies: { name: string; body: Singer; harmony: number }[] =
+  const fullChoirBodies: { name: string; body: Singer; harmony: number }[] =
     placement === 'above'
       ? [
           { name: 'Harmony 1 (child)', body: 'child', harmony: 2 },
@@ -1271,20 +1327,29 @@ function buildWordlessSample({
           { name: 'Harmony 1 (child)', body: 'child', harmony: -2 },
           { name: 'Harmony 2 (male)', body: 'male', harmony: -4 },
         ]
+  const choirBodies =
+    singers === 'none' || singers === 'solo'
+      ? []
+      : singers === 'duet'
+        ? fullChoirBodies.slice(0, 1)
+        : fullChoirBodies
 
   const leadScore: Score = { bpm: tempo, notes: leadNotes, lyrics: '' }
   const chords = chordsHeard(guide, modes[mode], { offset: 0, bpm: tempo, lineBpm: tempo })
-  const harmonized = harmonizeChoir({
-    lead: leadScore,
-    leadKey,
-    frame,
-    keyOf: (body) => keyFor(body, mode),
-    voices: choirBodies,
-    harmony,
-    random: () => 0.5,
-    chords,
-  })
+  const harmonized = choirBodies.length
+    ? harmonizeChoir({
+        lead: leadScore,
+        leadKey,
+        frame,
+        keyOf: (body) => keyFor(body, mode),
+        voices: choirBodies,
+        harmony,
+        random: () => 0.5,
+        chords,
+      })
+    : []
   const harmNotes = harmonized.map((score) => score.notes.map(([m, b]): [number, number] => [m, b]))
+  const emptyLead: [number, number][] = singers === 'none' ? [[0, guide.beats]] : leadNotes
 
   const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
   const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
@@ -1406,16 +1471,20 @@ function buildWordlessSample({
         push: psh,
         seed,
       },
-      voices: [
-        { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
-        ...choirBodies.map((voice, v) => ({
-          name: voice.name,
-          body: voice.body,
-          role: 'harmony' as const,
-          notes: harmNotes[v]!,
-        })),
-      ],
-      lines: [{ offset: 0, beats: guide.beats, tracks: [leadNotes, ...harmNotes] }],
+      voices: singers === 'none'
+        ? []
+        : [
+            { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: emptyLead },
+            ...choirBodies.map((voice, v) => ({
+              name: voice.name,
+              body: voice.body,
+              role: 'harmony' as const,
+              notes: harmNotes[v]!,
+            })),
+          ],
+      lines: singers === 'none'
+        ? [{ offset: 0, beats: guide.beats, tracks: [] as [number, number][][] }]
+        : [{ offset: 0, beats: guide.beats, tracks: [emptyLead, ...harmNotes] }],
       guideVoices: {
         lower: guideLowerMidi,
         upper: guideUpperMidi,

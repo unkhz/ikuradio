@@ -56,7 +56,7 @@ export type Concept = {
 export const conceptsHome = fileURLToPath(new URL('../concepts/', import.meta.url))
 
 /** Names the Composer's own routes answer: a concept cannot take one. */
-const reserved = new Set(['concepts', 'check', 'arrangements', 'public'])
+const reserved = new Set(['concepts', 'check', 'arrangements', 'public', 'edit'])
 
 /** Every concept there is, in the order of their numbers; a folder that is not whole, or that leads where there is no concept, stops the reading, naming the folder. */
 export async function readConcepts(home = conceptsHome): Promise<Concept[]> {
