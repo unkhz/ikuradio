@@ -5,6 +5,8 @@ export {
   prepareLyrics,
   recordingName,
   syllablesToStressed,
+  takeFile,
+  takeId,
   throatScore,
   vocalsDir,
   makeOnce,

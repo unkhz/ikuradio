@@ -3,8 +3,9 @@
 // optional English dictionary) once, then takes one at a time; each comes back
 // as samples.
 
-import { openThroat } from './throat.js'
+import { openThroat, sampleRate } from './throat.js'
 import { performTake } from './choir.js'
+import { measureVoice } from './mix.js'
 
 let throat
 
@@ -43,7 +44,8 @@ onmessage = async ({ data }) => {
       if (!plan) throw error
       samples = throat.sing(stripMeta(take), body)
     }
-    postMessage({ job, samples }, [samples.buffer])
+    const metrics = measureVoice(samples, sampleRate)
+    postMessage({ job, samples, metrics }, [samples.buffer])
   } catch (error) {
     postMessage({ job, error: String(error.message ?? error) })
   }

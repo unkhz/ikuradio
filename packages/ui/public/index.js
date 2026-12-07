@@ -336,6 +336,10 @@ const choirMod = import('/choir.js')
     return m
   })
   .catch(() => undefined)
+let mixApiRef = null
+const mixMod = import('/mix.js')
+  .then((m) => (mixApiRef = m))
+  .catch(() => undefined)
 
 let mediaApiRef = null
 let mediaPlayer = null
@@ -770,7 +774,7 @@ function singSoon() {
 }
 
 /** A take, sung: kept until it has been heard, and the throat sings on. */
-function sung(worker, { job, samples, error }) {
+function sung(worker, { job, samples, metrics, error }) {
   const take = choir.jobs.get(job)
   choir.jobs.delete(job)
   choir.idle.push(worker)
@@ -780,6 +784,7 @@ function sung(worker, { job, samples, error }) {
       lose(take)
     } else if (songs.get(take.song.place) === take.song) {
       take.song.voices.set(take.id, samples)
+      if (metrics) take.song.voiceMetrics.set(take.id, metrics)
       take.song.fetched++
       take.song.done?.()
     }
@@ -890,7 +895,7 @@ const startingStretch = 10
 function prepare(airing) {
   if (songs.has(placeOf(airing))) return songs.get(placeOf(airing))
   const place = placeOf(airing)
-  const song = { place, airing, session: undefined, files: new Map(), voices: new Map(), uses: new Map(), gone: new Set(), ready: false, startable: false, fetched: 0, needed: 0, missing: 0, first: 0, firstReady: 0, firstIds: new Set() }
+  const song = { place, airing, session: undefined, files: new Map(), voices: new Map(), voiceMetrics: new Map(), uses: new Map(), gone: new Set(), ready: false, startable: false, fetched: 0, needed: 0, missing: 0, first: 0, firstReady: 0, firstIds: new Set() }
   songs.set(place, song)
   let started
   song.starting = new Promise((resolve) => (started = resolve))
@@ -908,7 +913,7 @@ function prepare(airing) {
     heard.sort((a, b) => a.at - b.at)
     song.heard = new Set(heard)
     // Pre-plan a fresh live choir performance for this playthrough (coordinated across lead & harmonies)
-    const choirApi = await choirMod
+    const [choirApi] = await Promise.all([choirMod, mixMod])
     song.plans = choirApi ? choirApi.planChoirPerformance(song.session, liveSeedParam || choirApi.freshSeed(), { live: livePerformance }) : new Map()
     // the Music is fetched; voices with takes, spoken lines, and procedural synth tracks are made locally
     const isLocal = (r) => Boolean(r.take || r.said || r.speech || r.synth)
@@ -1097,24 +1102,26 @@ function createDelay(audioContext, delayValue, gainValue) {
 }
 
 
-// The mix by ear: every Recording says how loud it sounds, and is brought
-// to the loudness this page wants for its kind. The lead voice sounds at
-// -16 LUFS, the choir keeps its balance beneath it, the Music lies 6 LU
-// under the voices; nothing is raised more than 12 dB, nor past -1 dBTP.
-// (The same choice the terminal makes; see packages/archive/lib/mix.ts.)
-const voiceLoudness = -16
-const bedsUnder = 6
+// The mix by ear: music beds, procedural tracks, spoken lines, and legacy pre-take
+// recordings use `mix.js` (`-19.0 LUFS` beds, `-16.5 LUFS` spoken). Live Chimera
+// singing takes are mixed 100% in the browser from their own rendered PCM via
+// `mix.js` (`measureVoice` + `voiceMix`), preserving quiet-vs-loud dynamics while
+// keeping bright/ringy singers seated comfortably on the music.
+const voiceLoudness = -16.5
+const bedsUnder = 2.5
 const mostRaised = 12
 const ceiling = -1
-function levelOf({ kind, gain, loudness }) {
+function levelOf(recording) {
+  if (mixApiRef?.levelOf) return mixApiRef.levelOf(recording)
+  const { kind, gain, loudness } = recording
   if (!loudness) return gain ?? 1
   const scaledTrack = kind === 'drone' || kind === 'pulse' || kind === 'drums' || kind === 'bass'
   if (scaledTrack && gain !== undefined && gain <= 0) return 0
   const wanted =
     kind === 'voice' || kind === 'spoken'
-      ? voiceLoudness + 20 * Math.log10(gain ?? 1)
+      ? voiceLoudness + 20 * Math.log10(Math.max(1e-4, gain ?? 1))
       : scaledTrack
-        ? voiceLoudness - bedsUnder + 20 * Math.log10(gain ?? 1)
+        ? voiceLoudness - bedsUnder + 20 * Math.log10(Math.max(1e-4, gain ?? 1))
         : voiceLoudness - bedsUnder
   const raise = Math.min(mostRaised, wanted - loudness.lufs, ceiling - loudness.peak)
   return 10 ** (raise / 20)
@@ -1140,16 +1147,40 @@ function speakers(audioContext) {
   return out
 }
 
-// The voices. Every voice goes to the speakers, and an echo of it follows
-// half a second behind, fading. In 2023 only the echo was connected.
+// The voices. Every voice passes through gentle bus glue so choir swells stay
+// seated comfortably on the music without overpowering it, plus a warm
+// band-limited echo half a second behind so repeats never double upper-mid ring.
 let voiceBus
 function voices(audioContext) {
   if (!voiceBus) {
     voiceBus = audioContext.createGain()
-    const echo = createDelay(audioContext, 0.5, 0.22)
-    voiceBus.connect(speakers(audioContext))
-    voiceBus.connect(echo.in)
-    echo.out.connect(speakers(audioContext))
+    const glue = audioContext.createDynamicsCompressor()
+    glue.threshold.value = -14
+    glue.knee.value = 12
+    glue.ratio.value = 3
+    glue.attack.value = 0.012
+    glue.release.value = 0.16
+
+    const echoIn = audioContext.createDelay(60)
+    echoIn.delayTime.value = 0.5
+    const echoHp = audioContext.createBiquadFilter()
+    echoHp.type = 'highpass'
+    echoHp.frequency.value = 240
+    echoHp.Q.value = 0.7
+    const echoLp = audioContext.createBiquadFilter()
+    echoLp.type = 'lowpass'
+    echoLp.frequency.value = 2600
+    echoLp.Q.value = 0.7
+    const echoFb = createGain(audioContext, 0.2)
+
+    voiceBus.connect(glue)
+    glue.connect(speakers(audioContext))
+    glue.connect(echoIn)
+    echoIn.connect(echoHp)
+    echoHp.connect(echoLp)
+    echoLp.connect(echoFb.in)
+    echoFb.out.connect(echoIn)
+    echoFb.out.connect(speakers(audioContext))
   }
   return voiceBus
 }
@@ -1230,7 +1261,10 @@ function heardOnce(song, recording) {
   const key = voiceKeyOf(recording)
   const left = (song.uses.get(key) ?? 1) - 1
   song.uses.set(key, left)
-  if (left <= 0) song.voices.delete(key)
+  if (left <= 0) {
+    song.voices.delete(key)
+    song.voiceMetrics?.delete(key)
+  }
 }
 
 // Declarative browser-side spatial sends (hall reverb + tempo-synced stereo dub echo).
@@ -1442,10 +1476,14 @@ function placeSounds(audioContext) {
         return
       }
       let buffering
+      let voiceMetrics
       if (local) {
         // a take, speech, or synth made locally: its samples become a sound, and are let go once heard for the last time
         const samples = song.voices.get(key)
         if (!samples) return
+        if (recording.take) {
+          voiceMetrics = song.voiceMetrics?.get(key) ?? mixApiRef?.measureVoice?.(samples, throatRate)
+        }
         song.placed.add(n)
         const buffer = audioContext.createBuffer(1, samples.length, throatRate)
         buffer.copyToChannel(samples, 0)
@@ -1535,7 +1573,36 @@ function placeSounds(audioContext) {
             chain.connect(music(audioContext))
           }
         } else {
-          const gain = levelOf(recording) * (plan?.gainScale ?? 1)
+          let gain
+          let ringCutDb = 0
+          let ringFreq = 3250
+          let ringQ = 1.35
+          if (recording.take && mixApiRef?.voiceMix) {
+            // 100% browser-mixed singing & flow: ear-weighted active loudness + adaptive de-ringing
+            const body = recording.body ?? song.session.singers?.[recording.voice ?? 0]?.body ?? 'female'
+            const planned = mixApiRef.voiceMix(voiceMetrics, {
+              gain: recording.gain ?? 1,
+              liveScale: plan?.gainScale ?? 1,
+              voice: recording.voice ?? 0,
+              body,
+            })
+            gain = planned.mult
+            ringCutDb = planned.ringCutDb
+            ringFreq = planned.ringFreq
+            ringQ = planned.ringQ
+          } else {
+            gain = levelOf(recording) * (plan?.gainScale ?? 1)
+          }
+          if (ringCutDb < 0) {
+            const deRing = audioContext.createBiquadFilter()
+            deRing.type = 'peaking'
+            deRing.frequency.value = ringFreq
+            deRing.Q.value = ringQ
+            deRing.gain.value = ringCutDb
+            chain.connect(deRing)
+            chain = deRing
+            owned.push(deRing)
+          }
           const now = audioContext.currentTime
           const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
           const risenAt = when + fadeIn

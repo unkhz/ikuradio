@@ -359,12 +359,18 @@ const voices = new Set(
     lines.filter(({ unheard }) => !unheard).flatMap((line) => (line.speech && line.file ? [line.file] : line.voices.map(({ file }) => file))),
   ),
 )
+const spoken = new Set(
+  made.flatMap(({ lines }) =>
+    lines.filter(({ unheard, speech, file }) => !unheard && speech && file).map(({ file }) => file),
+  ),
+)
 const synths = new Set(made.flatMap(({ synths = [] }) => synths.map(({ file }) => file)))
 const guiding = new Set(made.flatMap(({ guides = [] }) => guides.map(({ file }) => file)))
-// how loud each voice, spoken line, synth, and bed sounds, heard from its recording, now that it is made
+// Measure EBU R128 loudness for music beds, synths, and spoken lines.
+// Sung voices are synthesized and mixed 100% live in the browser Receiver from their own rendered PCM.
 const heardAt = Date.now()
 const loudness = new Map<string, Loudness>()
-const files = new Set([...voices, ...beds, ...synths])
+const files = new Set([...spoken, ...beds, ...synths])
 await Promise.all(
   [...files].map(async (file) => {
     const measured = await loudnessOf(file)

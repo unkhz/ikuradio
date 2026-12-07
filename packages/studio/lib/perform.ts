@@ -39,7 +39,7 @@ import {
   type Syllables,
   type TwoVoiceGuide,
 } from 'melody'
-import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
+import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, takeFile, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
 import type { ParameterMap, Part as PartDef, WordMode } from 'parts'
 import { usualVoice, type Melody, type VoiceTone } from 'perspectives'
 import type { Iteration } from './compose.js'
@@ -335,7 +335,10 @@ export async function perform(
   before: readonly SungLine[],
   /** The regions of the iteration, in order, with the words each sings: what the timeline asks (./asking.ts). */
   parts: readonly PerformedPart[],
+  /** Only render local `.m4a` voice recordings when explicitly requested (e.g. `rehearse.ts`). Live Songs are 100% sung & mixed in the browser. */
+  options: { record?: boolean } = {},
 ): Promise<SungLine[]> {
+  const renderAudio = Boolean(options.record)
   // the Song's Perspectives, as its hooks here follow them
   const humanness = settings.humanness.scale
   const bridging = settings['bridge-singers']
@@ -528,16 +531,20 @@ export async function perform(
     const total = hums.reduce((sum, { voice }) => sum + voice.gain * humGain, 0)
     const headroom = Math.min(1, fullness / Math.max(total, humGain))
     for (const { voice, v, take } of hums) {
-      try {
-        const dry = await record(take, voice.body)
-        recordings.push(dry)
-        const gain = Math.round(voice.gain * humGain * (v === 0 ? 1 : headroom) * 1000) / 1000
-        voices.push({ file: dry, voice: v, gain, take: throatScore(take) })
-      } catch (error) {
-        console.warn(`a ${voice.body} voice could not hum the bridge: ${error}`)
+      const gain = Math.round(voice.gain * humGain * (v === 0 ? 1 : headroom) * 1000) / 1000
+      if (renderAudio) {
+        try {
+          const dry = await record(take, voice.body)
+          recordings.push(dry)
+          voices.push({ file: dry, voice: v, gain, take: throatScore(take) })
+        } catch (error) {
+          console.warn(`a ${voice.body} voice could not hum the bridge: ${error}`)
+        }
+      } else {
+        voices.push({ file: takeFile(take, voice.body), voice: v, gain, take: throatScore(take) })
       }
     }
-    if (voices.length > 0) {
+    if (renderAudio && voices.length > 0) {
       try {
         file = await blend(voices.map(({ file, gain }) => ({ file, gain })))
         recordings.push(file)
@@ -720,26 +727,33 @@ export async function perform(
       return { voice: singer, score, take: sungTake, fastest }
     })
 
-    const sung = (
-      await Promise.all(
-        takes.map(async ({ voice: singer, take }, v) => {
-          try {
-            return {
-              file: await record(take, singer.body),
-              gain: singer.gain,
-              voice: v,
-              take: throatScore(take),
-            }
-          } catch (error) {
-            // a throat that cannot sing this line falls silent for it; the others go on
-            console.warn(
-              `a ${singer.body} voice could not sing "${line}": ${error}`,
-            )
-            return undefined
-          }
-        }),
-      )
-    ).filter((s) => s !== undefined)
+    const sung = renderAudio
+      ? (
+          await Promise.all(
+            takes.map(async ({ voice: singer, take }, v) => {
+              try {
+                return {
+                  file: await record(take, singer.body),
+                  gain: singer.gain,
+                  voice: v,
+                  take: throatScore(take),
+                }
+              } catch (error) {
+                // a throat that cannot sing this line falls silent for it; the others go on
+                console.warn(
+                  `a ${singer.body} voice could not sing "${line}": ${error}`,
+                )
+                return undefined
+              }
+            }),
+          )
+        ).filter((s) => s !== undefined)
+      : takes.map(({ voice: singer, take }, v) => ({
+          file: takeFile(take, singer.body),
+          gain: singer.gain,
+          voice: v,
+          take: throatScore(take),
+        }))
 
     if (hummed) console.warn(`hummed a line with no words to sing: "${line}"`)
 
@@ -747,10 +761,10 @@ export async function perform(
     const { score, take, fastest } = takes[0]!
     const [lastPitch, lastBeats] = score.notes.at(-1) ?? [0, 0]
     const rest = lastPitch === 0 ? (lastBeats * 60) / score.bpm : 0
-    const file = sung.length > 0 ? await blend(sung).catch(() => '') : ''
-    const recordings = [...new Set([...sung.map((s) => s.file), file])].filter(
-      Boolean,
-    )
+    const file = renderAudio && sung.length > 0 ? await blend(sung).catch(() => '') : ''
+    const recordings = renderAudio
+      ? [...new Set([...sung.map((s) => s.file), file])].filter(Boolean)
+      : []
     // a whole choir is fuller than one voice, but not louder than a throat can bear
     const total = sung.reduce((sum, { gain }) => sum + gain, 0)
     const headroom = Math.min(1, fullness / Math.max(total, 1))
@@ -933,28 +947,35 @@ export async function perform(
       }
     }
 
-    const sung = (
-      await Promise.all(
-        candidateTakes.map(async ({ voice: singer, voiceIndex, take, gain }) => {
-          try {
-            return {
-              file: await record(take, singer.body),
-              gain,
-              voice: voiceIndex,
-              take: throatScore(take),
-            }
-          } catch (error) {
-            console.warn(`a ${singer.body} voice could not speak flow "${line}": ${error}`)
-            return undefined
-          }
-        }),
-      )
-    ).filter((s) => s !== undefined)
+    const sung = renderAudio
+      ? (
+          await Promise.all(
+            candidateTakes.map(async ({ voice: singer, voiceIndex, take, gain }) => {
+              try {
+                return {
+                  file: await record(take, singer.body),
+                  gain,
+                  voice: voiceIndex,
+                  take: throatScore(take),
+                }
+              } catch (error) {
+                console.warn(`a ${singer.body} voice could not speak flow "${line}": ${error}`)
+                return undefined
+              }
+            }),
+          )
+        ).filter((s) => s !== undefined)
+      : candidateTakes.map(({ voice: singer, voiceIndex, take, gain }) => ({
+          file: takeFile(take, singer.body),
+          gain,
+          voice: voiceIndex,
+          take: throatScore(take),
+        }))
 
     const [lastPitch, lastBeats] = scored.lead.notes.at(-1) ?? [0, 0]
     const rest = lastPitch === 0 ? (lastBeats * 60) / scored.lead.bpm : 0
-    const file = sung.length > 0 ? await blend(sung).catch(() => '') : ''
-    const recordings = [...new Set([...sung.map((s) => s.file), file])].filter(Boolean)
+    const file = renderAudio && sung.length > 0 ? await blend(sung).catch(() => '') : ''
+    const recordings = renderAudio ? [...new Set([...sung.map((s) => s.file), file])].filter(Boolean) : []
     const fastest = quickest(leadTake)
     return {
       part,

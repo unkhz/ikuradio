@@ -218,6 +218,20 @@ export function throatScore<T extends Score>(score: T): T {
 /** A recording's name, without its folder or kind: the hash of the score that sang it. */
 export const recordingName = (file: string) => file.replace(/^.*\//, '').replace(/\.[^.]*$/, '')
 
+/** Deterministic content hash for a sung vocal take: same score and body, same ID. */
+export function takeId(score: Score, singer: Singer): string {
+  const sung = applyInflections(throatScore(score))
+  const { delivery: _delivery, inflections: _inflections, bend: _bend, ...chimeraInput } = sung
+  return createHash('sha256')
+    .update(JSON.stringify({ singer, ...chimeraInput }))
+    .digest('hex')
+}
+
+/** Deterministic local path for a sung take (whether or not it is rendered to disk). */
+export function takeFile(score: Score, singer: Singer): string {
+  return `${vocalsDir}/${takeId(score, singer)}.m4a`
+}
+
 /**
  * Sings one line and keeps the recording. Returns the path the UI asks for.
  *
@@ -227,10 +241,7 @@ export const recordingName = (file: string) => file.replace(/^.*\//, '').replace
 export async function record(score: Score, singer: Singer): Promise<string> {
   const sung = applyInflections(throatScore(score))
   const { delivery: _delivery, inflections: _inflections, bend: _bend, ...chimeraInput } = sung
-  const name = createHash('sha256')
-    .update(JSON.stringify({ singer, ...chimeraInput }))
-    .digest('hex')
-  const file = `${vocalsDir}/${name}.m4a`
+  const file = takeFile(score, singer)
   return makeOnce(file, (partial) => withScratch(async (dir) => {
     const input = join(dir, 'score.json')
     await writeFile(input, JSON.stringify(chimeraInput))

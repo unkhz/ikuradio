@@ -120,7 +120,7 @@ for (let iteration = 1n; iteration <= last; iteration++) {
   const arrangement = (await pick.byId(composed.song.arrangement ?? songAsItAlwaysWas)).arrangement
   const asking = askedOf(arrangement, tracks, undefined, composed.mood.character.tempo, partMap)
   const pass = Number(composed.iteration - BigInt(composed.song.began))
-  const lines = await perform(composed, sung.at(-1)?.lines ?? [], partsOf(asking.passes[pass]!.regions, composed.lyrics, partMap))
+  const lines = await perform(composed, sung.at(-1)?.lines ?? [], partsOf(asking.passes[pass]!.regions, composed.lyrics, partMap), { record: true })
   if (composed.beginsSong) {
     console.log(`\n~ ${describe(composed.mood)} ~ [${arrangement.id}] heard ${describePerspectives(composed.perspectives)}`)
     console.log(`  sung by ${introduce(composed.choir)}`)
