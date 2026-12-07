@@ -153,4 +153,29 @@ describe('unified Edit Song Workbench (/edit/)', () => {
     expect(s15.perspectives[0].slug).toBe('progression-blues-cycle')
     expect(['blues-8', 'blues-12']).toContain(s15.song.pattern)
   })
+
+  it('produces genuinely melodic, non-monotone lead lines across cyclic blues, shuttle, pop, and jazz presets', async () => {
+    const boot = (await (await get('/edit.json')).json()) as any
+    for (const id of ['song-arc-blues', 'childrens-shuttle', 'modern-pop-4', 'jazz-cycle']) {
+      const preset = boot.presets.find((p: any) => p.id === id)
+      expect(preset).toBeDefined()
+      const song = await post(`/bench/compose?tempo=${preset.tempo}`, {
+        arrangement: preset.arrangement ?? 'the-song',
+        cycle: 'first',
+        tempo: preset.tempo,
+        seed: 1,
+        song: preset,
+      })
+      const firstWritten = song.sections.find((s: any) => s.words === 'written')
+      const pitches = firstWritten.choir.voices[0].notes.filter(([m]: [number, number]) => m > 0).map(([m]: [number, number]) => m)
+      expect(new Set(pitches).size).toBeGreaterThanOrEqual(4)
+      let maxRun = 1
+      let run = 1
+      for (let i = 1; i < pitches.length; i++) {
+        run = pitches[i] === pitches[i - 1] ? run + 1 : 1
+        maxRun = Math.max(maxRun, run)
+      }
+      expect(maxRun).toBeLessThanOrEqual(6)
+    }
+  })
 })

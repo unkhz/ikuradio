@@ -914,11 +914,8 @@ export async function buildSectionSample({
   const frame = keyFor('female', mode)
   const [low, high] = leadCompass(mode, 'female')
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const baseHighMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
-  const highMidi =
-    ceiling !== undefined && Number.isFinite(ceiling)
-      ? Math.max(lowMidi + 5, Math.min(vocalRange.female[1], degreeToMidi(high - Math.max(0, Math.min(6, Math.round(ceiling))), leadKey)))
-      : baseHighMidi
+  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const effectiveCeiling = ceiling !== undefined && Number.isFinite(ceiling) ? Math.max(0, Math.min(6, ceiling)) : 2
   const placement = placementOf({ placement: 'below', lift: li })
   const harmony = { ...traditional, lift: li, tension: ten }
   const fullChoirBodies: { name: string; body: Singer; harmony: number }[] =
@@ -982,6 +979,9 @@ export async function buildSectionSample({
               departure: departure ?? 0,
             })
           : { anchorWeight: 0 }
+      const useBaseAnchor = !hasNewHarmonic && activeMotif === 'free' && rep === 0 && baseLine?.length === entry.timed.length
+      const hasMotifAnchor = Boolean(motifAnchor.anchorMidi)
+      const useLivelySprinkle = !useBaseAnchor
       midiPitches = writeOverGuideChromatic({
         syllables: entry.timed,
         guide,
@@ -989,12 +989,13 @@ export async function buildSectionSample({
         tonic: leadKey.tonic,
         lowMidi,
         highMidi,
-        random: () => 0.5,
+        random: useLivelySprinkle ? wrongness(`composer:mel${seedTag}:${partId}:${i}`) : () => 0.5,
         fromMidi,
         closes: i === lineEntries.length - 1,
-        anchorMidi: motifAnchor.anchorMidi ?? (hasNewHarmonic ? undefined : baseLine),
-        anchorWeight: motifAnchor.anchorMidi ? motifAnchor.anchorWeight : hasNewHarmonic ? 0 : 1.25,
-        sprinkle: 0,
+        anchorMidi: hasMotifAnchor ? motifAnchor.anchorMidi : useBaseAnchor ? baseLine : undefined,
+        anchorWeight: hasMotifAnchor ? motifAnchor.anchorWeight : useBaseAnchor ? 1.25 : 0,
+        sprinkle: useLivelySprinkle ? 0.75 : 0,
+        ceiling: effectiveCeiling,
         leap: lp,
         repeat: rep,
         blue: effBlue,
@@ -1245,11 +1246,8 @@ export function buildWordlessSample({
   const frame = keyFor('female', mode)
   const [low, high] = leadCompass(mode, 'female')
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const baseHighMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
-  const highMidi =
-    ceiling !== undefined && Number.isFinite(ceiling)
-      ? Math.max(lowMidi + 5, Math.min(vocalRange.female[1], degreeToMidi(high - Math.max(0, Math.min(6, Math.round(ceiling))), leadKey)))
-      : baseHighMidi
+  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
+  const effectiveCeiling = ceiling !== undefined && Number.isFinite(ceiling) ? Math.max(0, Math.min(6, ceiling)) : 2
 
   const form = seed % 2 === 1 ? 'walk' : 'foreshadow'
   const baseNotes = journey({

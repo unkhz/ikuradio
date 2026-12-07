@@ -380,8 +380,13 @@ export function parameterizeBridge({
     progression,
   })
 
+  const hasNewPattern = Boolean(
+    (progression.pattern && progression.pattern !== 'free') ||
+    (progression.departure ?? 0) > 0 ||
+    (progression.voicing ?? 0) > 0,
+  )
   const needsPitchRewrite =
-    cl > 0 || col > 0 || lp > 0 || bl > 0 || psh > 0 || bo > 0 || progression.style !== 'roaming' || (progression.shift ?? 0) !== 0
+    hasNewPattern || cl > 0 || col > 0 || lp > 0 || bl > 0 || psh > 0 || bo > 0 || progression.style !== 'roaming' || (progression.shift ?? 0) !== 0
 
   let straightNotes: [number, number][]
   if (!needsPitchRewrite || timed.length === 0) {
@@ -394,14 +399,15 @@ export function parameterizeBridge({
       tonic,
       lowMidi,
       highMidi,
-      random: () => 0.5,
+      random: hasNewPattern ? random : () => 0.5,
       closes: ending === 'full',
       anchorMidi,
-      anchorWeight,
-      sprinkle: 0,
+      anchorWeight: hasNewPattern ? Math.min(anchorWeight, 0.45) : anchorWeight,
+      sprinkle: hasNewPattern ? 0.4 : 0,
       leap: lp,
       blue: bl,
       push: psh,
+      departure: progression.departure ?? 0,
     })
     let sIdx = 0
     straightNotes = shaped.map(([m, b]): [number, number] => [m > 0 ? (rewritten[sIdx++] ?? m) : 0, b])

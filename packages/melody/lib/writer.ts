@@ -286,7 +286,7 @@ export function writeOverGuide({
   const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
   const rep = Math.max(0, Math.min(1, Number.isFinite(repeat) ? repeat : 0))
   const runLimit = Math.max(lp >= 0.6 ? 4 : 3, Math.round(3 + 3 * rep))
-  const sameAgainCost = c.sameAgain * (1 - rep)
+  const sameAgainCost = Math.max(0.45, c.sameAgain * (1 - 0.65 * rep))
   const degrees = Array.from({ length: high - low + 1 }, (_, k) => low + k)
   // the whole line's register follows the ceiling: the middle every note leans to moves with it,
   // half a step for each step the ceiling moves from where the song always had it
@@ -487,7 +487,7 @@ export function writeOverGuideChromatic({
   const rep = Math.max(0, Math.min(1, Number.isFinite(repeat) ? repeat : 0))
   const dep = Math.max(0, Math.min(1, Number.isFinite(departure) ? departure : 0))
   const runLimit = Math.max(lp >= 0.6 ? 4 : 3, Math.round(3 + 3 * rep))
-  const sameAgainCost = c.sameAgain * (1 - rep)
+  const sameAgainCost = Math.max(0.45, c.sameAgain * (1 - 0.65 * rep))
   const pitches = Array.from({ length: Math.max(1, highMidi - lowMidi + 1) }, (_, k) => lowMidi + k)
   // Convert ceiling from scale steps (~1.7 semitones each) into semitone headroom
   const ceilingSemi = Math.round(ceiling * 1.7)
@@ -660,7 +660,7 @@ export function writeOverGuideChromatic({
 
   const semiMoveCost = (delta: number) => {
     const d = Math.abs(delta)
-    if (d === 0) return 0.35 * (1 - rep) - (rep >= 0.5 ? 0.15 * rep : 0)
+    if (d === 0) return 0.35 * (1 - rep)
     if (d === 1 || d === 2) return 0 // half-step and whole-step are equally natural melodic steps
     if (d === 3 || d === 4) return 0.65
     if (d === 5) return 1.2
@@ -669,9 +669,25 @@ export function writeOverGuideChromatic({
     return 2.4 + (d - 7) * 0.45
   }
 
-  const move = (i: number, a: number | undefined, b: number, m: number) => {
+  const isAdjacentScaleStep = (i: number, b: number, m: number) => {
     const d = Math.abs(m - b)
-    let cost = semiMoveCost(d) + travel * (d / 1.7)
+    if (d === 0) return false
+    if (d <= 2) return true
+    if (mode.length > 6 || d > 4) return false
+    const scale = scaleTones[i]!
+    if (!scale.has(mod12(b)) || !scale.has(mod12(m))) return false
+    const lo = Math.min(b, m)
+    const hi = Math.max(b, m)
+    for (let x = lo + 1; x < hi; x++) {
+      if (scale.has(mod12(x))) return false
+    }
+    return true
+  }
+
+  const move = (i: number, a: number | undefined, b: number, m: number, prevRun: number) => {
+    const d = Math.abs(m - b)
+    const adjacentStep = isAdjacentScaleStep(i, b, m)
+    let cost = (adjacentStep ? 0 : semiMoveCost(d)) + travel * (d / 1.7)
     const prevChord = chordTones[i - 1]!.includes(mod12(b))
     const curChord = chordTones[i]!.includes(mod12(m))
     const bothChord = prevChord && curChord
@@ -681,7 +697,7 @@ export function writeOverGuideChromatic({
     const curChromBlue = isChromaticBlueRel(curRel) && !curChord
     const anyBlue = isBlueRel(prevRel) || isBlueRel(curRel)
     if (lp > 0) {
-      if (d === 0) cost -= 0.42 * lp
+      if (d === 0 && prevRun <= 2) cost -= 0.42 * lp
       else if (bothChord && (d === 3 || d === 4)) cost -= 0.6 * lp
       else if (bothChord && d === 5) cost -= 1.0 * lp
       else if (bothChord && d === 7) cost -= 1.4 * lp
@@ -700,7 +716,7 @@ export function writeOverGuideChromatic({
       else if (d === 1 && !prevChord && curChord && (scaleTones[i - 1]!.has(mod12(b)) || prevChromBlue)) cost -= 0.35 * bl
     }
     if (d >= 5 && !standing(syllables[i]!)) cost += c.leapLight * (1 - 0.6 * lp)
-    if (d > 2 && !bothChord) cost += c.unprepared * (bl > 0 && anyBlue && !curChromBlue ? 1 - 0.5 * bl : 1)
+    if (d > 2 && !adjacentStep && !bothChord) cost += c.unprepared * (bl > 0 && anyBlue && !curChromBlue ? 1 - 0.5 * bl : 1)
     if (a !== undefined && Math.abs(b - a) >= 5) {
       const sameDirPenalty = lp > 0 && bothChord ? c.afterLeap * (1 - 0.75 * lp) : c.afterLeap
       cost += Math.sign(m - b) === Math.sign(b - a) ? sameDirPenalty : d <= 2 ? c.turnBack : 0
@@ -737,7 +753,7 @@ export function writeOverGuideChromatic({
       for (const m of layerPitches) {
         if (Math.abs(m - state.b) > 12) continue // keep DP tight and vocal
         const run = m === state.b ? Math.min(state.run + 1, Math.max(6, runLimit + 2)) : 1
-        const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
+        const step = move(i, state.a, state.b, m, state.run) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
         const to = { a: state.b, b: m, run }
         const tk = keyOf(to)
         const total = cost + step
@@ -753,7 +769,7 @@ export function writeOverGuideChromatic({
       for (const [k, { state, cost }] of layers[i - 1]!) {
         for (const m of layerPitches) {
           const run = m === state.b ? Math.min(state.run + 1, Math.max(6, runLimit + 2)) : 1
-          const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
+          const step = move(i, state.a, state.b, m, state.run) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
           const to = { a: state.b, b: m, run }
           const tk = keyOf(to)
           const total = cost + step
