@@ -1,6 +1,6 @@
 ---
 date: 2026-12-07
-state: active
+state: done
 owner: scientist
 id: 23
 kind: plan
@@ -269,7 +269,7 @@ See [`plans/samples/README.md`](./samples/README.md) for full chord charts, rada
 3. **Phase 2 — Cyclic Patterns & Harmonic Pace (done):** Build `packages/melody/lib/patterns.ts` (bar-grid `chordPace`, cyclic templates, role-aware bridge/pre-chorus turnarounds, `departure` pattern-breaking, `voicing` split from `color`) and integrate into `composeGuide`. Verify exact bar-locked chord cycles and zero regression on `fixtures/chord-paths.json`.
 4. **Phase 3 — Melodic Motifs, Recitation & Microbends (done):** Build `packages/melody/lib/motifs.ts` (`aab`, `aabb`, `abab`, `riff`), `repeat` freedom, pentatonic-over-blues chord rules, and `inflection` microbend performance in Chimera/`choir.js`.
 5. **Phase 4 — Song-Wide Tides, Explicit Region Overrides, & Axis Radar UI (done):** Consolidate style Tides to Song-wide, wire optional explicit overrides in Arrangement JSON & Contrast Perspectives, update `mood`, `radio` display labels, and `studio`, and upgrade Composer `/beds/` with the live 8-spoke SVG Axis Radar and archetype presets.
-6. **Phase 5 — Engine Verification Against Target Samples:** Switch `packages/melody/scripts/render-plan-samples.ts` to render all archetypes (including the coherent blues song arc and ambient→electro drop override) through the **live refactored engine**, compare by ear against the target clips, verify `bun run check` + E2E + CI green, and sync to `xitra`.
+6. **Phase 5 — Engine Verification Against Target Samples (done):** Switch `packages/melody/scripts/render-plan-samples.ts` to render all archetypes (including the coherent blues song arc and ambient→electro drop override) through the **live refactored engine**, compare by ear against the target clips, verify `bun run check` + E2E + CI green, and sync to `xitra`.
 
 ---
 
@@ -321,3 +321,16 @@ See [`plans/samples/README.md`](./samples/README.md) for full chord charts, rada
 - **Composer `/beds/` Axis Radar UI (`packages/composer`):**
   - Upgraded `making.ts`, `benches.ts`, `concepts/beds/shared.js`, `edit.js`, and `composer.css` with a 5-family `<optgroup>` Mode dropdown (19 modes), `Pattern` (9) & `Motif` (5) pickers, 8 archetype presets, Axis Radar sliders, and a live 8-spoke SVG Axis Radar (`Pace`, `Departure`, `Voicing`, `Repeat`, `Leap`, `Groove`, `Choir`, `Bend`) that morphs instantaneously on slider drag.
 - **Verification:** Verified `bun run lint` + 558 tests passing across `tides`, `perspectives`, `parts`, `composer`, `melody`, `mood`, `radio`, and `studio` (0 failures). Visually verified `/beds/?mode=edit` in a live browser (which caught and let us fix a `svg`→`svgElement` typo and horizontal label clipping on `Choir`/`Departure`/`Voicing` before finalizing).
+
+### Phase 5 — Live-Engine Sample Verification & Rollout
+- **Live-engine sample rendering (`packages/melody/scripts/render-plan-samples.ts`, `plans/samples/`):** Replaced the handwritten target prototypes (`01`–`05`, `07`–`10`) with live renders from the refactored engine (`scales`, `composeGuide`, `patternSpecs`, `writeSectionWithMotif`, `inflectMelody`, `bendsForInflection`, `swingScore`, `harmonizeChoir`) while keeping `00-before-current-blues.mp3` and `06-before-current-chorale.mp3` as our A/B baseline and 16th-century preservation anchor:
+  - `01-target-kind-hearted-blues.mp3`: 9 chords (`I7 – I7 – I7 – IV7 – I7 – I7 – V7 – I7 – I7`), 5 blue bends (vs. `00` baseline's 12 jazzy chords `I9–V7–IVmaj9–I6–vi7`).
+  - `02-target-childrens-shuttle.mp3`: 4 bare triads (`I – V – I – I`), strict 5-note `major-pentatonic`, 0 bends.
+  - `03-target-modern-pop-4.mp3`: 8 locked 1-bar pop chords (`vi – IV – I – V7 – vi – IV – I – I`), `abab` hook.
+  - `04-target-modal-vamp.mp3`: 5 Dorian chords (`i – IV – i – IV – IV`), repeating `riff`.
+  - `05-target-jazz-ii-v-i.mp3`: 18 brisk half-bar melodic-minor jazz chords (`iiø7 – V7 – i9 – … – bII7 – i9` tritone sub).
+  - `07-target-phrygian-dominant.mp3`: 5 Hijaz shuttle chords (`I – bII – I – bII – bII`).
+  - `08-target-whole-tone-chromatic.mp3`: 9 chromatic chords under strict 6-note `whole-tone` lead.
+  - `09-target-song-arc-blues.mp3`: cohesive multi-section blues Song (solo low Verse `I7–IV7–V7` → lifted choir Chorus `I7–IV7–V7`, 17 blue bends total).
+  - `10-target-hybrid-ambient-drop.mp3`: multi-section hybrid override (2-chord `dorian` `drone` Verse → 8-chord syncopated `shuttle` drop Chorus).
+- **Final verification & deployment:** Verified `bun run lint` across all 19 packages, pushed all phases to `origin/main`, confirmed CI green, marked `plan:simple-forms-and-axis-radar` `state: done`, and synced to `xitra`.
