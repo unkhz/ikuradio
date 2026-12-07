@@ -243,23 +243,37 @@ describe('joulu musical world & Christmas bands', () => {
     expect(thoughtPrompt).toContain('pieni kone hiljaisessa talvisessa tuvassa')
   })
 
-  it('produces an unmistakable bright-upbeat Christmas carol from core parameters alone (tonttumarssi testbed) and evolves all 9 harmonic/melodic Tides across Advent', async () => {
+  it('produces an unmistakable bright-upbeat Christmas carol from core parameters alone (tonttumarssi testbed) and evolves Song-wide harmonic/melodic Tides across Advent', async () => {
     const tides = await readTides()
-    // Every one of the 9 new harmony/counterpoint/melody Tides evolves independently across the 24 Advent doors
+    // Consolidated Song-wide style Tides evolve across the 24 Advent doors while keeping verse & chorus in lockstep
     const series = Array.from({ length: 24 }, (_, d) => applyTides(defaults(3), tides, d + 1, jouluWorld.tides).settings)
     const spanOf = (pick: (s: (typeof series)[number]) => number | undefined) => {
       const vals = series.map((s) => pick(s) ?? 0)
       return Math.max(...vals) - Math.min(...vals)
     }
-    expect(spanOf((s) => s.progression.verse.clarity)).toBeGreaterThan(0.5)
-    expect(spanOf((s) => s.progression.chorus.clarity)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.verse.chordPace)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.verse.departure)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.progression.verse.voicing)).toBeGreaterThan(0.5)
     expect(spanOf((s) => s.progression.verse.grounding)).toBeGreaterThan(0.5)
-    expect(spanOf((s) => s.progression.chorus.grounding)).toBeGreaterThan(0.5)
     expect(spanOf((s) => s.harmony.lift)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.harmony.tension)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.repeat)).toBeGreaterThan(0.5)
     expect(spanOf((s) => s.melody.verse.bounce)).toBeGreaterThan(0.5)
-    expect(spanOf((s) => s.melody.chorus.bounce)).toBeGreaterThan(0.5)
     expect(spanOf((s) => s.melody.verse.leap)).toBeGreaterThan(0.5)
-    expect(spanOf((s) => s.melody.chorus.leap)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.swing)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.push)).toBeGreaterThan(0.5)
+    expect(spanOf((s) => s.melody.verse.bend)).toBeGreaterThan(0.5)
+    // Song-wide style axes stay coherent across verse, chorus, and bridge on every door
+    for (const s of series) {
+      expect(s.progression.chorus.chordPace).toBe(s.progression.verse.chordPace)
+      expect(s.progression.chorus.departure).toBe(s.progression.verse.departure)
+      expect(s.progression.chorus.voicing).toBe(s.progression.verse.voicing)
+      expect(s.progression.chorus.grounding).toBe(s.progression.verse.grounding)
+      expect(s.melody.chorus.bounce).toBe(s.melody.verse.bounce)
+      expect(s.melody.chorus.leap).toBe(s.melody.verse.leap)
+      expect(s.melody.chorus.repeat).toBe(s.melody.verse.repeat)
+      expect(s.melody.chorus.bend).toBe(s.melody.verse.bend)
+    }
 
     // Read tonttumarssi's real core parameters and verify they transform Ionian Finnish chorus output
     // from solemn "paatos" (0.0, 80 bpm) into a bright, grounded, bouncy, hooky carol.

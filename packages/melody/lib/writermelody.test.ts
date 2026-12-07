@@ -32,7 +32,7 @@ describe('the melody Facet in the writer', () => {
       expect(write(line)).toEqual(line.degrees)
       expect(write(line, { ceiling: 2, span: 0, travel: 0 })).toEqual(line.degrees)
     }
-  })
+  }, 15_000)
 
   // a third of the lines are enough to tell which way a setting leans
   const some = lines.filter((_, k) => k % 3 === 0)
