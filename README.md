@@ -42,7 +42,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 
 - **Direction & Form:** Mood drifts one phrase per Song across 260+ styles and scenes, choosing instrumentation from 130+ instruments and 36 textures. Slow **Tides** shift numeric parameters across Songs, deterministic **wrongness** draws rare **Perspectives**, and an **Arrangement** defines Parts, tempo curves, tracks, and mix FX.
 - **Words & Rhythm (Time Follows Lyrics):** The Mind writes verses from its own thoughts, robot telepathy, and a 490-word vocabulary, counting the iteration aloud in the chorus. Chimera/CMUdict syllable counts and word stress set bar lengths and exact section timings.
-- **Two-Voice Harmonic Guide:** Chords are composed first from word stress — supporting diatonic roaming, chromatic `±1` semitone approaches, tonicization, and whole-section modulation — then hummed in turns (`bass → upper → leading-tone pivot`) so MusicGen tracks roots and key changes cleanly.
+- **Two-Voice Harmonic Guide:** Chords span 19 modes across 5 scale families (diatonic, altered minor, pentatonic, hexatonic blues, and symmetric) and 9 cyclic patterns (`drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, and `free` counterpoint) with decoupled harmonic pace, departure, voicing, line-level motifs, and blue-note microbends — hummed in turns so MusicGen tracks roots and key changes cleanly.
 - **Parallel Tracks & Browser Mix:** Vocals/choirs (Chimera `Take` scores), MusicGen `.m4a` beds (reused within a Song via the Shelf), and procedural synths (`drone`, `pulse`, `drums` specs) all lock to the same guide, archive into immutable `Session` v1 JSON, and render live in the browser with LUFS leveling, stereo pan, low-pass filtering, hall reverb, and tempo-synced dub echo.
 
 ---
@@ -60,7 +60,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 | **Radio** | The stateless server (`packages/radio`) behind `ikurad.io` serving the Tactus clock, Song pages (`/s/<n>/<slug>`), playlists (`/p/<slug>`), search, and Receiver assets. |
 | **Tactus** | The Radio's canonical clock (`GET /tactus`) keeping every listener synchronized to the same moment in the broadcast. |
 | **Receiver** | The browser (`packages/ui`) or terminal (`packages/cli`) player that syncs to the Tactus, synthesizes voices and synths locally, and mixes audio in real time. |
-| **Composer** | The local workbench (`packages/composer`) for inspecting and editing Parts, Arrangements, Perspectives, and Tides. |
+| **Composer** | The workbench (`packages/composer`, live at `composer.ikurad.io`) with a 10-concept **Learn** map and a unified **Edit** Song Workbench for auditioning entire Arrangements with live Axis Radar, per-section overrides, and choir + sine playback. |
 | **Song & Iteration** | A **Song** is a named, archived work in one Mood consisting of one or more numbered **Iterations** counted aloud in the chorus. |
 | **Session** | The complete, strictly additive JSON v1 declaration of a Song: timing, lyrics, takes, speech, synth specs, beds, guide chords, loudness, and browser mix FX. |
 | **Diary** | The Studio's append-only ledger (`diary.jsonl`) tracking where the song has reached across restarts and machine moves. |
