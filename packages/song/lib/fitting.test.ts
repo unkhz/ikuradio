@@ -63,6 +63,39 @@ describe('writeVerse, written to its count', () => {
     const longOld = verse(10, 'old').join('\n')
     await expect(writeVerse(longOld, ['snow'], [], forgotten, undefined, [], fitting)).rejects.toBeInstanceOf(NoVerseFits)
   })
+
+  it('progressively relaxes sparse caps and resting bans before giving up, while keeping timeless safety', async () => {
+    // Strict/grace refuse >6 words; checkRelaxed allows up to 9 words (melody's true bar capacity).
+    const sparseWithRelaxed = {
+      verse: [0, 1, 2, 3].map(() => ({ target: 4, most: 6 })),
+      chorus: [0, 1, 2, 3].map(() => ({ target: 9, most: 12 })),
+      check: async (_part: 'verse' | 'chorus', _line: number, text: string) =>
+        text.split(/\s+/).length <= 4 ? ('fits' as const) : text.split(/\s+/).length <= 6 ? ('grace' as const) : ('refused' as const),
+      checkRelaxed: async (_part: 'verse' | 'chorus', _line: number, text: string) =>
+        text.split(/\s+/).length <= 9 ? ('fits' as const) : ('refused' as const),
+    }
+    const longOld = verse(8, 'old').join('\n')
+    // 8 strict fails + 6 grace fails, then on the relaxed pass: first an ofItsAge line (still refused), then a valid 8-word line using a rested word (accepted!)
+    const badAge = [0, 1, 2, 3].map((i) => `quietly streaming podcasts on wifi ${letters(i)}`)
+    const relaxedFresh = verse(8, 'relaxed').map((l) => `snow ${l.split(' ').slice(1).join(' ')}`)
+    answers = [...Array.from({ length: 14 }, (_, i) => verse(8, `dense${i}`)), badAge, relaxedFresh]
+    const got = await writeVerse(longOld, ['snow'], ['snow'], forgotten, undefined, ['quietly'], sparseWithRelaxed)
+    expect(got).toBe(relaxedFresh.join('\n'))
+  })
+
+  it('falls back to the previous verse under checkRelaxed when the sparse Tide alone refused it', async () => {
+    const sparseWithRelaxed = {
+      verse: [0, 1, 2, 3].map(() => ({ target: 4, most: 6 })),
+      chorus: [0, 1, 2, 3].map(() => ({ target: 9, most: 12 })),
+      check: async () => 'refused' as const,
+      checkRelaxed: async (_part: 'verse' | 'chorus', _line: number, text: string) =>
+        text.split(/\s+/).length <= 9 ? ('fits' as const) : ('refused' as const),
+    }
+    const longOld = verse(8, 'old').join('\n')
+    // Every model attempt is too long even for checkRelaxed (12 words), so fallback reuses longOld which fits checkRelaxed
+    answers = Array.from({ length: 25 }, (_, i) => verse(12, `huge${i}`))
+    expect(await writeVerse(longOld, ['snow'], [], forgotten, undefined, [], sparseWithRelaxed)).toBe(longOld)
+  })
 })
 
 describe('the mind, told how its lines missed', () => {

@@ -309,7 +309,7 @@ export function fittingFor(
       return part === 'chorus' && line === 0 ? count : wordyCount(count, wordiness)
     })
   }
-  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts: readonly { target: number; most: number }[], bounce?: number, push?: number) => {
+  const checkAt = (part: 'verse' | 'chorus', bpm: number, counts?: readonly { target: number; most: number }[], bounce?: number, push?: number) => {
     const k = spacing(bpm, rate)
     const effectivePush = push ?? melody[part].push ?? 0
     const phrases = phrasesForPart(part, bounce, effectivePush)
@@ -317,7 +317,7 @@ export function fittingFor(
       const syllables = await measureLine(text).catch(() => 0)
       if (syllables < 1) return 'refused'
       const phrase = phrases[line % phrases.length]!
-      const cap = counts[line % counts.length]?.most
+      const cap = counts?.[line % counts.length]?.most
       // strictly enforce sparse ceilings (> cap + 2 is refused, cap + 1..2 allowed only under grace)
       if (cap !== undefined && syllables > cap + 2) return 'refused'
       const words = await stressedLine(text, syllables, { lang })
@@ -336,6 +336,8 @@ export function fittingFor(
   const chorusCounts = countsFor('chorus', tempo, lyrics.chorus.wordiness)
   const checkVerse = checkAt('verse', tempo, verseCounts)
   const checkChorus = checkAt('chorus', tempo, chorusCounts)
+  const checkVerseRelaxed = checkAt('verse', tempo, undefined)
+  const checkChorusRelaxed = checkAt('chorus', tempo, undefined)
   // how wordy each part's lines are told to be: the chorus's first line, the number, is never touched
   const say = {
     ...(wordinessWords(lyrics.verse.wordiness) ? { verse: wordinessWords(lyrics.verse.wordiness) } : {}),
@@ -354,7 +356,10 @@ export function fittingFor(
         counts,
         ...(note ? { say: note } : {}),
         ...(bpm !== tempo || override.wordiness !== undefined || override.bounce !== undefined || override.push !== undefined
-          ? { check: checkAt(part, bpm, counts, override.bounce, override.push) }
+          ? {
+              check: checkAt(part, bpm, counts, override.bounce, override.push),
+              checkRelaxed: checkAt(part, bpm, undefined, override.bounce, override.push),
+            }
           : {}),
       }
     }
@@ -365,6 +370,7 @@ export function fittingFor(
     ...(Object.keys(say).length ? { say } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
     check: (part, line, text) => (part === 'chorus' ? checkChorus(line, text) : checkVerse(line, text)),
+    checkRelaxed: (part, line, text) => (part === 'chorus' ? checkChorusRelaxed(line, text) : checkVerseRelaxed(line, text)),
     measure: measureLine,
   }
 }

@@ -6,9 +6,9 @@
 // If a mind is already awake where the song looks for one, the song asks
 // that one and leaves it alone.
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, renameSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { getEnv } from './env.js'
 
 export type Waking = {
@@ -49,9 +49,15 @@ export function mindArguments({
   ].flat()
 }
 
-async function answers(host: string) {
+export function isLocalHost(hostname: string): boolean {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]'
+}
+
+export type MindFetcher = (input: string, init?: RequestInit) => Promise<Response>
+
+async function answers(host: string, fetcher: MindFetcher = fetch) {
   try {
-    const response = await fetch(`${host}/health`, {
+    const response = await fetcher(`${host}/health`, {
       signal: AbortSignal.timeout(2000),
     })
     return response.ok
@@ -60,24 +66,114 @@ async function answers(host: string) {
   }
 }
 
-/** Wakes the mind, unless it is already awake or has no model to wake with. */
+async function slotsRespond(host: string, fetcher: MindFetcher = fetch, timeoutMs = 4000) {
+  try {
+    const response = await fetcher(`${host}/slots`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    // A 2xx response confirms the inference loop answered; 404/501 means a non-llama server without /slots answered promptly.
+    return response.ok || response.status === 404 || response.status === 501
+  } catch {
+    return false
+  }
+}
+
+export type MindHealth = 'ok' | 'down' | 'wedged'
+
+/**
+ * Checks whether the mind at `host` is truly serving inference, not merely
+ * answering `/health` from an idle HTTP thread while its CUDA/slot loop is deadlocked.
+ */
+export async function mindHealth(
+  host: string,
+  {
+    fetcher = fetch,
+    slotsTimeoutMs = 4000,
+    retryDelayMs = 1500,
+  }: { fetcher?: MindFetcher; slotsTimeoutMs?: number; retryDelayMs?: number } = {},
+): Promise<MindHealth> {
+  if (!(await answers(host, fetcher))) return 'down'
+  if (await slotsRespond(host, fetcher, slotsTimeoutMs)) return 'ok'
+  if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+  if (await slotsRespond(host, fetcher, slotsTimeoutMs)) return 'ok'
+  return (await answers(host, fetcher)) ? 'wedged' : 'down'
+}
+
+function signalPid(pid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(pid, signal)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitUntilDown(host: string, maxMs: number): Promise<boolean> {
+  const deadline = Date.now() + maxMs
+  while (Date.now() < deadline) {
+    if (!(await answers(host))) return true
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  return !(await answers(host))
+}
+
+async function killWedgedLocalMind(host: string, pidFile: string, port: number) {
+  if (existsSync(pidFile)) {
+    const raw = readFileSync(pidFile, 'utf8').trim()
+    const pid = Number(raw)
+    if (Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
+      signalPid(pid, 'SIGTERM')
+      if (await waitUntilDown(host, 3000)) {
+        rmSync(pidFile, { force: true })
+        return
+      }
+      signalPid(pid, 'SIGKILL')
+      await waitUntilDown(host, 2000)
+    }
+    rmSync(pidFile, { force: true })
+  }
+  if (!(await answers(host))) return
+  // Fallback when a wedged local llama-server predates PID tracking
+  const pattern = `llama-server.*--port ${port}(\\s|$)`
+  spawnSync('pkill', ['-TERM', '-f', pattern], { stdio: 'ignore' })
+  if (await waitUntilDown(host, 3000)) return
+  spawnSync('pkill', ['-KILL', '-f', pattern], { stdio: 'ignore' })
+  await waitUntilDown(host, 2000)
+}
+
+/** Wakes the mind, unless it is already awake and responsive or has no model to wake with. */
 export function wakeMind(log = 'memory/mind.log', modelOverride?: string): Waking {
   const { MIND_HOST, MIND_MODEL, MIND_CONTEXT, MIND_SLOTS } = getEnv()
   const chosenModel = modelOverride && existsSync(modelOverride) ? modelOverride : MIND_MODEL
   if (modelOverride && chosenModel !== modelOverride) {
     console.warn(`no model at ${modelOverride}; falling back to ${MIND_MODEL}`)
   }
+  const pidFile = join(dirname(log), 'mind.pid')
   let child: ChildProcess | undefined
 
   const ready = (async () => {
-    if (await answers(MIND_HOST)) return true
+    const url = new URL(MIND_HOST)
+    const port = Number(url.port || 80)
+    const health = await mindHealth(MIND_HOST)
+    if (health === 'ok') return true
+    if (health === 'wedged') {
+      if (!isLocalHost(url.hostname)) {
+        console.warn(`the mind at ${MIND_HOST} answered /health but stalled on /slots`)
+        return false
+      }
+      console.warn(`the mind at ${MIND_HOST} answered /health but stalled on /slots; restarting local llama-server`)
+      await killWedgedLocalMind(MIND_HOST, pidFile, port)
+      if (await answers(MIND_HOST)) {
+        console.warn(`the wedged mind at ${MIND_HOST} could not be stopped`)
+        return false
+      }
+    }
     if (!existsSync(chosenModel)) {
       console.warn(
         `there is no mind on the shelf at ${chosenModel}; the song will wait for one at ${MIND_HOST}`,
       )
       return false
     }
-    const url = new URL(MIND_HOST)
     mkdirSync(dirname(log), { recursive: true })
     // the log of this waking, and of the one before; nothing older is kept
     if (existsSync(log)) renameSync(log, `${log}.1`)
@@ -87,27 +183,35 @@ export function wakeMind(log = 'memory/mind.log', modelOverride?: string): Wakin
       mindArguments({
         model: chosenModel,
         host: url.hostname,
-        port: Number(url.port || 80),
+        port,
         context: MIND_CONTEXT,
         slots: MIND_SLOTS,
       }),
       { stdio: ['ignore', out, out] },
     )
+    if (child.pid) writeFileSync(pidFile, `${child.pid}\n`)
     // whoever woke the mind takes it down when it ends, however it ends: a
     // mind left awake by a Studio that fell holds the GPU, and the next
     // Studio, finding it awake, only asks it and never lets it rest, so the
     // Music has no room
     const mind = child
-    const letGo = () => void mind.kill('SIGTERM')
+    const letGo = () => {
+      try {
+        mind.kill('SIGTERM')
+      } catch {
+        // already gone
+      }
+    }
     process.once('exit', letGo)
     child.on('exit', (code) => {
       process.off('exit', letGo)
+      rmSync(pidFile, { force: true })
       if (code) console.warn(`the mind stopped (${code}); see ${log}`)
       child = undefined
     })
     // a model of a few gigabytes takes a while to settle onto the GPU
     for (let waited = 0; waited < 300 && child; waited++) {
-      if (await answers(MIND_HOST)) {
+      if ((await answers(MIND_HOST)) && (await slotsRespond(MIND_HOST, fetch, 2000))) {
         console.log(`the mind is awake: ${chosenModel}`)
         return true
       }
@@ -122,7 +226,18 @@ export function wakeMind(log = 'memory/mind.log', modelOverride?: string): Wakin
       const resting = child
       if (!resting || resting.exitCode !== null) return Promise.resolve()
       return new Promise<void>((resolve) => {
-        resting.once('exit', () => resolve())
+        const forceKill = setTimeout(() => {
+          try {
+            resting.kill('SIGKILL')
+          } catch {
+            // already gone
+          }
+        }, 5000)
+        forceKill.unref()
+        resting.once('exit', () => {
+          clearTimeout(forceKill)
+          resolve()
+        })
         resting.kill('SIGTERM')
       })
     },

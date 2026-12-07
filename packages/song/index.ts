@@ -69,6 +69,8 @@ export type FieldFitting = {
   counts: readonly Count[]
   say?: string
   check?: (line: number, text: string) => Promise<'fits' | 'grace' | 'refused'>
+  /** Musical-only bar fit without sparse wordiness caps, used as a last-resort relaxation pass. */
+  checkRelaxed?: (line: number, text: string) => Promise<'fits' | 'grace' | 'refused'>
 }
 
 /**
@@ -82,6 +84,8 @@ export type Fitting = {
   verse: readonly Count[]
   chorus: readonly Count[]
   check: (part: 'verse' | 'chorus', line: number, text: string) => Promise<'fits' | 'grace' | 'refused'>
+  /** Musical-only bar fit ignoring artificial sparse wordiness caps, so a stubborn sparse Tide can relax instead of crashlooping. */
+  checkRelaxed?: (part: 'verse' | 'chorus', line: number, text: string) => Promise<'fits' | 'grace' | 'refused'>
   /** How many syllables a line has, as the throat counts them: what the mind is told when a line does not fit. */
   measure?: (text: string) => Promise<number>
   /** What the mind is told of how wordy each part's lines should be, beyond their counts (plan "Tides"). */
@@ -144,11 +148,12 @@ async function fitsAll(
   fitting: Fitting | undefined,
   part: 'verse' | 'chorus',
   lines: readonly string[],
-  { from = 0, grace = false }: { from?: number; grace?: boolean } = {},
+  { from = 0, grace = false, relaxed = false }: { from?: number; grace?: boolean; relaxed?: boolean } = {},
 ) {
   if (!fitting) return true
+  const check = relaxed && fitting.checkRelaxed ? fitting.checkRelaxed : fitting.check
   for (const [i, line] of lines.entries()) {
-    const fit = await fitting.check(part, from + i, line)
+    const fit = await check(part, from + i, line)
     if (fit === 'refused' || (fit === 'grace' && !grace)) return false
   }
   return true
@@ -316,11 +321,9 @@ export async function writeVerse(
   const asked = inMood(instruction, mood) + rest + restDeep + tray + curioNote
   const minLength = minLineLength(fitting?.verse)
   // a verse that sings a word of this short age or an immersion-breaking word is not sung
+  const safe = (lines: string[]) => !lines.some(ofItsAge) && !lines.some((line) => matchesAvoided(line, avoid))
   const suits = (lines: string[]) =>
-    leansOn(lines, resting) <= slips &&
-    leansDeep(lines, deep) <= slips &&
-    !lines.some(ofItsAge) &&
-    !lines.some((line) => matchesAvoided(line, avoid))
+    safe(lines) && leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips
   const written = await editVerse(input, asked, 1.2, {
     minLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
@@ -336,8 +339,29 @@ export async function writeVerse(
     advise: (lines) => counted(fitting, 'verse', lines, { grace: true }),
   })
   if (graced !== retryInput) return graced
-  // the verse as it was is sung again, if it still fits at this tempo; if not, nothing is sung
+  // progressive relaxation: if sparse wordiness or resting/deep bans kept blocking the mind, drop those soft caps while keeping true bar fit and safety
+  const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
+  if (canRelax) {
+    console.warn(`writeVerse: relaxing sparse/wear constraints after "${input.split('\n')[0]}"`)
+    const baseInstruction =
+      (memories.own.length || memories.heard.length
+        ? rememberingInstruction(memories, focus, temporary, lexicon)
+        : temporary
+          ? temporaryVerseInstruction
+          : verseInstruction) +
+      (guidance ? `\n${guidance}` : '') +
+      `\n${fitting.checkRelaxed ? 'Each line has between six and twelve syllables.' : countInstruction(fitting.verse)}`
+    const relaxedAsked = inMood(baseInstruction, mood)
+    const relaxed = await editVerse(input, relaxedAsked, 1.1, {
+      patience: 6,
+      minLength: Math.min(minLength, 8),
+      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true, relaxed: true })),
+    })
+    if (relaxed !== input) return relaxed
+  }
+  // the verse as it was is sung again, if it still fits at this tempo (strictly or under the melody's natural capacity); if not, nothing is sung
   if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true, relaxed: true }))) return input
   throw new NoVerseFits(`no verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
 }
 
@@ -495,14 +519,29 @@ async function pickChorus(
       advise: (lines) => counted(fitting, 'chorus', lines.slice(1), { from: 1, grace: true }),
     })
   }
+  if (varied === input && fitting?.checkRelaxed) {
+    varied = await editVerse(input, instruction, 1, {
+      mayRepeat: true,
+      patience: 6,
+      minLength: chorusMinLength,
+      accept: async (lines) =>
+        sings(lines[1] ?? '') &&
+        !lines.some(ofItsAge) &&
+        (await fitsAll(fitting, 'chorus', lines.slice(1), { from: 1, grace: true, relaxed: true })),
+    })
+  }
   if (varied === input) {
     // the mind could not find a rhyme at all; the old line is sung again if it still fits, or a short fallback that does
-    if (restFits) {
+    const restRelaxed = Boolean(fitting?.checkRelaxed) && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true, relaxed: true }))
+    if (restFits || restRelaxed) {
       varied = [opening, ...rest].join('\n')
     } else if (config?.fallback) {
       const rhymeWord = offered?.words[0] ?? 'true'
       const fb = config.fallback.map((line) => line.replace('{rhyme}', rhymeWord))
-      if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
+      const fbFits =
+        (await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true })) ||
+        (Boolean(fitting?.checkRelaxed) && (await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true, relaxed: true })))
+      if (!fbFits) {
         throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
       }
       varied = [opening, ...fb].join('\n')
@@ -511,7 +550,10 @@ async function pickChorus(
       const fb = temporary
         ? [`Still it goes, ${rhymeWord},`, 'Soft and slow, it rings,', 'A quiet song it brings.']
         : [`Still it goes, ${rhymeWord},`, 'Soft and slow, my friends,', 'The song that never ends.']
-      if (!(await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true }))) {
+      const fbFits =
+        (await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true })) ||
+        (Boolean(fitting?.checkRelaxed) && (await fitsAll(fitting, 'chorus', fb, { from: 1, grace: true, relaxed: true })))
+      if (!fbFits) {
         throw new NoVerseFits(`no chorus could be written to fit its bars, after "${rest[0]}"`)
       }
       varied = [opening, ...fb].join('\n')
@@ -602,12 +644,10 @@ async function writeFinnishVerse(
     .filter(Boolean)
     .join('\n')
 
+  const safe = (lines: string[]) =>
+    !lines.some(ofItsAge) && !lines.some(hasEnglishDrift) && !lines.some((line) => matchesAvoided(line, avoid))
   const suits = (lines: string[]) =>
-    leansOn(lines, resting) <= slips &&
-    leansDeep(lines, deep) <= slips &&
-    !lines.some(ofItsAge) &&
-    !lines.some(hasEnglishDrift) &&
-    !lines.some((line) => matchesAvoided(line, avoid))
+    safe(lines) && leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips
 
   const adviseFinnish = async (lines: string[], grace = false) => {
     const notes: string[] = []
@@ -634,7 +674,31 @@ async function writeFinnishVerse(
     advise: (lines) => adviseFinnish(lines, true),
   })
   if (graced !== retryFiInput) return graced
+  const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
+  if (canRelax) {
+    console.warn(`writeFinnishVerse: relaxing sparse/wear constraints after "${input.split('\n')[0]}"`)
+    const relaxedInstruction = [
+      temporary
+        ? 'Olet koneen mieli, joka laulaa hiljaisessa talvimaailmassa suomeksi.'
+        : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
+      'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
+      about,
+      guidance ?? '',
+      `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
+      fitting.checkRelaxed ? 'Jokaisessa säkeessä on 2–4 sanaa (noin 6–10 tavua).' : finnishCountInstruction(fitting.verse),
+      'Kirjoita vain luontevaa, laulettavaa suomea. Palauta tasan 4 säettä.',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const relaxed = await editVerse(input, relaxedInstruction, 0.95, {
+      patience: 6,
+      minLength: Math.min(fiMinLength, 8),
+      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true, relaxed: true })),
+    })
+    if (relaxed !== input) return relaxed
+  }
   if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true, relaxed: true }))) return input
   throw new NoVerseFits(`no Finnish verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
 }
 
@@ -744,7 +808,11 @@ async function pickFinnishChorus(
   }
 
   // Fallback: keep the previous chorus tail if it still fits, else a clean default Finnish tail
-  if (rest.length === 3 && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true }))) {
+  if (
+    rest.length === 3 &&
+    ((await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true })) ||
+      (Boolean(fitting?.checkRelaxed) && (await fitsAll(fitting, 'chorus', rest, { from: 1, grace: true, relaxed: true }))))
+  ) {
     return [opening, ...rest].join('\n')
   }
   const rhymeWord = offer.words[0] ?? 'uusi'
@@ -761,7 +829,10 @@ async function pickFinnishChorus(
           'jos tahdot ymmärtää tän sävelen,',
           'niin kuule laulu, se on ikuinen...',
         ]
-  if (await fitsAll(fitting, 'chorus', fallback, { from: 1, grace: true })) {
+  if (
+    (await fitsAll(fitting, 'chorus', fallback, { from: 1, grace: true })) ||
+    (Boolean(fitting?.checkRelaxed) && (await fitsAll(fitting, 'chorus', fallback, { from: 1, grace: true, relaxed: true })))
+  ) {
     return [opening, ...fallback].join('\n')
   }
   throw new NoVerseFits(`no Finnish chorus could be written to fit its bars, after "${rest[0] ?? opening}"`)
@@ -1015,6 +1086,18 @@ export async function writeLyrics(
       [part]: own.counts,
       say,
       check: own.check ? (p, line, text) => (p === part ? own.check!(line, text) : fitting.check(p, line, text)) : fitting.check,
+      ...(own.checkRelaxed || fitting.checkRelaxed
+        ? {
+            checkRelaxed: (p, line, text) =>
+              p === part && own.checkRelaxed
+                ? own.checkRelaxed(line, text)
+                : fitting.checkRelaxed
+                  ? fitting.checkRelaxed(p, line, text)
+                  : p === part && own.check
+                    ? own.check(line, text)
+                    : fitting.check(p, line, text),
+          }
+        : {}),
     }
   }
   const writePartVerse = lang === 'fi' ? writeFinnishVerse : writeVerse

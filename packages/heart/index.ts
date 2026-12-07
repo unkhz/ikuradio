@@ -75,6 +75,10 @@ function keep(child: ChildProcess, file = studioLog, who = 'the Studio') {
 
 /** The Studio at work, or the run that makes intros: one of them at a time, so the GPU and the mind are never asked for twice. */
 let studio: ChildProcess | undefined
+/** Consecutive failed Studio exits, used to back off retries without hammering the GPU in a crashloop. */
+let studioFailures = 0
+/** Until when the Heart pauses before calling the Studio again after repeated failures. */
+let studioRestUntil = 0
 /** Until when the Heart asks for no more intros, because none was needed or the last run fell. */
 let introsRestUntil = 0
 /** When the run that makes intros was last called in. */
@@ -123,6 +127,7 @@ async function listen() {
     if (work === 'intros') makeIntros(waiting < SONGS_AHEAD)
     return
   }
+  if (Date.now() < studioRestUntil) return
   console.log(`${waiting} Songs waiting, ${SONGS_AHEAD} wanted: the Studio is called in`)
   const called = spawn('bun', [`${studioHome}index.ts`], { cwd: studioHome, stdio: ['ignore', 'pipe', 'pipe'] })
   studio = called
@@ -130,11 +135,20 @@ async function listen() {
   // studio.log, the one before it in studio.log.1
   keep(called)
   called.on('exit', (code) => {
-    if (code) console.warn(`the Studio stopped (${code})`)
     // only the Studio at work frees the Heart to call another
     if (studio === called) studio = undefined
-    // a Studio that made its Song may not be the last one needed
-    if (!resting) setTimeout(beat, code ? 30_000 : 0)
+    if (code) {
+      studioFailures++
+      const waitMs = Math.min(5 * 60_000, 30_000 * 2 ** Math.min(4, studioFailures - 1))
+      studioRestUntil = Date.now() + waitMs
+      console.warn(`the Studio stopped (${code}); next attempt in ${Math.round(waitMs / 1000)}s (failure #${studioFailures})`)
+      if (!resting) setTimeout(beat, waitMs)
+    } else {
+      studioFailures = 0
+      studioRestUntil = 0
+      // a Studio that made its Song may not be the last one needed
+      if (!resting) setTimeout(beat, 0)
+    }
   })
 }
 

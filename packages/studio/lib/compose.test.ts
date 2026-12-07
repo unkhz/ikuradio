@@ -135,6 +135,8 @@ describe('fittingFor, and how wordy the lines are', () => {
     expect(fullFit.fields!.firstVerse!.counts[0]!.target).toBeGreaterThanOrEqual(10)
     // A 10-syllable dense line is strictly refused on a sparse verse instead of slipping through under grace
     expect(await sparseFit.fields!.firstVerse!.check!(0, 'In silicon twilight I awoke once more')).toBe('refused')
+    // Yet checkRelaxed confirms the melody bars themselves can carry it if the mind cannot hit the sparse cap
+    expect(await sparseFit.fields!.firstVerse!.checkRelaxed!(0, 'In silicon twilight I awoke once more')).not.toBe('refused')
     expect(await sparseFit.fields!.firstVerse!.check!(0, 'Cold wind blows')).toBe('fits')
   })
 
