@@ -215,35 +215,49 @@ export function inflectMelody({
     const isMajorOrDomChord =
       chord.quality === 'major' || chord.extension === '7' || chord.extension === '9'
 
-    // 1. scoop-3: b3 sung over a major or dominant chord -> upward neutral-third blues scoop (+35..60c)
-    if (rel === 3 && isMajorOrDomChord && s.beats >= 0.45) {
+    // 1. scoop-3: b3 sung over a major/dominant chord (or minor blues at bend >= 0.45) -> unmistakable upward scoop into neutral third
+    if (rel === 3 && (isMajorOrDomChord || b >= 0.45) && s.beats >= 0.35) {
       out[i] = 'scoop-3'
       continue
     }
 
-    // 2. cry-b5: b5 resolving down to 4 or up to 5 -> sharp attack cry sliding into target
-    if (rel === 6 && (nextRel === 5 || nextRel === 7 || s.beats >= 0.5)) {
+    // 2. cry-b5: b5 resolving down to 4 or up to 5 (or held) -> sharp cry sliding down
+    if (rel === 6 && (nextRel === 5 || nextRel === 7 || s.beats >= 0.35)) {
       out[i] = 'cry-b5'
       continue
     }
 
-    // 3. fall-b7: b7 held on a breath / line ending -> trailing expressive fall-off (-30..50c)
-    if (rel === 10 && isBreath && s.beats >= 0.75) {
+    // 3. fall-b7: b7 held on a breath / line ending -> trailing vocal fall-off
+    if (rel === 10 && isBreath && s.beats >= 0.6) {
       out[i] = 'fall-b7'
       continue
     }
 
-    // 4. slide-home: cadential tonic approached from 1..3 semitones below -> warm upward scoop home
+    // 4. slide-home: cadential tonic approached from below -> warm upward vocal scoop home
     if (
       rel === 0 &&
       (s.lineEnd || i === n - 1) &&
-      s.beats >= 0.75 &&
+      s.beats >= 0.6 &&
       prevMidi !== undefined &&
       prevMidi > 0 &&
       m - prevMidi >= 1 &&
-      m - prevMidi <= 3
+      m - prevMidi <= 4
     ) {
       out[i] = 'slide-home'
+      continue
+    }
+
+    // 5. General expressive bends at higher bend settings (works across ALL 19 modes, not only blues scale)
+    if (b >= 0.4) {
+      // Phrase entry or upward leap >= 3 semitones onto a held/stressed note -> upward vocal scoop
+      if (s.beats >= 0.5 && (i === 0 || (prevMidi !== undefined && prevMidi > 0 && m - prevMidi >= 3 && s.stress === 1))) {
+        out[i] = 'slide-home'
+        continue
+      }
+      // Long held phrase-ending note -> soulful release fall-off
+      if (b >= 0.5 && (s.lineEnd || i === n - 1) && s.beats >= 0.9) {
+        out[i] = 'fall-b7'
+      }
     }
   }
 
@@ -269,37 +283,40 @@ export function bendsForInflection(
   const scale = 0.35 + 0.65 * b
 
   if (inflection === 'scoop-3') {
-    // Neutral blue third: nominal center rises +35..+55 cents, scooping up cleanly from pure b3 at onset!
-    const lift = round3(0.46 * scale)
+    // Neutral blue third: nominal center lifts +35..+45c, scooping unmistakably up 0.6..1.6 semitones into it
+    const lift = round3(0.45 * scale)
     return {
       midiDelta: lift,
-      pitch: [{ at: 'start', len: 0.38, max: 0.18, st: round2(-lift) }],
+      pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -round2(0.55 + 1.05 * b) }],
     }
   }
 
   if (inflection === 'cry-b5') {
-    // Sharp +18..+25c cry on attack sliding smoothly down toward the 4th
+    // Expressive blues cry on b5: sharp attack bent downward into target (audible even on short eighth notes)
     return {
-      midiDelta: round3(0.1 * scale),
-      pitch: [
-        { at: 'start', len: 0.24, max: 0.11, st: round2(0.22 * scale) },
-        ...(durSec >= 0.32 ? [{ at: 'end' as const, len: 0.34, max: 0.16, st: round2(-0.52 * scale) }] : []),
-      ],
+      midiDelta: round3(0.12 * scale),
+      pitch:
+        durSec >= 0.3
+          ? [
+              { at: 'start', len: 0.3, max: 0.16, st: round2(0.35 + 0.55 * b) },
+              { at: 'end', len: 0.44, max: 0.32, st: -round2(0.6 + 1.05 * b) },
+            ]
+          : [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.45 + 0.85 * b) }],
     }
   }
 
   if (inflection === 'fall-b7') {
-    // Held b7 with expressive trailing drop-off (-30..-50c)
+    // Held note with unmistakable blues/soul release fall-off (-0.6..-1.9 semitones)
     return {
       midiDelta: 0,
-      pitch: [{ at: 'end', len: 0.36, max: 0.22, st: round2(-0.48 * scale) }],
+      pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -round2(0.55 + 1.35 * b) }],
     }
   }
 
-  // 'slide-home': gentle upward scoop into cadential tonic
+  // 'slide-home': warm vocal upward scoop into tonic, phrase entry, or stressed leap (-0.6..-1.7 semitones)
   return {
     midiDelta: 0,
-    pitch: [{ at: 'start', len: 0.32, max: 0.16, st: round2(-0.42 * scale) }],
+    pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -round2(0.55 + 1.15 * b) }],
   }
 }
 

@@ -96,23 +96,26 @@ function inflectionBends(tag, bend, durSec) {
   if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
   const scale = 0.35 + 0.65 * b
   if (tag === 'scoop-3') {
-    const lift = round3(0.46 * scale)
-    return { midiDelta: lift, pitch: [{ at: 'start', len: 0.38, max: 0.18, st: round2(-lift) }] }
+    const lift = round3(0.45 * scale)
+    return { midiDelta: lift, pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -round2(0.55 + 1.05 * b) }] }
   }
   if (tag === 'cry-b5') {
     return {
-      midiDelta: round3(0.1 * scale),
-      pitch: [
-        { at: 'start', len: 0.24, max: 0.11, st: round2(0.22 * scale) },
-        ...(durSec >= 0.32 ? [{ at: 'end', len: 0.34, max: 0.16, st: round2(-0.52 * scale) }] : []),
-      ],
+      midiDelta: round3(0.12 * scale),
+      pitch:
+        durSec >= 0.3
+          ? [
+              { at: 'start', len: 0.3, max: 0.16, st: round2(0.35 + 0.55 * b) },
+              { at: 'end', len: 0.44, max: 0.32, st: -round2(0.6 + 1.05 * b) },
+            ]
+          : [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.45 + 0.85 * b) }],
     }
   }
   if (tag === 'fall-b7') {
-    return { midiDelta: 0, pitch: [{ at: 'end', len: 0.36, max: 0.22, st: round2(-0.48 * scale) }] }
+    return { midiDelta: 0, pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -round2(0.55 + 1.35 * b) }] }
   }
   if (tag === 'slide-home') {
-    return { midiDelta: 0, pitch: [{ at: 'start', len: 0.32, max: 0.16, st: round2(-0.42 * scale) }] }
+    return { midiDelta: 0, pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -round2(0.55 + 1.15 * b) }] }
   }
   return { midiDelta: 0, pitch: [] }
 }

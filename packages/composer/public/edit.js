@@ -225,22 +225,30 @@
           ]
         : []
 
+    const leadInflections = (choir?.lines ?? []).flatMap((l) => l.inflections ?? (l.tracks?.[0] ?? []).map(() => null))
     for (let v = tracksToDraw.length - 1; v >= 0; v--) {
       const voice = tracksToDraw[v]
       const fill = voices.length ? (fills[v] ?? 'var(--dim)') : v === 0 ? 'var(--edits)' : 'var(--dim)'
       const opacity = v === 0 ? 0.96 : 0.78
       let at = 0
-      for (const [midi, beats] of voice.notes) {
+      for (let ni = 0; ni < voice.notes.length; ni++) {
+        const [midi, beats] = voice.notes[ni]
         if (midi > 0) {
+          const x = xAt(at)
+          const y = yAt(midi)
+          const w = Math.max(2, (beats / Math.max(1, totalBeats)) * plotW - 1.5)
+          const h = Math.max(4, rowH - 1.5)
+          const inf = voices.length && v === 0 ? leadInflections[ni] : null
           rects.push(
             svgEl('rect', {
-              x: xAt(at),
-              y: yAt(midi),
-              width: Math.max(2, (beats / Math.max(1, totalBeats)) * plotW - 1.5),
-              height: Math.max(4, rowH - 1.5),
+              x,
+              y,
+              width: w,
+              height: h,
               rx: 2,
               fill,
               opacity,
+              ...(inf ? { stroke: '#f6dc9c', 'stroke-width': 1.2 } : {}),
             }),
           )
         }
@@ -1126,7 +1134,7 @@
             el('span', { className: 'metric', textContent: `root bass ${m.rootBassPct}% · fills ${m.passingFills}` }),
             el('span', { className: 'metric', textContent: `choir ${sec.choir.placement} · shells ${m.tensionPct ?? 0}%` }),
             el('span', { className: 'metric', textContent: `rhythm ${sec.choir.profile} · swing ${m.swingRatio ?? '50/50'} · push ${m.pushPct ?? 0}%` }),
-            el('span', { className: 'metric', textContent: `blue ${m.bluePct ?? 0}% · hooks ${m.repeatPct + m.triadLeapPct}%` }),
+            el('span', { className: 'metric', textContent: `blue ${m.bluePct ?? 0}% · ${m.bendCount ?? 0} bends · hooks ${m.repeatPct + m.triadLeapPct}%` }),
           )
         : null
 

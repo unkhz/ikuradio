@@ -1109,6 +1109,8 @@ export async function buildSectionSample({
     ? guide.chords.map((c): [number, number] => [chordUpperMidi(c, modes[mode], frame.tonic), c.beats])
     : guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
 
+  const bendCount = choirLines.reduce((sum, l) => sum + (l.inflections?.filter(Boolean).length ?? 0), 0)
+
   return {
     guide: {
       beats: guide.beats,
@@ -1171,6 +1173,7 @@ export async function buildSectionSample({
         repeatPct: Math.round((100 * repeatMoves) / Math.max(1, totalMoves)),
         triadLeapPct: Math.round((100 * triadLeapMoves) / Math.max(1, totalMoves)),
         bluePct: Math.round((100 * blueCount) / Math.max(1, soundingLead)),
+        bendCount,
         tensionPct: Math.round((100 * tensionIntervals) / Math.max(1, totalHarmIntervals)),
         pushPct: Math.round((100 * pushedTies) / Math.max(1, totalStraightNotes)),
         swingRatio: `${swingPct}/${100 - swingPct}`,
@@ -1430,6 +1433,29 @@ export function buildWordlessSample({
     ? guide.chords.map((c): [number, number] => [chordUpperMidi(c, modes[mode], frame.tonic), c.beats])
     : guide.upper.map(([d, b]): [number, number] => [degreeToMidi(d, frame), b])
 
+  const wordlessInflections: (NoteInflection | null)[] | undefined =
+    bnd > 0.08 && singers !== 'none'
+      ? (() => {
+          const soundingMidi: number[] = []
+          const soundingTimed: { at: number; beats: number; stress: number; begins: boolean; comma: boolean; lineEnd: boolean }[] = []
+          let pos = 0
+          for (let idx = 0; idx < leadNotes.length; idx++) {
+            const [m, b] = leadNotes[idx]!
+            if (m > 0) {
+              const isLast = idx === leadNotes.length - 1 || leadNotes.slice(idx + 1).every(([nm]) => nm <= 0)
+              soundingMidi.push(m)
+              soundingTimed.push({ at: pos, beats: b, stress: pos % 2 < 0.25 ? 1 : 0, begins: true, comma: false, lineEnd: isLast })
+            }
+            pos += b
+          }
+          const tagged = inflectMelody({ midi: soundingMidi, syllables: soundingTimed, guide, tonic: leadKey.tonic, bend: bnd })
+          let ti = 0
+          const aligned = leadNotes.map(([m]) => (m > 0 ? (tagged[ti++] ?? null) : null))
+          return aligned.some(Boolean) ? aligned : undefined
+        })()
+      : undefined
+  const wordlessBendCount = wordlessInflections?.filter(Boolean).length ?? 0
+
   return {
     guide: {
       beats: guide.beats,
@@ -1482,7 +1508,7 @@ export function buildWordlessSample({
           ],
       lines: singers === 'none'
         ? [{ offset: 0, beats: guide.beats, tracks: [] as [number, number][][] }]
-        : [{ offset: 0, beats: guide.beats, tracks: [emptyLead, ...harmNotes] }],
+        : [{ offset: 0, beats: guide.beats, tracks: [emptyLead, ...harmNotes], ...(wordlessInflections ? { inflections: wordlessInflections } : {}) }],
       guideVoices: {
         lower: guideLowerMidi,
         upper: guideUpperMidi,
@@ -1496,6 +1522,7 @@ export function buildWordlessSample({
         repeatPct: Math.round((100 * repeatMoves) / Math.max(1, totalMoves)),
         triadLeapPct: Math.round((100 * triadLeapMoves) / Math.max(1, totalMoves)),
         bluePct: Math.round((100 * blueCount) / Math.max(1, soundingLead)),
+        bendCount: wordlessBendCount,
         tensionPct: Math.round((100 * tensionIntervals) / Math.max(1, totalHarmIntervals)),
         pushPct: Math.round((100 * pushedTies) / Math.max(1, totalStraightNotes)),
         swingRatio: `${swingPct}/${100 - swingPct}`,

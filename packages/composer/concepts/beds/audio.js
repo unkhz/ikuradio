@@ -241,24 +241,28 @@ const choirPlayer = (() => {
     const b = Math.max(0, Math.min(1, Number.isFinite(bend) ? bend : 0))
     if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
     const scale = 0.35 + 0.65 * b
+    const r2 = (x) => Math.round(x * 100) / 100
     if (tag === 'scoop-3') {
-      const lift = Math.round(0.46 * scale * 1000) / 1000
-      return { midiDelta: lift, pitch: [{ at: 'start', len: 0.38, max: 0.18, st: Math.round(-lift * 100) / 100 }] }
+      const lift = Math.round(0.45 * scale * 1000) / 1000
+      return { midiDelta: lift, pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -r2(0.55 + 1.05 * b) }] }
     }
     if (tag === 'cry-b5') {
       return {
-        midiDelta: Math.round(0.1 * scale * 1000) / 1000,
-        pitch: [
-          { at: 'start', len: 0.24, max: 0.11, st: Math.round(0.22 * scale * 100) / 100 },
-          ...(durSec >= 0.32 ? [{ at: 'end', len: 0.34, max: 0.16, st: Math.round(-0.52 * scale * 100) / 100 }] : []),
-        ],
+        midiDelta: Math.round(0.12 * scale * 1000) / 1000,
+        pitch:
+          durSec >= 0.3
+            ? [
+                { at: 'start', len: 0.3, max: 0.16, st: r2(0.35 + 0.55 * b) },
+                { at: 'end', len: 0.44, max: 0.32, st: -r2(0.6 + 1.05 * b) },
+              ]
+            : [{ at: 'end', len: 0.48, max: 0.2, st: -r2(0.45 + 0.85 * b) }],
       }
     }
     if (tag === 'fall-b7') {
-      return { midiDelta: 0, pitch: [{ at: 'end', len: 0.36, max: 0.22, st: Math.round(-0.48 * scale * 100) / 100 }] }
+      return { midiDelta: 0, pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -r2(0.55 + 1.35 * b) }] }
     }
     if (tag === 'slide-home') {
-      return { midiDelta: 0, pitch: [{ at: 'start', len: 0.32, max: 0.16, st: Math.round(-0.42 * scale * 100) / 100 }] }
+      return { midiDelta: 0, pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -r2(0.55 + 1.15 * b) }] }
     }
     return { midiDelta: 0, pitch: [] }
   }
