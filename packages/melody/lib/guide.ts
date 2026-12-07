@@ -22,6 +22,15 @@ import {
   shiftChords,
   tonicizedSteps,
 } from './chromatic.js'
+import {
+  applyDeparture,
+  applyVoicing,
+  defaultVoicingFor,
+  patternChangePoints,
+  patternSpecs,
+  type PatternId,
+  type SectionRole,
+} from './patterns.js'
 
 /** How often the guide moves, at most, in beats. */
 export const guideStep = 2
@@ -320,6 +329,14 @@ export type Progression = {
   grounding?: number
   /** 0..1 blues/jazz harmonic color (0 = triads, 0.5 = 7ths & ii-V-I, 1 = dom7 I7/IV7, 9ths, tritone-sub & blues turnarounds). */
   color?: number
+  /** Cyclic chord pattern (`free` = through-composed, or `drone`/`shuttle`/`folk`/`blues-8`/`blues-12`/`pop-4`/`jazz`/`chromatic`). */
+  pattern?: PatternId
+  /** 0..1 harmonic change pace (0 = 2–4 bar holds on bar grid, 0.5 = 1 bar, 0.75 = half-bar, 0.85+ = word-stress driven). */
+  chordPace?: number
+  /** 0..1 pattern-breaking freedom (0 = strictly obey pattern, 1 = secondary dominants, quick-fours, borrowing, tritone subs). */
+  departure?: number
+  /** 0..1 chord voicing density (0 = bare triads, 0.45 = blues dominant 7ths, 0.7 = jazz 7ths, 0.9 = 9ths & color shells). */
+  voicing?: number
 }
 
 /** How a section's chords are chosen unless a Perspective says otherwise: roaming, as the guide always has. */
@@ -609,6 +626,7 @@ export function composeGuide({
   previous,
   progression,
   nextShift,
+  role = 'main',
 }: {
   syllables: readonly TimedSyllable[]
   beats: number
@@ -618,35 +636,119 @@ export function composeGuide({
   random: () => number
   departure?: number
   previous?: TwoVoiceGuide
-  /** Which chords: roaming unless given. Where they change is always the words'. */
+  /** Which chords: roaming unless given. Where they change is always the words' unless a cyclic pattern or `chordPace < 0.85` locks to a bar grid. */
   progression?: Progression
   /** If the following section modulates to another key shift (semitones), pivot the final chord into it for MusicGen. */
   nextShift?: number
+  /** Dramatic role of this section (`main`, `bridge`, `pre-chorus`) so bridges/pre-choruses lift inside the same Song world. */
+  role?: SectionRole
 }): TwoVoiceGuide {
-  const points = changePoints(syllables, beats, bpm)
+  const pattern = progression?.pattern
+  const hasNewControls =
+    (pattern !== undefined && pattern !== 'free') ||
+    progression?.chordPace !== undefined ||
+    progression?.departure !== undefined ||
+    progression?.voicing !== undefined
+  const points = hasNewControls
+    ? patternChangePoints({
+        syllables,
+        beats,
+        bpm,
+        pattern: pattern ?? 'free',
+        chordPace: progression?.chordPace,
+      })
+    : changePoints(syllables, beats, bpm)
   const spans = points.map((at, i) => ({ at, beats: (points[i + 1] ?? beats) - at }))
   const shift = progression?.shift ? mod12(progression.shift) : 0
   const needsPivot = ending === 'half' && nextShift !== undefined && mod12(nextShift) !== shift
   const color = clamp01(progression?.color)
   const clarity = clamp01(progression?.clarity)
   const hMode = harmonyModeOf(mode)
-  const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot || color > 0 || mode.length !== 7
+  const isChromatic =
+    hasNewControls ||
+    progression?.style === 'chromatic' ||
+    progression?.style === 'tonicize' ||
+    shift !== 0 ||
+    needsPivot ||
+    color > 0 ||
+    mode.length !== 7
 
   const grounding = clamp01(progression?.grounding)
   if (isChromatic) {
-    let specs =
-      progression?.style === 'chromatic'
-        ? chromaticSteps(spans.length, ending, mode, random, progression.chromatic ?? 'approach')
-        : progression?.style === 'tonicize'
-          ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
-          : diatonicToChromaticSpecs(
-              chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode: hMode, progression }),
-              mode,
-            )
-    if (shift !== 0) specs = shiftChords(specs, shift)
-    if (color > 0) specs = colorizeSpecs(specs, { mode, color, clarity, ending: needsPivot ? 'half' : ending, random })
-    if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
-    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding, color)
+    let specs
+    let counterpointColor = color
+    if (hasNewControls) {
+      const effectivePattern: PatternId = pattern ?? 'free'
+      const effectiveVoicing =
+        progression?.voicing !== undefined
+          ? clamp01(progression.voicing)
+          : progression?.color !== undefined
+            ? color
+            : defaultVoicingFor(effectivePattern, mode)
+      const effectiveDeparture =
+        progression?.departure !== undefined
+          ? clamp01(progression.departure)
+          : progression?.clarity !== undefined
+            ? 1 - clarity
+            : color
+      counterpointColor = effectiveVoicing
+      if (effectivePattern !== 'free') {
+        specs = patternSpecs({
+          pattern: effectivePattern,
+          count: spans.length,
+          ending: needsPivot ? 'half' : ending,
+          mode,
+          departure: effectiveDeparture,
+          voicing: effectiveVoicing,
+          role,
+          chromaticFlavor: progression?.chromatic ?? 'approach',
+          random,
+        })
+      } else {
+        specs =
+          progression?.style === 'chromatic'
+            ? chromaticSteps(spans.length, ending, mode, random, progression.chromatic ?? 'approach')
+            : progression?.style === 'tonicize'
+              ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
+              : diatonicToChromaticSpecs(
+                  chordPath(spans.length, ending, random, {
+                    departure,
+                    previous: previous?.chords.map(({ root }) => root),
+                    mode: hMode,
+                    progression: {
+                      ...(progression ?? roaming),
+                      clarity: progression?.clarity ?? 1 - effectiveDeparture,
+                      color: progression?.color ?? effectiveVoicing,
+                    },
+                  }),
+                  mode,
+                )
+        specs = applyDeparture(specs, {
+          pattern: 'free',
+          mode,
+          departure: effectiveDeparture,
+          ending: needsPivot ? 'half' : ending,
+          random,
+        })
+        specs = applyVoicing(specs, { mode, voicing: effectiveVoicing, pattern: 'free', random })
+      }
+      if (shift !== 0) specs = shiftChords(specs, shift)
+      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
+    } else {
+      specs =
+        progression?.style === 'chromatic'
+          ? chromaticSteps(spans.length, ending, mode, random, progression.chromatic ?? 'approach')
+          : progression?.style === 'tonicize'
+            ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
+            : diatonicToChromaticSpecs(
+                chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode: hMode, progression }),
+                mode,
+              )
+      if (shift !== 0) specs = shiftChords(specs, shift)
+      if (color > 0) specs = colorizeSpecs(specs, { mode, color, clarity, ending: needsPivot ? 'half' : ending, random })
+      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
+    }
+    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding, counterpointColor)
     const chords: GuideChord[] = spans.map((span, i) => {
       const spec = specs[i]!
       const root = nearestScaleDegree(spec.semitone, hMode)

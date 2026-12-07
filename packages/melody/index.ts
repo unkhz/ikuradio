@@ -67,6 +67,18 @@ export {
   type TwoVoiceGuide,
 } from './lib/guide.js'
 export {
+  applyDeparture,
+  applyVoicing,
+  defaultChordPaceFor,
+  defaultVoicingFor,
+  patternChangePoints,
+  patternIds,
+  patternSpecs,
+  slotBeatsForPace,
+  type PatternId,
+  type SectionRole,
+} from './lib/patterns.js'
+export {
   chordBassMidi,
   chordIntervals,
   chordLeadMidi,
