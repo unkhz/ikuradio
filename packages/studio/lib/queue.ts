@@ -12,12 +12,14 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { modes, type Breath, type ModeName, type Singer } from 'melody'
+import { modes, motifIds, patternIds, type Breath, type ModeName, type MotifId, type PatternId, type Singer } from 'melody'
 import type { Mood } from 'mood'
 import { clash, readPerspectives, type PerspectiveRecord, type Settings } from 'perspectives'
 import { chosen } from './arrangement.js'
 
 const validModes = new Set<string>(Object.keys(modes))
+const validPatterns = new Set<string>(patternIds)
+const validMotifs = new Set<string>(motifIds)
 const validSingers = new Set<Singer>(['male', 'female', 'child'])
 const validBreaths = new Set<Breath>(['soft', 'plain', 'pressed'])
 
@@ -48,6 +50,16 @@ export type QueuedSongSpec = {
   breath?: Breath
   /** Override syllable rate limit (syllables per second, 2–12). */
   rate?: number
+  /** Override cyclic chord pattern (`free`, `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`). */
+  pattern?: PatternId
+  /** Override line-level melodic motif (`free`, `aab`, `aabb`, `abab`, `riff`). */
+  motif?: MotifId
+  /** Override harmonic pace (0..1) across every part's progression. */
+  chordPace?: number
+  /** Override harmonic departure / pattern-breaking (0..1) across every part's progression. */
+  departure?: number
+  /** Override chord voicing density (0..1) across every part's progression. */
+  voicing?: number
   /** Override harmonic clarity (0..1) across every part's progression. */
   clarity?: number
   /** Override counterpoint grounding (0..1) across every part's progression. */
@@ -58,12 +70,16 @@ export type QueuedSongSpec = {
   lift?: number
   /** Override choir tension (0..1) on the harmony Facet. */
   tension?: number
+  /** Override melodic recitation / repetition freedom (0..1) across every part's melody. */
+  repeat?: number
   /** Override rhythmic phrase bounce (0..1) across every part's melody. */
   bounce?: number
   /** Override melodic leap & hooks (0..1) across every part's melody. */
   leap?: number
   /** Override blue-note inflection (0..1) across every part's melody. */
   blue?: number
+  /** Override expressive microbend intensity (0..1) across every part's melody. */
+  bend?: number
   /** Override continuous swing feel (0..1) across every part's melody. */
   swing?: number
   /** Override syncopated rhythmic push (0..1) across every part's melody. */
@@ -71,14 +87,19 @@ export type QueuedSongSpec = {
 }
 
 export const axisKeys = [
+  'chordPace',
+  'departure',
+  'voicing',
   'clarity',
   'grounding',
   'color',
   'lift',
   'tension',
+  'repeat',
   'bounce',
   'leap',
   'blue',
+  'bend',
   'swing',
   'push',
 ] as const
@@ -98,6 +119,8 @@ const specKeys = new Set<string>([
   'perspectives',
   'mood',
   'mode',
+  'pattern',
+  'motif',
   'tempo',
   'sound',
   'choir',
@@ -167,6 +190,12 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   ) {
     return 'choir must be an integer between 1 and 4'
   }
+  if (record.pattern !== undefined && (typeof record.pattern !== 'string' || !validPatterns.has(record.pattern))) {
+    return `pattern must be one of ${[...validPatterns].join(', ')}`
+  }
+  if (record.motif !== undefined && (typeof record.motif !== 'string' || !validMotifs.has(record.motif))) {
+    return `motif must be one of ${[...validMotifs].join(', ')}`
+  }
   if (record.lead !== undefined && (typeof record.lead !== 'string' || !validSingers.has(record.lead as Singer))) {
     return 'lead must be one of male, female, child'
   }
@@ -232,6 +261,8 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.perspectives !== undefined) out.perspectives = spec.perspectives.map((s) => s.trim())
   if (spec.mood !== undefined) out.mood = spec.mood.map((s) => s.trim())
   if (spec.mode !== undefined) out.mode = spec.mode
+  if (spec.pattern !== undefined) out.pattern = spec.pattern
+  if (spec.motif !== undefined) out.motif = spec.motif
   if (spec.tempo !== undefined) out.tempo = Math.round(spec.tempo)
   if (spec.sound !== undefined) out.sound = spec.sound.trim()
   if (spec.choir !== undefined) out.choir = spec.choir
@@ -244,18 +275,25 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   return out
 }
 
-/** Layers explicit `QueuedSongSpec` continuous axis weights (`0..1`) onto a Song's resolved `Settings`. */
+/** Layers explicit `QueuedSongSpec` harmonic/melodic pattern, motif, and continuous axis weights (`0..1`) onto a Song's resolved `Settings`. */
 export function applyQueuedSettings(base: Settings, queued: QueuedSongSpec): Settings {
-  const hasAxis = axisKeys.some((k) => queued[k] !== undefined)
-  if (!hasAxis) return base
+  const hasOverride = queued.pattern !== undefined || queued.motif !== undefined || axisKeys.some((k) => queued[k] !== undefined)
+  if (!hasOverride) return base
   const next = structuredClone(base)
   for (const part of ['verse', 'chorus', 'bridge'] as const) {
+    if (queued.pattern !== undefined) next.progression[part].pattern = queued.pattern
+    if (queued.chordPace !== undefined) next.progression[part].chordPace = queued.chordPace
+    if (queued.departure !== undefined) next.progression[part].departure = queued.departure
+    if (queued.voicing !== undefined) next.progression[part].voicing = queued.voicing
     if (queued.clarity !== undefined) next.progression[part].clarity = queued.clarity
     if (queued.grounding !== undefined) next.progression[part].grounding = queued.grounding
     if (queued.color !== undefined) next.progression[part].color = queued.color
+    if (queued.motif !== undefined) next.melody[part].motif = queued.motif
+    if (queued.repeat !== undefined) next.melody[part].repeat = queued.repeat
     if (queued.bounce !== undefined) next.melody[part].bounce = queued.bounce
     if (queued.leap !== undefined) next.melody[part].leap = queued.leap
     if (queued.blue !== undefined) next.melody[part].blue = queued.blue
+    if (queued.bend !== undefined) next.melody[part].bend = queued.bend
     if (queued.swing !== undefined) next.melody[part].swing = queued.swing
     if (queued.push !== undefined) next.melody[part].push = queued.push
   }
@@ -293,6 +331,8 @@ export function describeQueued(entry: QueuedSong): string {
   const bits: string[] = []
   if (entry.arrangement) bits.push(`arrangement=${entry.arrangement}`)
   if (entry.mode) bits.push(`mode=${entry.mode}`)
+  if (entry.pattern) bits.push(`pattern=${entry.pattern}`)
+  if (entry.motif) bits.push(`motif=${entry.motif}`)
   if (entry.tempo !== undefined) bits.push(`tempo=${entry.tempo}bpm`)
   if (entry.mood?.length) bits.push(`mood="${entry.mood.join(' + ')}"`)
   if (entry.sound) bits.push(`sound="${entry.sound}"`)

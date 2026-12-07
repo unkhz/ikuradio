@@ -24,7 +24,7 @@
 //       --json <object>                 Raw JSON spec (merged with any flags)
 //       --file <path>                   Queue file path (default memory/queue.jsonl)
 
-import type { Breath, ModeName, Singer } from 'melody'
+import type { Breath, ModeName, MotifId, PatternId, Singer } from 'melody'
 import { memoryDirForShow, resolveShowOption } from 'shows'
 import { chooser } from './lib/arrangement.js'
 import { axisKeys, describeQueued, SongQueue, validateQueuedSong, type QueuedSongSpec } from './lib/queue.js'
@@ -201,6 +201,14 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
           case '-m':
           case '--mode':
             spec.mode = need(i, flag) as ModeName
+            i++
+            break
+          case '--pattern':
+            spec.pattern = need(i, flag) as PatternId
+            i++
+            break
+          case '--motif':
+            spec.motif = need(i, flag) as MotifId
             i++
             break
           case '--mood': {
