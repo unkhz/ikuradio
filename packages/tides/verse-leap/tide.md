@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 13
 kind: tide
 slug: verse-leap

@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 7
 kind: tide
 slug: verse-grounding

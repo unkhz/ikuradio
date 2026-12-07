@@ -115,6 +115,18 @@ const modeNames: Record<string, string> = {
   aeolian: 'Aeolian',
   locrian: 'Locrian',
   harmonic: 'Harmonic minor',
+  melodic: 'Melodic minor',
+  'phrygian-dominant': 'Phrygian dominant',
+  'hungarian-minor': 'Hungarian minor',
+  'lydian-dominant': 'Lydian dominant',
+  'major-pentatonic': 'Major pentatonic',
+  'minor-pentatonic': 'Minor pentatonic',
+  hirajoshi: 'Hirajoshi',
+  blues: 'Blues',
+  'major-blues': 'Major blues',
+  'whole-tone': 'Whole-tone',
+  octatonic: 'Octatonic',
+  chromatic: 'Chromatic',
 }
 
 /** A mode's name as music says it; one the song learns later is named as it is written, capitalized. */

@@ -414,3 +414,15 @@ button.chip.lit { border-color: var(--shapes); color: var(--shapes); }
 .profile-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .profile-card h3 { margin: 0 0 4px; font-size: 0.92rem; color: var(--words); display: flex; justify-content: space-between; }
 .profile-card h3 span { color: var(--made); font-weight: 400; font-size: 0.8rem; }
+
+/* live 8-spoke Axis Radar */
+.radar-wrap { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.radar-card { flex: 0 0 245px; }
+.axis-radar-svg { width: 100%; max-width: 255px; height: auto; display: block; overflow: visible; }
+.radar-meta { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.radar-title { font-size: 0.82rem; font-weight: 600; color: var(--words); letter-spacing: 0.02em; }
+.radar-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+@media (max-width: 560px) {
+  .radar-wrap { flex-direction: column; align-items: stretch; }
+  .radar-card { flex: 0 0 auto; display: flex; justify-content: center; }
+}

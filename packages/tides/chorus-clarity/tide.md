@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 6
 kind: tide
 slug: chorus-clarity

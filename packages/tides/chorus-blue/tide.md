@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 18
 kind: tide
 slug: chorus-blue

@@ -22,7 +22,7 @@ export type Region = {
   /** Word mode of the Part (`written`, `spoken`, `none`, `silent`). */
   words?: WordMode
   /** Explicit per-instance parameters from the Arrangement, if any (layered over Tides and Perspectives). */
-  parameters?: Readonly<Record<string, number>>
+  parameters?: Readonly<Record<string, number | string>>
   /** Per-block voice orchestration parameters (`singers`, `breath`, `humanness`) from the voice Block covering this region, if any. */
   voice?: Readonly<Record<string, number | string>>
   /** Explicit cadence from the Arrangement, if any (`full` or `half`). */

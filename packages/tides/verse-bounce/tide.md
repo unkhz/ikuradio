@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 11
 kind: tide
 slug: verse-bounce

@@ -646,9 +646,9 @@ export function composeGuide({
   const pattern = progression?.pattern
   const hasNewControls =
     (pattern !== undefined && pattern !== 'free') ||
-    progression?.chordPace !== undefined ||
-    progression?.departure !== undefined ||
-    progression?.voicing !== undefined
+    (progression?.chordPace !== undefined && progression.chordPace < 0.85) ||
+    (progression?.departure !== undefined && progression.departure > 0) ||
+    (progression?.voicing !== undefined && progression.voicing > 0)
   const points = hasNewControls
     ? patternChangePoints({
         syllables,

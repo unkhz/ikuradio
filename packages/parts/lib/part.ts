@@ -26,6 +26,12 @@ export type Place = {
   ending?: 'full' | 'half'
 }
 
+/** Allowed scalar value for a Part parameter (continuous number or discrete mode/pattern/motif string). */
+export type ParameterValue = number | string
+
+/** Map of parameter overrides declared on an Arrangement instance. */
+export type ParameterMap = Readonly<Record<string, ParameterValue>>
+
 /** What a part is asked to count a line by: which line, the tune, the tempo and rate, and the part's own parameters. */
 export type LineContext = {
   /** The line, from 0, within the part. */
@@ -37,7 +43,7 @@ export type LineContext = {
   /** Syllables a second, at the most. */
   rate: number
   /** The part's parameters as its instance sets them; those not set are the part's own defaults. */
-  parameters: Readonly<Record<string, number>>
+  parameters: ParameterMap
 }
 
 /** How many syllables a line is meant to have, how many it may have, and whether it may grow past its bars. */
@@ -62,7 +68,7 @@ export abstract class Part {
   abstract readonly parameters: TSchema
 
   /** A part's parameters as its instance sets them, with the schema's defaults filled in for those not set: the one place a default is said is the schema. */
-  protected given(parameters: Readonly<Record<string, number>>): Readonly<Record<string, number>> {
+  protected given(parameters: ParameterMap): Readonly<Record<string, number>> {
     return Value.Default(this.parameters, { ...parameters }) as Record<string, number>
   }
 
@@ -73,5 +79,5 @@ export abstract class Part {
   /** A line that is not the mind's to write, if any (the chorus's first: the Song's age). */
   fixedLine?(line: number, place: Place): string | undefined
   /** How long this part lasts in seconds, when determined by its parameters rather than lines or fixed `beats` (e.g. `interlude`, `silence`). */
-  durationSeconds?(tempo: number | null, parameters: Readonly<Record<string, number>>): number | undefined
+  durationSeconds?(tempo: number | null, parameters: ParameterMap): number | undefined
 }

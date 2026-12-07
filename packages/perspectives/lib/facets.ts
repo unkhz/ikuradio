@@ -6,7 +6,7 @@
 //
 // Keep the list in step with .arkku/templates/perspective.ts.
 
-import { roaming, traditional, type Harmony, type Progression } from 'melody'
+import { roaming, traditional, type Harmony, type MotifId, type Progression } from 'melody'
 
 export const facets = [
   'development',
@@ -153,7 +153,7 @@ export const usualVoice: VoiceTone = {
   morph: 0.15,
 }
 
-/** How high, bouncy, hooky, blue, swung, and pushed a part's melody is. */
+/** How high, bouncy, hooky, blue, swung, pushed, repetitive, and bent a part's melody is. */
 export type Melody = {
   ceiling: number
   span: number
@@ -163,13 +163,31 @@ export type Melody = {
   blue?: number
   swing?: number
   push?: number
+  /** Line-to-line melodic motif structure (`free`, `aab`, `aabb`, `abab`, `riff`). */
+  motif?: MotifId
+  /** 0..1 melodic recitation & pitch repetition freedom. */
+  repeat?: number
+  /** 0..1 expressive blue-note & microbend intensity. */
+  bend?: number
 }
 
 /** How wordy a part's lines are. */
 export type Lyrics = { wordiness: number }
 
 /** The melody as the writer always wrote it: the weightiest word two steps below the top, stepwise straight legato phrasing. */
-export const usualMelody: Melody = { ceiling: 2, span: 0, travel: 0, bounce: 0, leap: 0, blue: 0, swing: 0, push: 0 }
+export const usualMelody: Melody = {
+  ceiling: 2,
+  span: 0,
+  travel: 0,
+  bounce: 0,
+  leap: 0,
+  blue: 0,
+  swing: 0,
+  push: 0,
+  motif: 'free',
+  repeat: 0,
+  bend: 0,
+}
 
 /** The words as the song always wrote them. */
 export const usualLyrics: Lyrics = { wordiness: 0.5 }
@@ -191,9 +209,9 @@ export function defaults(choirSize: number): Settings {
     'verse-tune': { unfamiliar: false },
     drift: { letGo: 1 },
     progression: {
-      verse: { ...roaming, clarity: 0, grounding: 0, color: 0 },
-      chorus: { ...roaming, clarity: 0, grounding: 0, color: 0 },
-      bridge: { ...roaming, clarity: 0, grounding: 0, color: 0 },
+      verse: { ...roaming, clarity: 0, grounding: 0, color: 0, pattern: 'free', chordPace: 0.95, departure: 0, voicing: 0 },
+      chorus: { ...roaming, clarity: 0, grounding: 0, color: 0, pattern: 'free', chordPace: 0.95, departure: 0, voicing: 0 },
+      bridge: { ...roaming, clarity: 0, grounding: 0, color: 0, pattern: 'free', chordPace: 0.95, departure: 0, voicing: 0 },
     },
     melody: { verse: { ...usualMelody }, chorus: { ...usualMelody }, bridge: { ...usualMelody } },
     lyrics: { verse: { ...usualLyrics }, chorus: { ...usualLyrics } },

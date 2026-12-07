@@ -6,7 +6,7 @@
 
 import { Type, type Static, type TSchema } from 'typebox'
 import { Value } from 'typebox/value'
-import { Part, type Place } from './part.js'
+import { Part, type ParameterValue, type Place } from './part.js'
 import type { PartRecord } from './registry.js'
 import { idSchema, parametersSchema, refusal } from './schema.js'
 import { refuseTimeline, timelineShape, type Timeline } from './timeline.js'
@@ -16,7 +16,7 @@ import type { TrackRecord } from './tracks.js'
 const named = (description: string) => Type.String({ pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', description })
 
 /** One part in an Arrangement, a region of its timeline: its name, its identity within it; the part it is; the parameters it sets, if any; its seconds, if it is in free time. */
-export type Instance = { name: string; part: string; parameters?: Record<string, number>; seconds?: number; continues?: string; ending?: 'full' | 'half' }
+export type Instance = { name: string; part: string; parameters?: Record<string, ParameterValue>; seconds?: number; continues?: string; ending?: 'full' | 'half' }
 
 /** What an Arrangement says: its regions, and, by addition, its tempo map, its tracks and the blocks on them. */
 export type Arrangement = { id: string; title: string; instances: Instance[] } & Timeline

@@ -30,6 +30,9 @@ import {
   vocalRange,
   wrongness,
   type ChordSource,
+  type ModeName,
+  type MotifId,
+  type PatternId,
   type Phrase,
   type Progression,
   type Score,
@@ -37,7 +40,7 @@ import {
   type TwoVoiceGuide,
 } from 'melody'
 import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
-import type { Part as PartDef, WordMode } from 'parts'
+import type { ParameterMap, Part as PartDef, WordMode } from 'parts'
 import { usualVoice, type Melody, type VoiceTone } from 'perspectives'
 import type { Iteration } from './compose.js'
 import { stressedLine } from './stressed.js'
@@ -116,34 +119,72 @@ export function scat(syllables: readonly string[], random: () => number) {
   }
 }
 
+const numParam = (parameters: ParameterMap | undefined, key: string): number | undefined => {
+  const v = parameters?.[key]
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+}
+
+const strParam = (parameters: ParameterMap | undefined, key: string): string | undefined => {
+  const v = parameters?.[key]
+  return typeof v === 'string' && v.length > 0 ? v : undefined
+}
+
 /** Layers explicit melody parameters from an Arrangement instance over the iteration's Settings (Tides + Perspectives). */
-export function melodyFor(base: Melody, parameters?: Readonly<Record<string, number>>): Melody {
+export function melodyFor(base: Melody, parameters?: ParameterMap): Melody {
   if (!parameters) return base
-  const bounce = parameters.bounce ?? base.bounce
-  const leap = parameters.leap ?? base.leap
-  const blue = parameters.blue ?? base.blue
-  const swing = parameters.swing ?? base.swing
-  const push = parameters.push ?? base.push
+  const bounce = numParam(parameters, 'bounce') ?? base.bounce
+  const leap = numParam(parameters, 'leap') ?? base.leap
+  const blue = numParam(parameters, 'blue') ?? base.blue
+  const swing = numParam(parameters, 'swing') ?? base.swing
+  const push = numParam(parameters, 'push') ?? base.push
+  const repeat = numParam(parameters, 'repeat') ?? base.repeat
+  const bend = numParam(parameters, 'bend') ?? base.bend
+  const motif = (strParam(parameters, 'motif') as MotifId | undefined) ?? base.motif
   return {
-    ceiling: parameters.ceiling ?? base.ceiling,
-    span: parameters.span ?? base.span,
-    travel: parameters.travel ?? base.travel,
+    ceiling: numParam(parameters, 'ceiling') ?? base.ceiling,
+    span: numParam(parameters, 'span') ?? base.span,
+    travel: numParam(parameters, 'travel') ?? base.travel,
     ...(bounce !== undefined ? { bounce } : {}),
     ...(leap !== undefined ? { leap } : {}),
     ...(blue !== undefined ? { blue } : {}),
     ...(swing !== undefined ? { swing } : {}),
     ...(push !== undefined ? { push } : {}),
+    ...(repeat !== undefined ? { repeat } : {}),
+    ...(bend !== undefined ? { bend } : {}),
+    ...(motif !== undefined ? { motif } : {}),
   }
 }
 
-/** Layers explicit harmonic clarity / grounding / color overrides from an Arrangement instance over Tides + Perspectives. */
-export function progressionFor(base: Progression, parameters?: Readonly<Record<string, number>>): Progression {
-  if (!parameters || (parameters.clarity === undefined && parameters.grounding === undefined && parameters.color === undefined)) return base
+/** Layers explicit harmonic overrides (pattern, chordPace, departure, voicing, grounding, clarity, color) from an Arrangement instance over Tides + Perspectives. */
+export function progressionFor(base: Progression, parameters?: ParameterMap): Progression {
+  if (!parameters) return base
+  const clarity = numParam(parameters, 'clarity')
+  const grounding = numParam(parameters, 'grounding')
+  const color = numParam(parameters, 'color')
+  const chordPace = numParam(parameters, 'chordPace')
+  const departure = numParam(parameters, 'departure')
+  const voicing = numParam(parameters, 'voicing')
+  const pattern = strParam(parameters, 'pattern') as PatternId | undefined
+  if (
+    clarity === undefined &&
+    grounding === undefined &&
+    color === undefined &&
+    chordPace === undefined &&
+    departure === undefined &&
+    voicing === undefined &&
+    pattern === undefined
+  ) {
+    return base
+  }
   return {
     ...base,
-    ...(parameters.clarity !== undefined ? { clarity: parameters.clarity } : {}),
-    ...(parameters.grounding !== undefined ? { grounding: parameters.grounding } : {}),
-    ...(parameters.color !== undefined ? { color: parameters.color } : {}),
+    ...(clarity !== undefined ? { clarity } : {}),
+    ...(grounding !== undefined ? { grounding } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(chordPace !== undefined ? { chordPace } : {}),
+    ...(departure !== undefined ? { departure } : {}),
+    ...(voicing !== undefined ? { voicing } : {}),
+    ...(pattern !== undefined ? { pattern } : {}),
   }
 }
 
@@ -221,7 +262,7 @@ export function applyVoiceTone(base: Throat | undefined, tone: VoiceTone | undef
 
 /** A compact suffix distinguishing a region whose melody parameters, tempo, cadence, or voice block overrides differ from the defaults, or empty when default. */
 function scopeOf(
-  parameters?: Readonly<Record<string, number>>,
+  parameters?: ParameterMap,
   tempo?: number | null,
   ending?: 'full' | 'half',
   voice?: Readonly<Record<string, number | string>>,
@@ -230,7 +271,27 @@ function scopeOf(
   if (tempo !== undefined) parts.push(`bpm=${tempo === null ? 'free' : tempo}`)
   if (ending !== undefined) parts.push(`end=${ending}`)
   if (parameters) {
-    for (const key of ['ceiling', 'span', 'travel', 'bounce', 'leap', 'blue', 'swing', 'push', 'clarity', 'grounding', 'color'] as const) {
+    for (const key of [
+      'ceiling',
+      'span',
+      'travel',
+      'bounce',
+      'leap',
+      'blue',
+      'swing',
+      'push',
+      'repeat',
+      'bend',
+      'clarity',
+      'grounding',
+      'color',
+      'chordPace',
+      'departure',
+      'voicing',
+      'mode',
+      'pattern',
+      'motif',
+    ] as const) {
       if (parameters[key] !== undefined) parts.push(`${key}=${parameters[key]}`)
     }
   }
@@ -254,7 +315,7 @@ export type PerformedPart = {
   words?: WordMode
   /** Part module instance when available, for custom phrases and durations. */
   part?: PartDef
-  parameters?: Readonly<Record<string, number>>
+  parameters?: ParameterMap
   /** Per-block voice overrides (`singers`, `breath`, `humanness`). */
   voice?: Readonly<Record<string, number | string>>
   ending?: 'full' | 'half'
@@ -285,16 +346,16 @@ export async function perform(
    * Every singer's score for a line, from the lead's: the lead as it is, the
    * others beside it by the harmonizer, the same for the same line.
    */
-  const choirOf = (lead: Score, singers: typeof choir, named: string, chords?: ChordSource): Score[] => {
+  const choirOf = (lead: Score, singers: typeof choir, named: string, chords?: ChordSource, sectionMode: ModeName = mood.character.mode): Score[] => {
     const [first, ...others] = singers
     if (!first || others.length === 0) return [lead]
     return [
       lead,
       ...harmonizeChoir({
         lead,
-        leadKey: keyFor(first.body, mood.character.mode),
-        frame: keyFor('female', mood.character.mode),
-        keyOf: (body) => keyFor(body, mood.character.mode),
+        leadKey: keyFor(first.body, sectionMode),
+        frame: keyFor('female', sectionMode),
+        keyOf: (body) => keyFor(body, sectionMode),
         voices: others,
         harmony: settings.harmony,
         random: wrongness(`harmony:${song.number}:${named}`),
@@ -324,7 +385,7 @@ export async function perform(
   const wordModeOf = (p: PerformedPart): WordMode =>
     p.words ?? p.part?.words ?? (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
 
-  const regionMelody = (part: string, parameters?: Readonly<Record<string, number>>): Melody => {
+  const regionMelody = (part: string, parameters?: ParameterMap): Melody => {
     const base = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
     return melodyFor(base, parameters)
   }
@@ -356,7 +417,7 @@ export async function perform(
     regionTempo?: number | null,
     regionSeconds?: number,
     regionIndex?: number,
-    parameters?: Readonly<Record<string, number>>,
+    parameters?: ParameterMap,
   ): Promise<Omit<SungLine, 'at'>> => {
     const [lead] = choir
     // the lead hums, or, in a Song heard that way, the whole choir in its harmonies
@@ -382,7 +443,13 @@ export async function perform(
       song: song.number,
     })
     const bridgeMel = regionMelody('bridge', parameters)
+    const bridgeMode = (strParam(parameters, 'mode') as ModeName | undefined) ?? mood.character.mode
     const hasBridgeParams =
+      bridgeMode !== mood.character.mode ||
+      (bridgeProg.pattern !== undefined && bridgeProg.pattern !== 'free') ||
+      (bridgeProg.chordPace !== undefined && bridgeProg.chordPace < 0.85) ||
+      (bridgeProg.departure ?? 0) > 0 ||
+      (bridgeProg.voicing ?? 0) > 0 ||
       (bridgeProg.clarity ?? 0) > 0 ||
       (bridgeProg.grounding ?? 0) > 0 ||
       (bridgeProg.color ?? 0) > 0 ||
@@ -391,18 +458,20 @@ export async function perform(
       (bridgeMel.bounce ?? 0) > 0 ||
       (bridgeMel.leap ?? 0) > 0 ||
       (bridgeMel.blue ?? 0) > 0 ||
+      (bridgeMel.bend ?? 0) > 0 ||
+      (bridgeMel.repeat ?? 0) > 0 ||
       (bridgeMel.swing ?? 0) > 0 ||
       (bridgeMel.push ?? 0) > 0
     let bridgeGuide: TwoVoiceGuide | undefined
     let bridgeChords: ChordSource | undefined
     if (hasBridgeParams) {
-      const leadKey = keyFor(lead.body, mood.character.mode)
+      const leadKey = keyFor(lead.body, bridgeMode)
       const [lowMidi, highMidi] = vocalRange[lead.body]
       const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.15 : 0
       const parameterized = parameterizeBridge({
         baseNotes: led.notes,
         bpm: bridgeBpm,
-        mode: modes[mood.character.mode],
+        mode: modes[bridgeMode],
         tonic: leadKey.tonic,
         lowMidi,
         highMidi,
@@ -581,16 +650,17 @@ export async function perform(
     const voices = singersOf(part, voice)
     const effectiveHumanness = typeof voice?.humanness === 'number' ? humanness * voice.humanness : humanness
     const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
-    const leadKey = keyFor(voices[0]!.body, mood.character.mode)
-    // written over its guide, the lead sings the writer's pitches (exact MIDI when chromatic/modulated) to the tune's rhythm
+    const sectionMode: ModeName = written?.mode ?? mood.character.mode
+    const leadKey = keyFor(voices[0]!.body, sectionMode)
+    // written over its guide, the lead sings the writer's pitches (exact MIDI + inflections when chromatic/bent) to the tune's rhythm
     let led = written
       ? written.midi
-        ? sungMidi(tuned, written.midi)
+        ? sungMidi(tuned, written.midi, written.inflections, written.bend)
         : sungAs(tuned, written.degrees, leadKey)
       : tuned
     // written over its guide, the choir hears the guide's chords too, and leans on them
     const chords = written
-      ? chordsHeard(written.guide, modes[mood.character.mode], { offset: written.offset, bpm, lineBpm: led.bpm })
+      ? chordsHeard(written.guide, modes[sectionMode], { offset: written.offset, bpm, lineBpm: led.bpm })
       : undefined
     // on lines with long held vowels, let the lead carry single syllables across multi-note melodic melismas
     if (!hummed && led.notes.some(([m, b]) => m > 0 && b >= 1.25 && (b * 60) / led.bpm >= 0.72)) {
@@ -616,8 +686,8 @@ export async function perform(
       const minSwingBeats = rate > 0 ? ((led.bpm / 60) / rate) * 1.15 : 0
       led = swingScore(led, effectiveSwing, minSwingBeats)
     }
-    const effectiveBlue = melody?.blue ?? 0
-    const scores = choirOf(led, voices, key, chords)
+    const effectiveBlue = Math.max(melody?.blue ?? 0, melody?.bend ?? 0)
+    const scores = choirOf(led, voices, key, chords, sectionMode)
     const takes = voices.map((singer, v) => {
       const score = scores[v]!
       const roleTone = v === 0 ? settings.voice?.lead : settings.voice?.harmony
@@ -708,7 +778,7 @@ export async function perform(
     part: string,
     index: number,
     line: string,
-    parameters?: Readonly<Record<string, number>>,
+    parameters?: ParameterMap,
     voice?: Readonly<Record<string, number | string>>,
     regionIndex?: number,
   ): Promise<Omit<SungLine, 'at'>> => {
@@ -719,7 +789,7 @@ export async function perform(
       text: line,
       body: lead!.body,
       ...(lang !== 'en' ? { lang } : {}),
-      rate: parameters?.rate ?? 0.92,
+      rate: numParam(parameters, 'rate') ?? 0.92,
       ...(throat?.pressure !== undefined ? { pressure: throat.pressure } : {}),
       ...(throat?.tension !== undefined ? { tension: throat.tension } : {}),
       ...(throat?.breathiness !== undefined ? { breathiness: throat.breathiness } : {}),
@@ -756,7 +826,7 @@ export async function perform(
     line: string,
     lineCount: number,
     bpm = mood.character.tempo,
-    parameters?: Readonly<Record<string, number>>,
+    parameters?: ParameterMap,
     voice?: Readonly<Record<string, number | string>>,
     regionIndex?: number,
     preResolvedSyls?: Awaited<ReturnType<typeof resolveAllSyllables>>,
@@ -783,7 +853,7 @@ export async function perform(
         body: lead.body,
         tonic: leadKey.tonic,
         lang,
-        pace: parameters?.pace ?? 1.0,
+        pace: numParam(parameters, 'pace') ?? 1.0,
         lineIndex: index,
         lineCount,
         sectionBeat,
@@ -810,7 +880,7 @@ export async function perform(
     ]
 
     // Optional Hype / Call-and-Response voice punching ONLY the final 1–2 rhyme words
-    const hypeParam = parameters?.hype ?? 0.55
+    const hypeParam = numParam(parameters, 'hype') ?? 0.55
     const effectiveHype = Math.min(1, hypeParam * songFlowVariant.hypeDensity * 1.45)
     if (voices.length > 1 && effectiveHype > 0.02) {
       const hypeRand = wrongness(`flow-hype-pick:${sectionSeed}:${index}`)
@@ -913,7 +983,7 @@ export async function perform(
   const regionScope = (
     part: string,
     index: number,
-    parameters?: Readonly<Record<string, number>>,
+    parameters?: ParameterMap,
     tempo?: number | null,
     explicit?: 'full' | 'half',
     voice?: Readonly<Record<string, number | string>>,
@@ -970,10 +1040,13 @@ export async function perform(
       const resolvedEnding = endingFor(part, s, parts.length, ending)
       const nextShift = nextProg ? (nextProg.shift ?? 0) : undefined
       const melSetting = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
+      const regionMode = strParam(parameters, 'mode') as ModeName | undefined
       unwritten.push({
         name: `${part}:${n}`,
         // a chorus or refrain comes home, and so does the iteration, unless the Arrangement says otherwise
         ending: resolvedEnding,
+        ...(regionMode && regionMode in modes ? { mode: regionMode } : {}),
+        ...(part === 'pre-chorus' ? { role: 'pre-chorus' as const } : part === 'bridge' ? { role: 'bridge' as const } : {}),
         ...(bpm !== mood.character.tempo ? { bpm } : {}),
         // which chords: the part's progression, coming home to a favourite if a Perspective says so
         progression: await progressionOf(progSetting, { part, place: n, song: song.number }),
@@ -1006,7 +1079,7 @@ export async function perform(
     const { type: part, content, index: section, parameters, tempo, seconds, ending, voice } = one
     const mode = wordModeOf(one)
     if (mode === 'silent') {
-      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? mood.character.tempo, parameters ?? {}) ?? parameters?.seconds ?? 4
+      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? mood.character.tempo, parameters ?? {}) ?? numParam(parameters, 'seconds') ?? 4
       order.push(
         Promise.resolve({
           part,
@@ -1062,7 +1135,7 @@ export async function perform(
     if (mode === 'none') {
       // wordless musical section (e.g. `interlude`): fixed bars or free-time seconds; guide & bed carry the sound
       const bpm = regionBpmOf(tempo)
-      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? bpm, parameters ?? {}) ?? ((parameters?.bars ?? 8) * 4 * 60) / bpm
+      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? bpm, parameters ?? {}) ?? ((numParam(parameters, 'bars') ?? 8) * 4 * 60) / bpm
       order.push(
         Promise.resolve({
           part,
@@ -1126,7 +1199,7 @@ export async function perform(
               body: lead.body,
               tonic: leadKey.tonic,
               lang,
-              pace: parameters?.pace ?? 1.0,
+              pace: numParam(parameters, 'pace') ?? 1.0,
               lineIndex: index,
               lineCount: writtenLines.length,
               sectionBeat,

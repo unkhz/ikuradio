@@ -95,6 +95,22 @@ describe('applyTides', () => {
     expect(settings.melody.verse.ceiling).toBe(2)
   })
 
+  it('moves verse, chorus, and bridge together in lockstep for a Song-wide style Tide', () => {
+    const settings = defaults(3)
+    const songWide = record({
+      slug: 'song-voicing',
+      moves: { facet: 'progression', setting: 'voicing' },
+      min: 0,
+      max: 0.85,
+    })
+    const { settings: moved, readings } = applyTides(settings, [songWide], 300.5)
+    expect(readings[0]).toMatchObject({ slug: 'song-voicing', facet: 'progression', setting: 'voicing' })
+    expect(readings[0]!.part).toBeUndefined()
+    expect(moved.progression.verse.voicing).toBe(readings[0]!.value)
+    expect(moved.progression.chorus.voicing).toBe(readings[0]!.value)
+    expect(moved.progression.bridge.voicing).toBe(readings[0]!.value)
+  })
+
   it('counts a Song’s iterations into its place', () => {
     expect(positionOf('300', 0, 2)).toBe(300)
     expect(positionOf(300n, 1, 2)).toBe(300.5)
@@ -104,30 +120,26 @@ describe('applyTides', () => {
 describe('the Tides', () => {
   it('are all records with an envelope that is one, never two on one setting of one part', async () => {
     const tides = await readTides()
-    expect(tides.map((t) => t.slug)).toEqual([
-      'chorus-blue',
-      'chorus-bounce',
+    const active = tides.filter((t) => t.state === 'active')
+    expect(active.map((t) => t.slug)).toEqual([
       'chorus-ceiling',
-      'chorus-clarity',
-      'chorus-color',
-      'chorus-grounding',
-      'chorus-leap',
-      'chorus-push',
-      'chorus-swing',
       'chorus-wordiness',
       'harmony-lift',
       'harmony-tension',
-      'verse-blue',
-      'verse-bounce',
+      'song-bend',
+      'song-bounce',
+      'song-chord-pace',
+      'song-departure',
+      'song-grounding',
+      'song-leap',
+      'song-push',
+      'song-repeat',
+      'song-swing',
+      'song-voicing',
       'verse-ceiling',
-      'verse-clarity',
-      'verse-color',
-      'verse-grounding',
-      'verse-leap',
-      'verse-push',
-      'verse-swing',
       'verse-wordiness',
     ])
+    expect(tides).toHaveLength(32)
     for (const t of tides) expect(t.attack + t.hold + t.decay).toBeLessThanOrEqual(1)
   })
 })

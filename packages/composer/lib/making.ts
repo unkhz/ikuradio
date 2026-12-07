@@ -19,15 +19,20 @@ import {
   growOnReciting,
   harmonizeChoir,
   harmonyModeOf,
+  inflectMelody,
   isChromaticGuide,
   journey,
   keyFor,
   modes,
+  motifAnchorForLine,
+  motifIds,
   nearestDegree,
   parameterizeBridge,
+  patternIds,
   placementOf,
   profileForBounce,
   roaming,
+  scaleFamilies,
   shapePhrases,
   spacing,
   swingScore,
@@ -40,6 +45,9 @@ import {
   wrongness,
   type GuideChord,
   type ModeName,
+  type MotifId,
+  type NoteInflection,
+  type PatternId,
   type Phrase,
   type Score,
   type Singer,
@@ -411,9 +419,194 @@ export const harmonyPresets = [
   },
 ] as const
 
+/** Axis Radar archetype presets spanning blues, nursery shuttle, modern pop, modal vamp, jazz, chorale, altered minor, and whole-tone. */
+export const radarPresets = [
+  {
+    id: 'kind-hearted-blues',
+    title: 'Kind Hearted Blues',
+    note: '12-bar blues cycle in 6-note blues scale, AAB call-and-response, dominant I7/IV7/V7, neutral-third scoops & b5 cries.',
+    mode: 'blues' as ModeName,
+    pattern: 'blues-12' as PatternId,
+    motif: 'aab' as MotifId,
+    tempo: 78,
+    ending: 'full' as const,
+    chordPace: 0.25,
+    departure: 0.1,
+    voicing: 0.45,
+    grounding: 0.9,
+    repeat: 0.85,
+    leap: 0.3,
+    bounce: 0.2,
+    swing: 0.75,
+    push: 0.4,
+    lift: 0.25,
+    tension: 0.35,
+    bend: 0.9,
+  },
+  {
+    id: 'childrens-shuttle',
+    title: "Children's shuttle",
+    note: 'Dead-simple 5-note major pentatonic over bare I–V triads, AABB catchy nursery couplets, zero clutter.',
+    mode: 'major-pentatonic' as ModeName,
+    pattern: 'shuttle' as PatternId,
+    motif: 'aabb' as MotifId,
+    tempo: 104,
+    ending: 'full' as const,
+    chordPace: 0.35,
+    departure: 0,
+    voicing: 0,
+    grounding: 0.95,
+    repeat: 0.9,
+    leap: 0.45,
+    bounce: 0.5,
+    swing: 0,
+    push: 0,
+    lift: 0.8,
+    tension: 0,
+    bend: 0,
+  },
+  {
+    id: 'modern-pop-4',
+    title: 'Modern pop 4-chord',
+    note: 'Locked 1-bar I–V–vi–IV loop with ABAB repeating hook, lifted choir, and &–of–4 syncopated push.',
+    mode: 'ionian' as ModeName,
+    pattern: 'pop-4' as PatternId,
+    motif: 'abab' as MotifId,
+    tempo: 112,
+    ending: 'full' as const,
+    chordPace: 0.5,
+    departure: 0.1,
+    voicing: 0.15,
+    grounding: 0.85,
+    repeat: 0.75,
+    leap: 0.6,
+    bounce: 0.5,
+    swing: 0,
+    push: 0.45,
+    lift: 0.55,
+    tension: 0.1,
+    bend: 0.15,
+  },
+  {
+    id: 'dorian-vamp',
+    title: 'Hypnotic Dorian vamp',
+    note: 'Held 2-bar i–IV Dorian shuttle with repeating riff cell and warm modal sway.',
+    mode: 'dorian' as ModeName,
+    pattern: 'shuttle' as PatternId,
+    motif: 'riff' as MotifId,
+    tempo: 88,
+    ending: 'half' as const,
+    chordPace: 0.15,
+    departure: 0.05,
+    voicing: 0.05,
+    grounding: 0.95,
+    repeat: 0.8,
+    leap: 0.25,
+    bounce: 0.25,
+    swing: 0.15,
+    push: 0.2,
+    lift: 0.3,
+    tension: 0.15,
+    bend: 0.3,
+  },
+  {
+    id: 'jazz-cycle',
+    title: 'Jazz breaking the cycle',
+    note: 'Melodic minor half-bar ii–V–I changes with tritone subs, 9th shells, triplet swing, and pushed phrasing.',
+    mode: 'melodic' as ModeName,
+    pattern: 'jazz' as PatternId,
+    motif: 'free' as MotifId,
+    tempo: 102,
+    ending: 'full' as const,
+    chordPace: 0.75,
+    departure: 0.85,
+    voicing: 0.9,
+    grounding: 0.45,
+    repeat: 0.15,
+    leap: 0.45,
+    bounce: 0.34,
+    swing: 0.8,
+    push: 0.7,
+    lift: 0.55,
+    tension: 0.85,
+    bend: 0.45,
+  },
+  {
+    id: 'chorale-anchor',
+    title: '16th-c. Chorale',
+    note: 'Word-driven Aeolian counterpoint: inverted triads, low choir, zero microbends, through-composed stepwise lines.',
+    mode: 'aeolian' as ModeName,
+    pattern: 'free' as PatternId,
+    motif: 'free' as MotifId,
+    tempo: 76,
+    ending: 'full' as const,
+    chordPace: 0.95,
+    departure: 0,
+    voicing: 0,
+    grounding: 0,
+    repeat: 0,
+    leap: 0,
+    bounce: 0,
+    swing: 0,
+    push: 0,
+    lift: 0,
+    tension: 0,
+    bend: 0,
+  },
+  {
+    id: 'desert-hijaz',
+    title: 'Desert Phrygian shuttle',
+    note: 'Phrygian-dominant I–bII shuttle highlighting the dramatic augmented-second interval with AAB vocal phrasing.',
+    mode: 'phrygian-dominant' as ModeName,
+    pattern: 'shuttle' as PatternId,
+    motif: 'aab' as MotifId,
+    tempo: 84,
+    ending: 'half' as const,
+    chordPace: 0.3,
+    departure: 0.15,
+    voicing: 0.1,
+    grounding: 0.8,
+    repeat: 0.65,
+    leap: 0.35,
+    bounce: 0.25,
+    swing: 0.1,
+    push: 0.2,
+    lift: 0.4,
+    tension: 0.25,
+    bend: 0.35,
+  },
+  {
+    id: 'whole-tone-noir',
+    title: 'Whole-tone chromatic',
+    note: 'Symmetric whole-tone scale floating over smooth chromatic root motion and modern choir color.',
+    mode: 'whole-tone' as ModeName,
+    pattern: 'chromatic' as PatternId,
+    motif: 'free' as MotifId,
+    tempo: 86,
+    ending: 'full' as const,
+    chordPace: 0.55,
+    departure: 0.8,
+    voicing: 0.5,
+    grounding: 0.35,
+    repeat: 0.2,
+    leap: 0.3,
+    bounce: 0.15,
+    swing: 0,
+    push: 0.25,
+    lift: 0.5,
+    tension: 0.65,
+    bend: 0.2,
+  },
+] as const
+
 export type ChoirSampleOptions = {
   mode?: ModeName
   ending?: 'half' | 'full'
+  pattern?: PatternId
+  motif?: MotifId
+  chordPace?: number
+  departure?: number
+  voicing?: number
   clarity?: number
   grounding?: number
   color?: number
@@ -421,7 +614,9 @@ export type ChoirSampleOptions = {
   tension?: number
   bounce?: number
   leap?: number
+  repeat?: number
   blue?: number
+  bend?: number
   swing?: number
   push?: number
   seed?: number
@@ -584,6 +779,11 @@ async function buildSectionSample({
   tempo,
   mode = 'aeolian',
   ending = 'half',
+  pattern,
+  motif,
+  chordPace,
+  departure,
+  voicing,
   clarity = 0,
   grounding = 0,
   color = 0,
@@ -591,7 +791,9 @@ async function buildSectionSample({
   tension = 0,
   bounce = 0,
   leap = 0,
+  repeat = 0,
   blue = 0,
+  bend,
   swing = 0,
   push = 0,
   seed = 0,
@@ -608,9 +810,19 @@ async function buildSectionSample({
   const ten = clamp01(tension)
   const bo = clamp01(bounce)
   const lp = clamp01(leap)
+  const rep = clamp01(repeat)
   const bl = clamp01(blue)
+  const bnd = bend !== undefined ? clamp01(bend) : bl
+  const effBlue = Math.max(bl, bnd)
   const sw = clamp01(swing)
   const psh = clamp01(push)
+  const activePattern: PatternId = pattern ?? 'free'
+  const activeMotif: MotifId = motif ?? 'free'
+  const hasNewHarmonic =
+    activePattern !== 'free' ||
+    (chordPace !== undefined && chordPace < 0.85) ||
+    (departure !== undefined && departure > 0) ||
+    (voicing !== undefined && voicing > 0)
 
   const baseDemo = await buildBaseDemoSong({ partId, phrases, tempo, mode, ending, seed })
   if (!baseDemo) return undefined
@@ -634,7 +846,7 @@ async function buildSectionSample({
   if (!allSyllables.length) return undefined
 
   const seedTag = seed ? `:${seed}` : ''
-  const guideUnchanged = cl === 0 && gr === 0 && col === 0 && bo === 0 && psh === 0
+  const guideUnchanged = !hasNewHarmonic && cl === 0 && gr === 0 && col === 0 && bo === 0 && psh === 0
   const guide = guideUnchanged
     ? baseDemo.guide
     : composeGuide({
@@ -644,12 +856,16 @@ async function buildSectionSample({
         mode: modes[mode],
         ending,
         previous: baseDemo.guide,
-        random: wrongness(`composer:guide${seedTag}`),
+        random: wrongness(`composer:g${seedTag}`),
         progression: {
           ...roaming,
           clarity: cl,
           grounding: gr,
           color: col,
+          ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
+          ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
+          ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
+          ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
           // Keep chord path anchored to the base demo song's roots while letting clarity/color modify it monotonically
           pull: 1.8 * (1 - 0.55 * cl),
           temperature: 0.12,
@@ -676,12 +892,14 @@ async function buildSectionSample({
 
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
-  const choirLines: { offset: number; beats: number; tracks: [number, number][][] }[] = []
+  const choirLines: { offset: number; beats: number; tracks: [number, number][][]; inflections?: (NoteInflection | null)[] }[] = []
   const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
   // Count genuine blue-note inflections outside the active mode's scale (b5 in Aeolian/Dorian; b3/b5/b7 in Ionian)
   const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
-  const melodyUnchanged = cl === 0 && col === 0 && lp === 0 && bl === 0 && bo === 0 && psh === 0
+  const melodyUnchanged =
+    !hasNewHarmonic && activeMotif === 'free' && rep === 0 && cl === 0 && col === 0 && lp === 0 && effBlue === 0 && bo === 0 && psh === 0
   let fromMidi: number | undefined
+  const writtenSectionLines: number[][] = []
   let repeatMoves = 0
   let triadLeapMoves = 0
   let totalMoves = 0
@@ -705,6 +923,17 @@ async function buildSectionSample({
     if (melodyUnchanged && baseLine && baseLine.length === entry.timed.length) {
       midiPitches = [...baseLine]
     } else {
+      const motifAnchor =
+        activeMotif !== 'free'
+          ? motifAnchorForLine({
+              motif: activeMotif,
+              lineIndex: i,
+              writtenLines: writtenSectionLines,
+              targetCount: entry.timed.length,
+              repeat: rep || 0.75,
+              departure: departure ?? 0,
+            })
+          : { anchorWeight: 0 }
       midiPitches = writeOverGuideChromatic({
         syllables: entry.timed,
         guide,
@@ -715,14 +944,17 @@ async function buildSectionSample({
         random: () => 0.5,
         fromMidi,
         closes: i === lineEntries.length - 1,
-        anchorMidi: baseLine,
-        anchorWeight: 1.25,
+        anchorMidi: motifAnchor.anchorMidi ?? (hasNewHarmonic ? undefined : baseLine),
+        anchorWeight: motifAnchor.anchorMidi ? motifAnchor.anchorWeight : hasNewHarmonic ? 0 : 1.25,
         sprinkle: 0,
         leap: lp,
-        blue: bl,
+        repeat: rep,
+        blue: effBlue,
         push: psh,
+        departure: departure ?? 0,
       })
     }
+    writtenSectionLines.push(midiPitches)
     fromMidi = midiPitches.at(-1)
     for (let j = 1; j < midiPitches.length; j++) {
       totalMoves++
@@ -736,6 +968,13 @@ async function buildSectionSample({
       if (blueSet.has(((m % 12) + 12) % 12)) blueCount++
     }
 
+    const lineInflections =
+      bnd > 0.08
+        ? inflectMelody({ midi: midiPitches, syllables: entry.timed, guide, tonic: leadKey.tonic, bend: bnd })
+        : undefined
+    const alignedInflections: (NoteInflection | null)[] | undefined = lineInflections?.some(Boolean)
+      ? [...lineInflections, ...(entry.rest > 0 ? [null] : [])]
+      : undefined
     const lineScoreNotes: [number, number][] = entry.notes.map(([, beats], idx): [number, number] => [midiPitches[idx] ?? leadKey.tonic, beats])
     if (entry.rest > 0) lineScoreNotes.push([0, entry.rest])
     let lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
@@ -772,6 +1011,7 @@ async function buildSectionSample({
       offset: entry.offset,
       beats: entry.beats,
       tracks: [lineScore.notes.map(([m, b]): [number, number] => [m, b]), ...lineHarmTracks],
+      ...(alignedInflections ? { inflections: alignedInflections } : {}),
     })
   }
 
@@ -832,9 +1072,31 @@ async function buildSectionSample({
       mode,
       part: partId,
       ending,
+      pattern: activePattern,
+      motif: activeMotif,
+      bend: bnd,
       profile: profileForBounce(bo).name,
       placement,
-      params: { clarity: cl, grounding: gr, color: col, lift: li, tension: ten, bounce: bo, leap: lp, blue: bl, swing: sw, push: psh, seed },
+      params: {
+        pattern: activePattern,
+        motif: activeMotif,
+        chordPace: chordPace !== undefined ? clamp01(chordPace) : undefined,
+        departure: departure !== undefined ? clamp01(departure) : undefined,
+        voicing: voicing !== undefined ? clamp01(voicing) : undefined,
+        clarity: cl,
+        grounding: gr,
+        color: col,
+        lift: li,
+        tension: ten,
+        bounce: bo,
+        leap: lp,
+        repeat: rep,
+        blue: bl,
+        bend: bnd,
+        swing: sw,
+        push: psh,
+        seed,
+      },
       voices: [
         { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
         ...choirBodies.map((voice, v) => ({
@@ -883,6 +1145,11 @@ function buildWordlessSample({
   tempo,
   mode = 'aeolian',
   ending = 'half',
+  pattern,
+  motif,
+  chordPace,
+  departure,
+  voicing,
   clarity = 0,
   grounding = 0,
   color = 0,
@@ -890,7 +1157,9 @@ function buildWordlessSample({
   tension = 0,
   bounce = 0,
   leap = 0,
+  repeat = 0,
   blue = 0,
+  bend,
   swing = 0,
   push = 0,
   seed = 0,
@@ -907,9 +1176,18 @@ function buildWordlessSample({
   const ten = clamp01(tension)
   const bo = clamp01(bounce)
   const lp = clamp01(leap)
+  const rep = clamp01(repeat)
   const bl = clamp01(blue)
+  const bnd = bend !== undefined ? clamp01(bend) : bl
   const sw = clamp01(swing)
   const psh = clamp01(push)
+  const activePattern: PatternId = pattern ?? 'free'
+  const activeMotif: MotifId = motif ?? 'free'
+  const hasNewHarmonic =
+    activePattern !== 'free' ||
+    (chordPace !== undefined && chordPace < 0.85) ||
+    (departure !== undefined && departure > 0) ||
+    (voicing !== undefined && voicing > 0)
 
   const leadKey = keyFor('female', mode)
   const frame = keyFor('female', mode)
@@ -949,7 +1227,7 @@ function buildWordlessSample({
     }
   }
 
-  const allZero = cl === 0 && gr === 0 && col === 0 && bo === 0 && lp === 0 && bl === 0 && sw === 0 && psh === 0
+  const allZero = !hasNewHarmonic && rep === 0 && bnd === 0 && cl === 0 && gr === 0 && col === 0 && bo === 0 && lp === 0 && bl === 0 && sw === 0 && psh === 0
   const parameterized = allZero
     ? { notes: baseNotes.map(([m, b]): [number, number] => [m, b]), straightNotes: baseNotes.map(([m, b]): [number, number] => [m, b]), guide: baseGuide, timed: [] }
     : parameterizeBridge({
@@ -966,10 +1244,14 @@ function buildWordlessSample({
           clarity: cl,
           grounding: gr,
           color: col,
+          ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
+          ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
+          ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
+          ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
           pull: 1.8 * (1 - 0.55 * cl),
           temperature: 0.12,
         },
-        melody: { bounce: bo, leap: lp, blue: bl, swing: sw, push: psh },
+        melody: { bounce: bo, leap: lp, blue: Math.max(bl, bnd), swing: sw, push: psh },
         random: wrongness(`composer:wordless${seedTag}`),
         minSwingBeats: ((tempo / 60) / 6) * 1.15,
       })
@@ -1099,9 +1381,31 @@ function buildWordlessSample({
       mode,
       part: partId,
       ending,
+      pattern: activePattern,
+      motif: activeMotif,
+      bend: bnd,
       profile: profileForBounce(bo).name,
       placement,
-      params: { clarity: cl, grounding: gr, color: col, lift: li, tension: ten, bounce: bo, leap: lp, blue: bl, swing: sw, push: psh, seed },
+      params: {
+        pattern: activePattern,
+        motif: activeMotif,
+        chordPace: chordPace !== undefined ? clamp01(chordPace) : undefined,
+        departure: departure !== undefined ? clamp01(departure) : undefined,
+        voicing: voicing !== undefined ? clamp01(voicing) : undefined,
+        clarity: cl,
+        grounding: gr,
+        color: col,
+        lift: li,
+        tension: ten,
+        bounce: bo,
+        leap: lp,
+        repeat: rep,
+        blue: bl,
+        bend: bnd,
+        swing: sw,
+        push: psh,
+        seed,
+      },
       voices: [
         { name: 'Lead (female)', body: 'female' as Singer, role: 'lead' as const, notes: leadNotes },
         ...choirBodies.map((voice, v) => ({
@@ -1160,6 +1464,11 @@ export async function bedsAnswer(
   const sharedOpts = {
     mode: options?.mode ?? 'aeolian',
     ending: options?.ending ?? (partId === undefined ? 'half' : asked?.ending ?? 'half'),
+    ...(options?.pattern !== undefined ? { pattern: options.pattern } : {}),
+    ...(options?.motif !== undefined ? { motif: options.motif } : {}),
+    ...(options?.chordPace !== undefined ? { chordPace: options.chordPace } : {}),
+    ...(options?.departure !== undefined ? { departure: options.departure } : {}),
+    ...(options?.voicing !== undefined ? { voicing: options.voicing } : {}),
     clarity: options?.clarity ?? 0,
     grounding: options?.grounding ?? 0,
     color: options?.color ?? 0,
@@ -1167,7 +1476,9 @@ export async function bedsAnswer(
     tension: options?.tension ?? 0,
     bounce: options?.bounce ?? 0,
     leap: options?.leap ?? 0,
+    repeat: options?.repeat ?? 0,
     blue: options?.blue ?? 0,
+    ...(options?.bend !== undefined ? { bend: options.bend } : {}),
     swing: options?.swing ?? 0,
     push: options?.push ?? 0,
     seed: options?.seed ?? 0,
@@ -1235,13 +1546,21 @@ export async function bedsAnswer(
           }),
         )
 
+  const radarPresetsWithPart = radarPresets.map((preset) => ({
+    ...preset,
+    part: (preset.ending === 'full' ? fullWritten : defaultWritten)?.id ?? activePart?.id ?? '',
+  }))
+
   return {
     tempo,
     kinds,
     parts: activeParts,
     bridgeBeats,
     modes: Object.keys(modes),
-    presets: presetsWithPart,
+    scaleFamilies,
+    patterns: [...patternIds],
+    motifs: [...motifIds],
+    presets: radarPresetsWithPart,
     guide: built?.guide,
     choir: built?.choir,
     ...(examples ? { examples } : {}),

@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 12
 kind: tide
 slug: chorus-leap

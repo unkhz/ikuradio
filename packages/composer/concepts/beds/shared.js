@@ -6,6 +6,91 @@ const pitchLetters = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
 const midiLabel = (midi) => `${pitchLetters[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`
 const romanFallback = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
 
+/**
+ * Renders a crisp, live 8-spoke SVG Axis Radar visualizing the current Song's
+ * coordinates across Pace, Departure, Voicing, Repeat, Leap, Groove, Choir, and Bend.
+ */
+function axisRadarSvg(state) {
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0))
+  const groove = Math.max(clamp01(state.bounce), clamp01(state.swing), clamp01(state.push))
+  const choir = Math.max(clamp01(state.lift), clamp01(state.tension))
+  const spokes = [
+    { label: 'Pace', value: clamp01(state.chordPace ?? 0.95) },
+    { label: 'Departure', value: clamp01(state.departure ?? 0) },
+    { label: 'Voicing', value: clamp01(state.voicing ?? state.color ?? 0) },
+    { label: 'Repeat', value: clamp01(state.repeat ?? 0) },
+    { label: 'Leap', value: clamp01(state.leap ?? 0) },
+    { label: 'Groove', value: groove },
+    { label: 'Choir', value: choir },
+    { label: 'Bend', value: clamp01(state.bend ?? state.blue ?? 0) },
+  ]
+  const width = 310
+  const height = 236
+  const cx = width / 2
+  const cy = height / 2
+  const radius = 76
+  const n = spokes.length
+  const angleOf = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n
+  const pt = (i, r) => [cx + Math.cos(angleOf(i)) * r, cy + Math.sin(angleOf(i)) * r]
+  const polyPoints = (vals) => vals.map((v, i) => pt(i, radius * (0.06 + 0.94 * v)).map((x) => x.toFixed(1)).join(',')).join(' ')
+
+  const rings = [0.25, 0.5, 0.75, 1].map((r) => {
+    const pts = spokes.map((_, i) => pt(i, radius * r).map((x) => x.toFixed(1)).join(',')).join(' ')
+    return svgElement('polygon', {
+      points: pts,
+      fill: 'none',
+      stroke: r === 1 ? '#363c52' : '#24293a',
+      'stroke-width': r === 1 ? 1.2 : 0.8,
+      'stroke-dasharray': r === 0.5 ? '2 2' : 'none',
+    })
+  })
+
+  const axes = spokes.map((s, i) => {
+    const [x2, y2] = pt(i, radius)
+    const [lx, ly] = pt(i, radius + 16)
+    const anchor = Math.abs(lx - cx) < 10 ? 'middle' : lx > cx ? 'start' : 'end'
+    return [
+      svgElement('line', { x1: cx, y1: cy, x2: x2.toFixed(1), y2: y2.toFixed(1), stroke: '#2a3044', 'stroke-width': 0.9 }),
+      svgElement('text', {
+        x: lx.toFixed(1),
+        y: (ly + 3.5).toFixed(1),
+        fill: s.value > 0.05 ? '#e9ecf5' : '#8b93ab',
+        'font-size': 10.5,
+        'font-weight': s.value > 0.5 ? '700' : '500',
+        'text-anchor': anchor,
+      }, s.label),
+    ]
+  }).flat()
+
+  const values = spokes.map((s) => s.value)
+  const dots = values.map((v, i) => {
+    const [x, y] = pt(i, radius * (0.06 + 0.94 * v))
+    return svgElement('circle', {
+      cx: x.toFixed(1),
+      cy: y.toFixed(1),
+      r: v > 0.05 ? 3.4 : 2.2,
+      fill: v > 0.05 ? '#46b8a8' : '#58607a',
+      stroke: '#0d1018',
+      'stroke-width': 1,
+    })
+  })
+
+  return svgElement(
+    'svg',
+    { viewBox: `0 0 ${width} ${height}`, class: 'axis-radar-svg', role: 'img', 'aria-label': '8-spoke Axis Radar' },
+    ...rings,
+    ...axes,
+    svgElement('polygon', {
+      points: polyPoints(values),
+      fill: 'rgba(70, 184, 168, 0.22)',
+      stroke: '#46b8a8',
+      'stroke-width': 2,
+      'stroke-linejoin': 'round',
+    }),
+    ...dots,
+  )
+}
+
 const coreFacetDocs = [
   {
     name: 'progression.clarity',

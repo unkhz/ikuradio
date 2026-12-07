@@ -8,12 +8,20 @@ import { checkEnvelope, checkNoise, validRange } from './tides.js'
 /** A Tide, all of it: its record's fields and words, what it moves, and its envelope. */
 export type TideFile = { slug: string; id: number; state: string; body: string } & Tide
 
-/** What a Tide may move: the parts of each Facet, and the settings of each. */
+/** What a Tide may move: the parts of each Facet (songWide permits omitting `part`), and the settings of each. */
 export const movable = {
-  melody: { parts: ['verse', 'chorus', 'bridge'], settings: ['ceiling', 'span', 'travel', 'bounce', 'leap', 'blue', 'swing', 'push'] },
-  progression: { parts: ['verse', 'chorus', 'bridge'], settings: ['clarity', 'grounding', 'color'] },
-  harmony: { parts: [], settings: ['lift', 'tension'] },
-  lyrics: { parts: ['verse', 'chorus'], settings: ['wordiness'] },
+  melody: {
+    parts: ['verse', 'chorus', 'bridge'],
+    songWide: true,
+    settings: ['ceiling', 'span', 'travel', 'bounce', 'leap', 'blue', 'swing', 'push', 'repeat', 'bend'],
+  },
+  progression: {
+    parts: ['verse', 'chorus', 'bridge'],
+    songWide: true,
+    settings: ['clarity', 'grounding', 'color', 'chordPace', 'departure', 'voicing'],
+  },
+  harmony: { parts: [], songWide: true, settings: ['lift', 'tension'] },
+  lyrics: { parts: ['verse', 'chorus'], songWide: false, settings: ['wordiness'] },
 } as const
 
 /** The fields of a tide.md, as its frontmatter and its body say them, with the envelope its actions.ts hands over. */
@@ -67,9 +75,12 @@ export function refuseTide(file: TideFile, others: readonly Pick<TideRecord, 'sl
   if (!Number.isInteger(file.id) || file.id < 1) return 'id: a whole number from 1'
   if (!['draft', 'active', 'retired'].includes(file.state)) return 'state: it is one of draft, active, retired'
   const moves = file.moves
-  const kind = moves && (movable as Record<string, { parts: readonly string[]; settings: readonly string[] }>)[moves.facet]
+  const kind = moves && (movable as Record<string, { parts: readonly string[]; songWide: boolean; settings: readonly string[] }>)[moves.facet]
   if (!kind) return `moves: a Tide moves ${Object.keys(movable).join(' or ')}`
-  if (kind.parts.length > 0 && (!moves.part || !kind.parts.includes(moves.part))) {
+  if (kind.parts.length > 0 && moves.part !== undefined && !kind.parts.includes(moves.part)) {
+    return `moves: the ${moves.facet} Facet has the parts ${kind.parts.join(', ')}`
+  }
+  if (kind.parts.length > 0 && !kind.songWide && !moves.part) {
     return `moves: the ${moves.facet} Facet has the parts ${kind.parts.join(', ')}`
   }
   if (kind.parts.length === 0 && moves.part !== undefined) {
@@ -91,7 +102,14 @@ export function refuseTide(file: TideFile, others: readonly Pick<TideRecord, 'sl
   const [lo, hi] = validRange[moves.setting as keyof typeof validRange]
   for (const field of ['min', 'max'] as const) if (file[field] < lo || file[field] > hi) return `${field}: the ${moves.setting} can be ${lo} to ${hi}`
   if (file.state === 'active') {
-    const twin = others.find((other) => other.slug !== file.slug && other.state === 'active' && other.moves.facet === moves.facet && other.moves.part === moves.part && other.moves.setting === moves.setting)
+    const twin = others.find(
+      (other) =>
+        other.slug !== file.slug &&
+        other.state === 'active' &&
+        other.moves.facet === moves.facet &&
+        other.moves.setting === moves.setting &&
+        (!other.moves.part || !moves.part || other.moves.part === moves.part),
+    )
     if (twin) return `moves: ${twin.slug} already moves the ${moves.setting}${moves.part ? ` of the ${moves.part}` : ''}: one Tide a setting a part`
   }
   return undefined

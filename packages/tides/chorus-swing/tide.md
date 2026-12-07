@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 20
 kind: tide
 slug: chorus-swing

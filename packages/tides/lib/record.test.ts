@@ -9,7 +9,7 @@ const files = records.map((record) => ({ record, md: readFileSync(join(record.di
 
 describe("every Tide's files", () => {
   it('are accepted, and are formatted as the files they are', () => {
-    expect(files).toHaveLength(22)
+    expect(files).toHaveLength(32)
     for (const { record, md, actions } of files) {
       const file = fileOf(md, record)
       expect(refuseTide(file, records)).toBeUndefined()

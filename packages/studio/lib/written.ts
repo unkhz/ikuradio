@@ -13,8 +13,11 @@ import {
   chordPitchClasses,
   composeGuide,
   degreeToMidi,
+  inflectMelody,
   isChromaticGuide,
+  keyFor,
   modes,
+  motifAnchorForLine,
   nearestDegree,
   standing,
   vocalRange,
@@ -22,7 +25,11 @@ import {
   writeOverGuide,
   writeOverGuideChromatic,
   type Key,
+  type ModeName,
+  type MotifId,
+  type NoteInflection,
   type Score,
+  type SectionRole,
   type Singer,
   type Syllables,
   type TimedSyllable,
@@ -33,11 +40,17 @@ import {
 export type Written = {
   /** The section's name, `verse:1`: where in the iteration the guide was composed. */
   section: string
+  /** Effective mode if overridden on this region. */
+  mode?: ModeName
   guide: TwoVoiceGuide
   /** The lead's pitches, one a syllable, in degrees of the Song's key (nearest degree when chromatic). */
   degrees: number[]
   /** Exact chromatic MIDI pitches when written over a chromatic, tonicized, or modulated guide. */
   midi?: number[]
+  /** Expressive blue-note microbend tags parallel to sounding syllables, when `bend > 0`. */
+  inflections?: (NoteInflection | null)[]
+  /** Expressive bend intensity (`0..1`) scaling `inflections`. */
+  bend?: number
   /** How far into its section the line begins, in beats at the Song's tempo: where its chords are found in the guide. */
   offset: number
   /** How many of its standing syllables there were, and how many stood on a tone of the guide's chord. */
@@ -137,6 +150,10 @@ export function standingOnChord(
 export type Unwritten = {
   name: string
   ending: 'half' | 'full'
+  /** Optional explicit per-region mode override (for hybrid/electronic Arrangements). */
+  mode?: ModeName
+  /** Optional dramatic role (`main`, `bridge`, `pre-chorus`) for idiomatic pattern turnarounds. */
+  role?: SectionRole
   /** The section's own tempo in beats a minute, when it differs from the Song's. */
   bpm?: number
   lines: { key: string; index: number; fitted: Fitted }[]
@@ -144,8 +161,20 @@ export type Unwritten = {
   progression?: UsedProgression
   /** If the following section modulates to another key shift (semitones), pivot into it at the end of this section. */
   nextShift?: number
-  /** How high, bouncy, hooky, blue, swung, and pushed its melody is: the writer's own, unless its part's melody says otherwise. */
-  melody?: { ceiling: number; span: number; travel: number; bounce?: number; leap?: number; blue?: number; swing?: number; push?: number }
+  /** How high, bouncy, hooky, blue, swung, pushed, repetitive, and bent its melody is. */
+  melody?: {
+    ceiling: number
+    span: number
+    travel: number
+    bounce?: number
+    leap?: number
+    blue?: number
+    swing?: number
+    push?: number
+    motif?: MotifId
+    repeat?: number
+    bend?: number
+  }
 }
 
 /**
@@ -184,7 +213,17 @@ export function writeSections({
   const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, lead.key) - degreeToMidi(b, lead.key))
   const written = new Map<string, Written>()
   const shared = new Map<string, TwoVoiceGuide>()
-  for (const { name, ending, bpm: ownBpm, lines, progression, nextShift, melody } of sections) {
+  for (const { name, ending, mode: regionMode, role, bpm: ownBpm, lines, progression, nextShift, melody } of sections) {
+    const activeMode: ModeName = regionMode ?? mode
+    const sectionLeadKey = regionMode ? keyFor(lead.body, regionMode) : lead.key
+    const [sectionLow, sectionHigh] = regionMode ? compass(sectionLeadKey, lead.body) : [low, high]
+    const sectionLowMidi = Math.max(vocalRange[lead.body][0], degreeToMidi(sectionLow, sectionLeadKey))
+    const sectionHighMidi = Math.min(vocalRange[lead.body][1], degreeToMidi(sectionHigh, sectionLeadKey))
+    const sectionSemitones = regionMode
+      ? (a: number, b: number) => Math.abs(degreeToMidi(a, sectionLeadKey) - degreeToMidi(b, sectionLeadKey))
+      : semitones
+    const sectionRole: SectionRole =
+      role ?? (name.startsWith('pre-chorus') ? 'pre-chorus' : name.startsWith('bridge') ? 'bridge' : 'main')
     const sectionBpm = ownBpm ?? bpm
     const timed: TimedSyllable[][] = []
     const offsets: number[] = []
@@ -194,59 +233,92 @@ export function writeSections({
       timed.push(timedLine(fitted, beats, sectionBpm))
       beats += beatsOf(fitted, sectionBpm)
     }
-    const same = `${sectionBpm}|${ending}|${JSON.stringify(progression ?? null)}|${nextShift ?? 'none'}|${lines.map(({ key }) => key).join('|')}`
+    const same = `${activeMode}|${sectionRole}|${sectionBpm}|${ending}|${JSON.stringify(progression ?? null)}|${nextShift ?? 'none'}|${lines.map(({ key }) => key).join('|')}`
     const guide =
       shared.get(same) ??
       composeGuide({
         syllables: timed.flat(),
         beats,
         bpm: sectionBpm,
-        mode: modes[mode],
+        mode: modes[activeMode],
         ending,
+        role: sectionRole,
         random: wrongness(`guide:${iteration}:${name}`),
         previous: [...before.values()].find((w) => w.section === name)?.guide,
         progression,
         ...(nextShift !== undefined ? { nextShift } : {}),
       })
     shared.set(same, guide)
-    const chromatic = isChromaticGuide(guide) || (melody?.blue ?? 0) > 0
+    const effectiveBend = Math.max(melody?.bend ?? 0, melody?.blue ?? 0)
+    const activeMotif: MotifId = melody?.motif ?? 'free'
+    const chromatic =
+      isChromaticGuide(guide) ||
+      effectiveBend > 0 ||
+      activeMotif !== 'free' ||
+      modes[activeMode].length !== 7
     let from: number | undefined
     let fromMidi: number | undefined
+    const sectionWrittenMidi: number[][] = []
     for (const [i, { key, index }] of lines.entries()) {
       const already = written.get(key)
       if (already || !timed[i]!.length) {
         if (already) {
           from = already.degrees.at(-1) ?? from
-          fromMidi = already.midi?.at(-1) ?? (already.degrees.length ? degreeToMidi(already.degrees.at(-1)!, lead.key) : fromMidi)
+          const alreadyMidi = already.midi ?? already.degrees.map((d) => degreeToMidi(d, sectionLeadKey))
+          fromMidi = alreadyMidi.at(-1) ?? fromMidi
+          sectionWrittenMidi.push(alreadyMidi)
+        } else {
+          sectionWrittenMidi.push([])
         }
         continue
       }
       if (chromatic) {
         const prev = before.get(`${name}:${index}`)
-        const previousMidi = prev?.midi ?? prev?.degrees.map((d) => degreeToMidi(d, lead.key))
+        const previousMidi = prev?.midi ?? prev?.degrees.map((d) => degreeToMidi(d, sectionLeadKey))
+        const motifAnchor =
+          activeMotif !== 'free'
+            ? motifAnchorForLine({
+                motif: activeMotif,
+                lineIndex: i,
+                writtenLines: sectionWrittenMidi,
+                targetCount: timed[i]!.length,
+                repeat: melody?.repeat ?? 0.75,
+                departure: progression?.departure ?? 0,
+              })
+            : { anchorWeight: 0 }
         const midi = writeOverGuideChromatic({
           syllables: timed[i]!,
           guide,
-          mode: modes[mode],
-          tonic: lead.key.tonic,
-          lowMidi,
-          highMidi,
+          mode: modes[activeMode],
+          tonic: sectionLeadKey.tonic,
+          lowMidi: sectionLowMidi,
+          highMidi: sectionHighMidi,
           random: wrongness(`melody:${iteration}:${key}`),
           fromMidi,
           closes: i === lines.length - 1,
           previousMidi,
+          ...(motifAnchor.anchorMidi ? { anchorMidi: motifAnchor.anchorMidi, anchorWeight: motifAnchor.anchorWeight } : {}),
           sprinkle,
           pull,
           ...melody,
+          blue: effectiveBend,
+          departure: progression?.departure ?? 0,
         })
-        const degrees = midi.map((m) => nearestDegree(m, lead.key))
+        const inflections =
+          effectiveBend > 0.08
+            ? inflectMelody({ midi, syllables: timed[i]!, guide, tonic: sectionLeadKey.tonic, bend: effectiveBend })
+            : undefined
+        const degrees = midi.map((m) => nearestDegree(m, sectionLeadKey))
+        sectionWrittenMidi.push(midi)
         written.set(key, {
           section: name,
+          ...(regionMode ? { mode: regionMode } : {}),
           guide,
           degrees,
           midi,
+          ...(inflections?.some(Boolean) ? { inflections, bend: effectiveBend } : {}),
           offset: offsets[i]!,
-          ...standingOnChord(timed[i]!, degrees, guide, { midi, mode: modes[mode], tonic: lead.key.tonic }),
+          ...standingOnChord(timed[i]!, degrees, guide, { midi, mode: modes[activeMode], tonic: sectionLeadKey.tonic }),
           run: longestRun(midi),
           ...(progression ? { progression } : {}),
         })
@@ -256,10 +328,10 @@ export function writeSections({
         const degrees = writeOverGuide({
           syllables: timed[i]!,
           guide,
-          low,
-          high,
+          low: sectionLow,
+          high: sectionHigh,
           random: wrongness(`melody:${iteration}:${key}`),
-          semitones,
+          semitones: sectionSemitones,
           from,
           closes: i === lines.length - 1,
           previous: before.get(`${name}:${index}`)?.degrees,
@@ -267,8 +339,10 @@ export function writeSections({
           pull,
           ...melody,
         })
+        sectionWrittenMidi.push(degrees.map((d) => degreeToMidi(d, sectionLeadKey)))
         written.set(key, {
           section: name,
+          ...(regionMode ? { mode: regionMode } : {}),
           guide,
           degrees,
           offset: offsets[i]!,
@@ -277,7 +351,7 @@ export function writeSections({
           ...(progression ? { progression } : {}),
         })
         from = degrees.at(-1)
-        fromMidi = from !== undefined ? degreeToMidi(from, lead.key) : undefined
+        fromMidi = from !== undefined ? degreeToMidi(from, sectionLeadKey) : undefined
       }
     }
   }
@@ -291,9 +365,28 @@ export function sungAs(score: Score, degrees: readonly number[], key: Key): Scor
   return { ...score, notes: score.notes.map(([midi, beats]): [number, number] => [midi > 0 ? degreeToMidi(degrees[k++]!, key) : midi, beats]) }
 }
 
-/** A score given exact chromatic MIDI pitches, one a sounding note; unchanged if they do not match its notes. */
-export function sungMidi(score: Score, pitches: readonly number[]): Score {
+/** A score given exact chromatic MIDI pitches (and optional expressive inflections), one a sounding note; unchanged if they do not match its notes. */
+export function sungMidi(
+  score: Score,
+  pitches: readonly number[],
+  inflections?: readonly (NoteInflection | null)[],
+  bend?: number,
+): Score {
   if (score.notes.filter(([midi]) => midi > 0).length !== pitches.length) return score
   let k = 0
-  return { ...score, notes: score.notes.map(([midi, beats]): [number, number] => [midi > 0 ? pitches[k++]! : midi, beats]) }
+  const alignedInflections: (NoteInflection | null)[] | undefined = inflections?.length ? [] : undefined
+  const notes = score.notes.map(([midi, beats]): [number, number] => {
+    if (midi > 0) {
+      const idx = k++
+      if (alignedInflections) alignedInflections.push(inflections![idx] ?? null)
+      return [pitches[idx]!, beats]
+    }
+    if (alignedInflections) alignedInflections.push(null)
+    return [midi, beats]
+  })
+  return {
+    ...score,
+    notes,
+    ...(alignedInflections?.some(Boolean) && (bend ?? 0) > 0.08 ? { inflections: alignedInflections, bend } : {}),
+  }
 }

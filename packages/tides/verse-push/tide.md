@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 21
 kind: tide
 slug: verse-push

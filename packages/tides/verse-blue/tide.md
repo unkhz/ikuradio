@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 17
 kind: tide
 slug: verse-blue

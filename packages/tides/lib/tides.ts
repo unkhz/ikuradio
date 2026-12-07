@@ -12,10 +12,18 @@ import { fileURLToPath } from 'node:url'
 import type { Settings } from 'perspectives'
 import { readAt, wanderAt, type Envelope, type Phase } from './envelope.js'
 
-/** The numeric settings a Tide may move, each on its Facet (and part, for part-scoped Facets). */
+/** The numeric settings a Tide may move, either Song-wide (`part` omitted) or on one part. */
 export type Moves =
-  | { facet: 'melody'; part: 'verse' | 'chorus' | 'bridge'; setting: 'ceiling' | 'span' | 'travel' | 'bounce' | 'leap' | 'blue' | 'swing' | 'push' }
-  | { facet: 'progression'; part: 'verse' | 'chorus' | 'bridge'; setting: 'clarity' | 'grounding' | 'color' }
+  | {
+      facet: 'melody'
+      part?: 'verse' | 'chorus' | 'bridge'
+      setting: 'ceiling' | 'span' | 'travel' | 'bounce' | 'leap' | 'blue' | 'swing' | 'push' | 'repeat' | 'bend'
+    }
+  | {
+      facet: 'progression'
+      part?: 'verse' | 'chorus' | 'bridge'
+      setting: 'clarity' | 'grounding' | 'color' | 'chordPace' | 'departure' | 'voicing'
+    }
   | { facet: 'harmony'; part?: undefined; setting: 'lift' | 'tension' }
   | { facet: 'lyrics'; part: 'verse' | 'chorus'; setting: 'wordiness' }
 
@@ -32,9 +40,14 @@ export const validRange: Record<Moves['setting'], readonly [number, number]> = {
   blue: [0, 1],
   swing: [0, 1],
   push: [0, 1],
+  repeat: [0, 1],
+  bend: [0, 1],
   clarity: [0, 1],
   grounding: [0, 1],
   color: [0, 1],
+  chordPace: [0, 1],
+  departure: [0, 1],
+  voicing: [0, 1],
   lift: [0, 1],
   tension: [0, 1],
   wordiness: [0, 1],
@@ -114,7 +127,12 @@ export async function readTides(home = tidesHome): Promise<TideRecord[]> {
   found.sort((a, b) => a.slug.localeCompare(b.slug))
   const active = found.filter((t) => t.state === 'active')
   for (const [i, t] of active.entries()) {
-    const twin = active.slice(0, i).find((u) => u.moves.facet === t.moves.facet && u.moves.part === t.moves.part && u.moves.setting === t.moves.setting)
+    const twin = active.slice(0, i).find(
+      (u) =>
+        u.moves.facet === t.moves.facet &&
+        u.moves.setting === t.moves.setting &&
+        (!u.moves.part || !t.moves.part || u.moves.part === t.moves.part),
+    )
     if (twin) throw new Error(`${t.slug} and ${twin.slug} both move ${t.moves.facet}.${t.moves.setting}${t.moves.part ? ` in the ${t.moves.part}` : ''}: one Tide a setting a part`)
   }
   return found
@@ -181,7 +199,13 @@ export function applyTides(
     const { facet, part, setting } = t.moves
     const value = Math.round(reading.value * 1000) / 1000
     if (part) {
-      ;((next[facet] as Record<string, Record<string, number>>)[part] ??= {})[setting] = value
+      ;((next[facet] as unknown as Record<string, Record<string, number>>)[part] ??= {})[setting] = value
+    } else if (facet === 'melody' || facet === 'progression') {
+      // Song-wide style Tide: moves verse, chorus, and bridge together as one coherent band!
+      const target = next[facet] as unknown as Record<string, Record<string, number>>
+      for (const p of ['verse', 'chorus', 'bridge'] as const) {
+        ;(target[p] ??= {})[setting] = value
+      }
     } else {
       ;(next[facet] as Record<string, unknown>)[setting] = value
     }

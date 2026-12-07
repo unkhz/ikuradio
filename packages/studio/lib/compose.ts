@@ -154,6 +154,9 @@ export function blendWordiness(tide: number, regional?: number): number {
   return Math.min(1, Math.max(0, tide + (regional - 0.5) * 0.8))
 }
 
+const numOf = (v: number | string | undefined): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : undefined
+
 /**
  * Builds `ExtraPartAsk` entries for any written or spoken region in `pass` whose
  * root field is not one of the five classic `Lyrics` fields.
@@ -181,7 +184,7 @@ export function extraPartsFor(
     const part = parts.get(instance.part)
     if (!part || (part.words !== 'written' && part.words !== 'spoken')) continue
     seen.add(field)
-    const lines = Math.max(1, Math.round(instance.parameters?.lines ?? part.lines ?? (part.words === 'spoken' ? 2 : 4)))
+    const lines = Math.max(1, Math.round(numOf(instance.parameters?.lines) ?? part.lines ?? (part.words === 'spoken' ? 2 : 4)))
     if (part.words === 'spoken') {
       asks.push({
         name: field,
@@ -194,9 +197,9 @@ export function extraPartsFor(
     }
     const raw = tempi[i]
     const bpm = typeof raw === 'number' ? raw : moodTempo
-    const wordiness = blendWordiness(lyrics.verse.wordiness, instance.parameters?.wordiness)
-    const effectiveBounce = instance.parameters?.bounce ?? melody.verse.bounce ?? 0
-    const effectivePush = instance.parameters?.push ?? melody.verse.push ?? 0
+    const wordiness = blendWordiness(lyrics.verse.wordiness, numOf(instance.parameters?.wordiness))
+    const effectiveBounce = numOf(instance.parameters?.bounce) ?? melody.verse.bounce ?? 0
+    const effectivePush = numOf(instance.parameters?.push) ?? melody.verse.push ?? 0
     const basePhrases = part.phrases(sung, { iteration: 1n, last: false })
     const phrases = (effectiveBounce > 0 || effectivePush > 0) && basePhrases.length ? shapePhrases(basePhrases, effectiveBounce, effectivePush) : basePhrases
     const k = spacing(bpm, rate)
@@ -258,11 +261,11 @@ export function fieldOverrides(arrangement: Arrangement, pass: number, moodTempo
     if (!rawField || !classicFields.has(rawField)) continue
     const field = rawField as keyof Lyrics
     const current = (found[field] ??= {})
-    const w = instance.parameters?.wordiness
+    const w = numOf(instance.parameters?.wordiness)
     if (w !== undefined && current.wordiness === undefined) current.wordiness = w
-    const b = instance.parameters?.bounce
+    const b = numOf(instance.parameters?.bounce)
     if (b !== undefined && current.bounce === undefined) current.bounce = b
-    const p = instance.parameters?.push
+    const p = numOf(instance.parameters?.push)
     if (p !== undefined && current.push === undefined) current.push = p
     const raw = tempi[i]
     const bpm = raw === 'mood' ? moodTempo : raw

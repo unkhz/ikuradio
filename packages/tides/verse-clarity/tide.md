@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 5
 kind: tide
 slug: verse-clarity

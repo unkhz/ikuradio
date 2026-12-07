@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 8
 kind: tide
 slug: chorus-grounding

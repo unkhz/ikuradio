@@ -1,5 +1,5 @@
 ---
-state: active
+state: retired
 id: 10
 kind: tide
 slug: chorus-bounce

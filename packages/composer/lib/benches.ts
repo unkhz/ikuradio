@@ -2,7 +2,7 @@
 // see what comes out. Nothing on a bench is saved, and nothing here is a rule of its own: each bench is the Learn page's own answer, asked for other
 // inputs, so that at the sample values it is exactly that page's drawing. The server runs no MusicGen and asks no mind.
 
-import { degreeToMidi, firstTune, keyFor, modes, pitchNames, profileForBounce, shapePhrase, shapePhrases, spacing, type ModeName } from 'melody'
+import { degreeToMidi, firstTune, keyFor, modes, motifIds, patternIds, pitchNames, profileForBounce, shapePhrase, shapePhrases, spacing, type ModeName, type MotifId, type PatternId } from 'melody'
 import type { PartRecord } from 'parts'
 import { ageLine, bedsAnswer, fittedLine, songAnswer, syllablesOf, tuneAnswer, wordsOf } from './making.js'
 import { moodAnswer } from './shaping.js'
@@ -85,11 +85,16 @@ export const benches: Record<string, (input: Input, context: { records: readonly
     return { count, typed: { text, syllables: syllablesOf(words), rough: words.some((word) => word.rough), words } }
   },
 
-  // the guide & real 3-voice choir a part's lines would make across all 10 continuous harmony/melody parameters (no MusicGen)
+  // the guide & real 3-voice choir a part's lines would make across the Axis Radar & modes (no MusicGen)
   beds: (input, { records, arrangementsDir, tempo }) =>
     bedsAnswer(records, arrangementsDir, number(input.tempo, tempo, 20, 300), typeof input.part === 'string' ? input.part : undefined, {
       mode: (typeof input.mode === 'string' && input.mode in modes ? input.mode : 'aeolian') as ModeName,
       ending: input.ending === 'full' || input.ending === 'half' ? input.ending : undefined,
+      pattern: typeof input.pattern === 'string' && (patternIds as readonly string[]).includes(input.pattern) ? (input.pattern as PatternId) : undefined,
+      motif: typeof input.motif === 'string' && (motifIds as readonly string[]).includes(input.motif) ? (input.motif as MotifId) : undefined,
+      ...(input.chordPace !== undefined ? { chordPace: number(input.chordPace, 0.95, 0, 1) } : {}),
+      ...(input.departure !== undefined ? { departure: number(input.departure, 0, 0, 1) } : {}),
+      ...(input.voicing !== undefined ? { voicing: number(input.voicing, 0, 0, 1) } : {}),
       clarity: number(input.clarity, 0, 0, 1),
       grounding: number(input.grounding, 0, 0, 1),
       color: number(input.color, 0, 0, 1),
@@ -97,7 +102,9 @@ export const benches: Record<string, (input: Input, context: { records: readonly
       tension: number(input.tension, 0, 0, 1),
       bounce: number(input.bounce, 0, 0, 1),
       leap: number(input.leap, 0, 0, 1),
+      repeat: number(input.repeat, 0, 0, 1),
       blue: number(input.blue, 0, 0, 1),
+      ...(input.bend !== undefined ? { bend: number(input.bend, 0, 0, 1) } : {}),
       swing: number(input.swing, 0, 0, 1),
       push: number(input.push, 0, 0, 1),
       seed: Math.floor(number(input.seed, 0, 0, 10000)),
