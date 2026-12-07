@@ -8,11 +8,14 @@ slug: simple-forms-and-axis-radar
 ---
 # Simple Forms, Real Modes, and the Axis Radar
 
-The song was born with sixteenth-century rules: seven-note modes, two-voice counterpoint, word-driven chord changes, and through-composed stepwise melodies. Those rules give a rich, serious sound, and then we bolted ten continuous axes on top (`clarity`, `grounding`, `color`, `lift`, `tension`, `bounce`, `leap`, `blue`, `swing`, `push`) without a unified plan for the space they carve out.
+The song was born with sixteenth-century rules: seven-note modes, two-voice counterpoint, word-driven chord changes, and through-composed stepwise melodies. Those rules give a rich, serious sound, and then we bolted ten continuous axes on top (`clarity`, `grounding`, `color`, `lift`, `tension`, `bounce`, `leap`, `blue`, `swing`, `push`) without a unified plan for the space they carve out — and with separate `verse-*` and `chorus-*` Tides drifting out of phase on stylistic axes.
 
-The result exposed a deep blind spot: **simplicity is missing from the radar**. The sixteenth-century engine cannot produce a dead-simple blues like Muddy Waters' *Kind Hearted Woman Blues*, a traditional children's song like *Hämä-hämä-häkki*, or a clean modern four-chord pop song. Putting chorale and blues/jazz on the same `color` axis only produces busier harmony — even our diatonic paths are extreme by jazz standards. In *Kind Hearted Woman*, the chords hold a single dead-simple cycle (`I7 — IV7 — V7`), the melody repeats the same call across bars, and the richness lives in the singer's microbends, blue notes, and pocket — not in twelve chord changes per verse.
+The result exposed two structural problems:
 
-This plan retrofits a clear **Axis Radar** over the existing axes, separates **structural simplicity** from **ornament and departure**, promotes pentatonic, hexatonic, altered minor, and chromatic scales to first-class **modes**, introduces **per-part cyclic chord templates and harmonic pace**, adds **melodic motif repetition and intentional blue-note microbends**, and commits **reproducible `.mp3` reference samples** in git so every step can be judged by ear.
+1. **Simplicity is missing from the radar.** The sixteenth-century engine cannot produce a dead-simple blues like Muddy Waters' *Kind Hearted Woman Blues*, a traditional children's song like *Hämä-hämä-häkki*, or a clean modern four-chord pop song. Putting chorale and blues/jazz on the same `color` axis only produces busier harmony — even our diatonic paths are extreme by jazz standards.
+2. **A Song must stay one song unless a hybrid switch is explicitly asked for.** Giving `verse` and `chorus` independent out-of-phase style Tides (`swing`, `color`, `blue`) makes a Song sound like two unrelated songs spliced together. Traditional music has one band and one musical world, with the **Arrangement** providing the story arc (*tarinan kaari*). Electronic and hybrid music (such as an ambient verse dropping into a syncopated jungle/breakbeat chorus) *does* want drastic switches between parts — so drastic switches should be **explicit opt-in overrides**, never accidental Tide drift.
+
+This plan establishes a clean **Song-wide musical identity + Arrangement story arc + explicit opt-in override** model, retrofits a unified **Axis Radar**, promotes pentatonic, hexatonic, altered minor, and chromatic scales to first-class **modes**, introduces **cyclic chord templates and harmonic pace**, adds **melodic motif repetition and intentional blue-note microbends**, and includes **11 reproducible `.mp3` reference samples** right in git so every direction can be judged by ear.
 
 ---
 
@@ -28,50 +31,68 @@ Five structural assumptions currently block simple music across `packages/melody
 
 ---
 
+## Clean Ownership: Song Identity vs. Story Arc (*tarinan kaari*) vs. Explicit Overrides
+
+We do **not** invent a second form/arc system alongside Arrangements. Each layer owns one clear responsibility:
+
+1. **Part definitions (`packages/parts/<id>/part.ts`) — style-agnostic mechanics only.**
+   A `verse`, `chorus`, `pre-chorus`, `bridge`, `refrain`, `outro`, `interlude`, or `flow` defines only its structural mechanics (words vs. wordless, line count, base rhythm). Parts never hardcode blues, pop, or chorale.
+2. **Song identity (default for the whole Song) — one coherent band & musical world.**
+   A Song chooses **one** `mode`, **one** harmonic `pattern` (`drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, `free`), **one** micro-`motif` feel (`aab`, `aabb`, `abab`, `riff`, `free`), and **Song-wide style Tides** (`chordPace`, `departure`, `voicing`, `grounding`, `repeat`, `swing`, `push`, `bend`). Every section of a traditional Song inherits this same world — never jumping genres between verse and chorus.
+   *(Bridges and pre-choruses stay inside the same Song world while taking their natural dramatic role: pre-chorus builds to an open `V` cadence; bridge takes a brief idiomatic turnaround/lift like `IV–V` or `IV7–V7` before resolving home.)*
+3. **Arrangement (*tarinan kaari*) — the macro story arc & dynamics.**
+   Existing Arrangements (`the-song`, `the-ascent`, `the-nocturne`, `the-clockwork`, `the-long-breath`, `the-triptych`, `the-cypher`, and all 5 Joulu Arrangements) already own the story arc through region order, `wordiness`, `ceiling`, `travel`, `tempo` turns, and track dynamics (`solo → duet → choir`, reverb, drums). Dynamic arc Tides (`ceiling`, `wordiness`, choir `lift`) remain per-role (`verse` vs. `chorus`) because quiet intimate verse → lifted full chorus is how traditional songs breathe.
+4. **Explicit opt-in region overrides (for electronic / hybrid music).**
+   Normally every region in an Arrangement follows the Song's identity. When an Arrangement (or an explicit Contrast Perspective like `progression-chromatic-bridges`) *wants* a drastic stylistic switch — e.g. an ambient `dorian` `drone` verse dropping into a syncopated `shuttle` jungle/breakbeat chorus — it sets an **explicit override** on that region's `instance.parameters` (any subset of `mode`, `pattern`, `motif`, `chordPace`, `departure`, `voicing`, `grounding`, `repeat`, `bounce`, `swing`, `push`, `bend`). Traditional songs never drift into accidental genre switches; hybrid electronic arrangements can drop as hard as they want.
+
+```
+Song Identity (Mode + Pattern + Motif + Song-wide style Tides)
+  → Role Dynamic Arc (per-role Tides: ceiling, wordiness, choir lift; bridge/pre-chorus role cadence)
+  → Explicit Opt-in Override (optional Arrangement instance.parameters or Contrast Perspective)
+```
+
+---
+
 ## The Axis Radar
 
-Rather than accumulating ad-hoc sliders, the song's musical space is split cleanly into two layers:
+### Layer 1 — Song-Wide Discrete Identity (Overridable Explicitly Per Region)
 
-1. **Discrete musical identity (the skeleton):** the **Mode / Scale**, the **Chord Pattern** per part, and the **Motif Form** per part.
-2. **The continuous Axis Radar (`0..1`):** orthogonal axes controlling how simply or adventurously that skeleton is played, voiced, phrased, and inflected.
-
-### Layer 1 — Discrete Musical Identity
-
-| Dimension | Scope | Values | Musical role |
+| Dimension | Default Scope | Values | Musical role |
 |---|---|---|---|
-| **`mode`** | Song (or part override) | 5-, 6-, 7-, 8-, and 12-note scales (see *Modes & Scales* below) | Melodic pitch vocabulary and natural harmonic backing |
-| **`pattern`** | Per part (`verse`, `chorus`, `bridge`, …) | `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, `free` | Underlying cyclic chord form (or `free` through-composed counterpoint) |
-| **`motif`** | Per part | `free`, `aab`, `aabb`, `abab`, `riff` | Structural melodic repetition across lines within a section |
+| **`mode`** | Song-wide (optional region override) | 18 scales across 5, 6, 7, 8, and 12 notes (see *Modes & Scales*) | Melodic pitch vocabulary and natural harmonic backing |
+| **`pattern`** | Song-wide (optional region override) | `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, `free` | Cyclic chord pattern inside each section (or `free` through-composed counterpoint) |
+| **`motif`** | Song-wide (optional region override) | `free`, `aab`, `aabb`, `abab`, `riff` | Line-to-line melodic repetition inside a 4-line section |
 
-### Layer 2 — The 8-Spoke Axis Radar (and audit of existing axes)
+### Layer 2 — The 8-Spoke Axis Radar (and Audit of Existing Axes)
 
-Every existing continuous axis added in `packages/tides`, `packages/perspectives/lib/facets.ts`, and `packages/composer` is accounted for here:
+Every continuous axis currently in `packages/tides`, `packages/perspectives/lib/facets.ts`, and `packages/composer` is mapped cleanly here. Note that harmonic pace is named **`chordPace`** so it never collides with `the-cypher`'s `flow` `pace` (rap speech rate).
 
-| Radar Spoke | Underlying Setting(s) | `0.0` (Simple / Restrained) | `1.0` (Complex / Expressive) | Status vs. Today |
+| Radar Spoke | Setting(s) & Tide Scope | `0.0` (Simple / Restrained) | `1.0` (Complex / Expressive) | Status vs. Today |
 |---|---|---|---|---|
-| **1. Harmonic Pace** | `progression.*.pace` | Static 2–4 bar holds on a bar grid | Rapid half-bar or word-stress-driven changes | **New.** Replaces forced word-stress `changePoints` when `< 0.85`. |
-| **2. Harmonic Departure** | `progression.*.departure` | Strictly obeys the chosen `pattern` (3 chords stay 3 chords) | Jazz/classical pattern-breaking: secondary dominants, `ii–V`, quick-fours, tritone subs, reharmonizations | **Split out of `color` + subsumes `clarity`.** (`clarity` remains supported as an alias/bridge when `pattern === 'free'`.) |
-| **3. Chord Voicing** | `progression.*.voicing` (with `grounding`) | Bare root-position triads / power fifths (`grounding = 1`) or plain chorale triads (`grounding = 0`) | Dominant 7ths (`0.4–0.5` for blues `I7/IV7/V7`) up to `maj9` / `min9` / `m7b5` shells (`1.0`) | **Split out of `color`.** `grounding` stays as bass/inversion directness (`0` contrapuntal inversions → `1` rooted groove bass). |
-| **4. Melodic Simplicity / Repeat** | `melody.*.repeat` | Through-composed classical lines; anti-repetition active (`sameAgain` penalized) | Blues recitation & nursery hooks; repeated pitches welcome, tight `AAB`/`AABB`/`riff` fidelity | **New.** Unlocks blues hollers, children's songs, and catchy pop verses. |
-| **5. Melodic Leap** | `melody.*.leap` | Stepwise legato motion | Wide triad leaps, octave jumps, bold hooks | **Existing** (`verse-leap`, `chorus-leap`). |
-| **6. Groove** | `melody.*.bounce`, `swing`, `push` | Straight, square, hymn-like phrasing | Bouncy dotted/fanfare rhythm, triplet swing (`67/33`), and `&`-of-2 / `&`-of-4 anticipations | **Existing** (`*-bounce`, `*-swing`, `*-push`). Granular sliders stay in `/beds/`; summarized cleanly on the radar. |
-| **7. Choir** | `harmony.lift`, `harmony.tension` | Voices below lead in consonant 3rds/5ths/6ths | Lifted voices above lead with 7th/9th color shells | **Existing** (`harmony-lift`, `harmony-tension`). |
-| **8. Expressive Bend** | `melody.*.blue` (extended with `bend`) | Pure 12-TET pitches, zero intentional microbends | Authentic blue-note rubs + Chimera microtonal scoops (`+35–60¢` on `b3`), `b5` cries, and phrase fall-offs | **Refined existing** (`verse-blue`, `chorus-blue`). Pentatonic pitch selection moves to `mode`; `blue`/`bend` drives rubs + microbends. |
+| **1. Harmonic Pace** | `progression.chordPace` *(Song-wide Tide)* | Static 2–4 bar holds on a bar grid | Rapid half-bar or word-stress-driven changes | **New.** Replaces forced word-stress `changePoints` when `< 0.85`. |
+| **2. Harmonic Departure** | `progression.departure` *(Song-wide Tide)* | Strictly obeys the chosen `pattern` (3 chords stay 3 chords) | Jazz/classical pattern-breaking: secondary dominants, `ii–V`, quick-fours, tritone subs, reharmonizations | **Split out of `color` + subsumes `clarity`.** (`clarity` remains supported as a backwards-compatible alias when `pattern === 'free'`.) |
+| **3. Chord Voicing** | `progression.voicing` + `grounding` *(Song-wide Tides)* | Bare root-position triads (`grounding = 1`) or plain chorale triads (`grounding = 0`) | Dominant 7ths (`0.4–0.5` for blues `I7/IV7/V7`) up to `maj9` / `min9` / `m7b5` shells (`1.0`) | **Split out of `color`.** Unifies `verse-grounding`/`chorus-grounding` into Song-wide default. |
+| **4. Melodic Repeat** | `melody.repeat` *(Song-wide Tide)* | Through-composed classical lines; anti-repetition active (`sameAgain` penalized) | Blues recitation & nursery hooks; repeated pitches welcome, tight `AAB`/`AABB`/`riff` fidelity | **New.** Unlocks blues hollers, children's songs, and catchy pop hooks. |
+| **5. Melodic Leap** | `melody.leap` *(Song-wide Tide)* | Stepwise legato motion | Wide triad leaps, octave jumps, bold hooks | **Consolidated** from `verse-leap`/`chorus-leap` (per-region override still available). |
+| **6. Groove** | `melody.bounce`, `swing`, `push` *(Song-wide Tides)* | Straight, square, hymn-like phrasing | Bouncy dotted/fanfare rhythm, triplet swing (`67/33`), and `&`-of-2 / `&`-of-4 anticipations | **Consolidated** to Song-wide by default so verse & chorus share one pocket (explicit drop override available). |
+| **7. Choir** | `harmony.lift`, `harmony.tension` *(Dynamic arc / Song-wide)* | Voices below lead in consonant 3rds/5ths/6ths | Lifted voices above lead with 7th/9th color shells | **Existing** (`harmony-lift`, `harmony-tension`). |
+| **8. Expressive Bend** | `melody.blue` / `bend` *(Song-wide Tide)* | Pure 12-TET pitches, zero intentional microbends | Authentic blue-note rubs + Chimera microtonal scoops (`+35–60¢` on `b3`), `b5` cries, and phrase fall-offs | **Consolidated & refined** from `verse-blue`/`chorus-blue`. Pentatonic pitch selection moves to `mode`; `bend` drives rubs + microbends. |
 
-*(Existing tessitura and lyric Tides — `melody.*.ceiling`, `span`, `travel`, and `lyrics.*.wordiness` — remain untouched and orthogonal to the harmonic/idiomatic radar.)*
+*(Dynamic-arc Tides — `verse-ceiling` / `chorus-ceiling`, `verse-wordiness` / `chorus-wordiness`, `span`, `travel` — stay per-role so quiet verse → soaring chorus works automatically across every Arrangement.)*
 
 ### Genre Coordinates on the Radar
 
-| Archetype | `mode` | `pattern` | `motif` | `pace` | `departure` | `voicing` | `grounding` | `repeat` | `swing` / `push` | `bend` |
+| Archetype | `mode` | `pattern` | `motif` | `chordPace` | `departure` | `voicing` | `grounding` | `repeat` | `swing` / `push` | `bend` |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **Muddy Waters (*Kind Hearted Woman*)** | `blues` | `blues-12` | `aab` | `0.20` | `0.10` | `0.45` | `0.90` | `0.85` | `0.75` / `0.40` | `0.90` |
 | **Children's Song (*Hämä-hämä-häkki*)** | `major-pentatonic` | `shuttle` (`I–V`) | `aabb` | `0.35` | `0.00` | `0.00` | `0.95` | `0.90` | `0.00` / `0.00` | `0.00` |
 | **Modern Pop Hook** | `ionian` / `aeolian` | `pop-4` | `abab` | `0.50` | `0.10` | `0.15` | `0.85` | `0.75` | `0.00` / `0.45` | `0.15` |
-| **Hypnotic Modal Vamp / Folk** | `dorian` / `phrygian` | `drone` or `shuttle` | `riff` | `0.10` | `0.05` | `0.05` | `0.95` | `0.80` | `0.15` / `0.20` | `0.30` |
+| **Hypnotic Modal Vamp / Folk** | `dorian` / `phrygian` | `drone` / `shuttle` | `riff` | `0.15` | `0.05` | `0.05` | `0.95` | `0.80` | `0.15` / `0.20` | `0.30` |
 | **Jazz Breaking the Cycle** | `melodic` / `dorian` | `jazz` | `free` | `0.75` | `0.85` | `0.90` | `0.45` | `0.15` | `0.80` / `0.70` | `0.45` |
 | **16th-c. Chorale / Classical** | `aeolian` / `harmonic` | `free` | `free` | `0.95` | `0.50` | `0.00` | `0.00` | `0.00` | `0.00` / `0.00` | `0.00` |
 | **Altered Minor / Desert** | `phrygian-dominant` | `shuttle` (`I–bII`) | `aab` | `0.30` | `0.15` | `0.10` | `0.80` | `0.65` | `0.10` / `0.20` | `0.35` |
 | **Whole-Tone / Chromatic** | `whole-tone` / `chromatic` | `chromatic` | `free` | `0.55` | `0.80` | `0.50` | `0.35` | `0.20` | `0.00` / `0.25` | `0.20` |
+| **Hybrid Ambient → Electro Drop** | `dorian` *(Song)* | `drone` → **`shuttle`** *(chorus override)* | `free` → **`riff`** | `0.10` → **`0.55`** | `0.05` | `0.25` | `0.90` | `0.75` | `0.00` → **`push 0.70`** | `0.10` |
 
 ---
 
@@ -96,7 +117,7 @@ export type ScaleDef = {
   /** Natural tonic triad/chord character. */
   homeQuality: 'major' | 'minor' | 'dominant' | 'augmented'
   family: ScaleFamily
-  /** Natural default pattern when a part does not pin one explicitly. */
+  /** Natural default pattern when a Song does not pin one explicitly. */
   defaultPattern: PatternId
 }
 ```
@@ -134,10 +155,10 @@ Whenever `scale.pitches.length !== 7` (or a cyclic `pattern` is active), `compos
 
 ## Cyclic Chord Patterns & Harmonic Pace (`packages/melody/lib/patterns.ts` + `guide.ts`)
 
-### 1. Bar-grid `pace`
-When `pattern !== 'free'` or `pace < 0.85`, chord change points lock to a steady bar grid instead of syllable stress:
+### 1. Bar-grid `chordPace`
+When `pattern !== 'free'` or `chordPace < 0.85`, chord change points lock to a steady bar grid instead of syllable stress:
 
-| `pace` range | Slot duration (in 4/4; scaled in 3/4) | Feel |
+| `chordPace` range | Slot duration (in 4/4; scaled in 3/4) | Feel |
 |---|---|---|
 | `0.00 – 0.20` | 2–4 bars per chord | Drone, slow Delta blues, ambient vamp |
 | `0.20 – 0.45` | 2 bars per chord | Slow blues, traditional folk, lullaby |
@@ -145,15 +166,15 @@ When `pattern !== 'free'` or `pace < 0.85`, chord change points lock to a steady
 | `0.70 – 0.85` | Half-bar (2 beats) per chord | Brisk jazz, ragtime, classical cadences |
 | `0.85 – 1.00` | Word-driven (`changePoints`) | 16th-century chorale & free counterpoint |
 
-### 2. Per-Part Cyclic Templates (`PatternId`)
-Templates emit `ChromaticSpec[]` directly in semitones + qualities/extensions so they work identically with 5-, 6-, 7-, 8-, and 12-note modes:
+### 2. Cyclic Templates (`PatternId`)
+Templates emit `ChromaticSpec[]` directly in semitones + qualities/extensions so they work identically with 5-, 6-, 7-, 8-, and 12-note modes, with a subtle role-aware bridge/pre-chorus turnaround variant inside the *same* Song world:
 
-- **`drone`**: static tonic pedal (`I` / `i` / `I7`), with optional brief neighbour breath only if `departure > 0.3`.
-- **`shuttle`**: 2-chord oscillation (`I — V` or `I — IV` in major; `i — bVII`, `i — iv`, or `i — bII` in Phrygian/Phrygian-dominant). Covers *Hämä-hämä-häkki*, nursery rhymes, modal rock, and punk.
+- **`drone`**: static tonic pedal (`I` / `i` / `I7`), with optional brief neighbour breath on bridges or if `departure > 0.3`.
+- **`shuttle`**: 2-chord oscillation (`I — V` or `I — IV` in major; `i — bVII`, `i — iv`, or `i — bII` in Phrygian/Phrygian-dominant; brief `IV — V` lift on bridge). Covers *Hämä-hämä-häkki*, nursery rhymes, modal rock, and punk.
 - **`folk`**: 3-chord diatonic cycle (`I — IV — I — V` / `I — IV — V — I`; `i — iv — i — V` / `i — bVII — bVI — V` in minor).
-- **`blues-8`**: 8-bar blues (`I7 — I7 — IV7 — IV7 — I7 — V7 — IV7 — I7`, or minor `i7 — iv7 — bVI7 — V7`). Maps 1:1 onto our 4-line / 8-bar verses.
-- **`blues-12`**: 12-bar blues (`I7×4 — IV7×2 — I7×2 — V7 — IV7 — I7 — V7/I7`), compressed or stretched cleanly across the section's bar grid (and natively 12 bars when an Arrangement gives a blues verse 12 bars).
-- **`pop-4`**: 4-chord cyclic loops (`I — V — vi — IV`, `vi — IV — I — V`, `I — vi — IV — V`; minor `i — bVI — bIII — bVII`).
+- **`blues-8`**: 8-bar blues (`I7 — I7 — IV7 — IV7 — I7 — V7 — IV7 — I7`, or minor `i7 — iv7 — bVI7 — V7`). Maps 1:1 onto 4-line / 8-bar verses and choruses.
+- **`blues-12`**: 12-bar blues (`I7×4 — IV7×2 — I7×2 — V7 — IV7 — I7 — V7/I7`), scaled cleanly across the bar grid.
+- **`pop-4`**: 4-chord cyclic loops (`I — V — vi — IV`, `vi — IV — I — V`, `I — vi — IV — V`; minor `i — bVI — bIII — bVII`; bridge lifts via `IV — V` or `vi — IV`).
 - **`jazz`**: functional jazz cycles (`ii7 — V7 — Imaj7 — VI7`, `iii7 — VI7 — ii7 — V7`, minor `iiø7 — V7 — im7 — i6`).
 - **`chromatic`**: semitone-driven `chromaticSteps()` (`approach`, `descent`, `climb`, `roam`).
 - **`free`**: existing Markov `chordPath()` through-composed counterpoint.
@@ -167,12 +188,12 @@ Templates emit `ChromaticSpec[]` directly in semitones + qualities/extensions so
 
 ## Melodic Simplicity, Pentatonic Core & Motif Forms (`packages/melody/lib/writer.ts` + `motifs.ts`)
 
-1. **Scale-first singing on pentatonic & blues modes:** When `scale.family` is `'pentatonic'` or `'hexatonic'` (`blues`, `major-blues`, `minor-pentatonic`, `major-pentatonic`), the lead sings **strictly inside `scale.pitches`** across `I7`, `IV7`, and `V7` rather than chasing out-of-scale chord tones (`F#` on `IV7`, `G#/B` on `V7`) unless `departure` is raised. This single change makes blues sound like blues instead of a chorale over dominant chords.
+1. **Scale-first singing on pentatonic & blues modes:** When `scale.family` is `'pentatonic'` or `'hexatonic'` (`blues`, `major-blues`, `minor-pentatonic`, `major-pentatonic`), the lead sings **strictly inside `scale.pitches`** across `I7`, `IV7`, and `V7` rather than chasing out-of-scale chord tones (`F#` on `IV7`, `G#/B` on `V7`) unless `departure` is raised.
 2. **Declamatory repetition (`repeat: 0..1`):** Scales down `writerCosts.sameAgain` (`1.2 * (1 - repeat)`) and `motion[0]` (`0.3 * (1 - repeat)`) and raises `runLimit` up to `6`, allowing blues hollers and nursery rhymes to repeat a pitch confidently across syllables.
 3. **Line-level motif forms (`motif`):** Splits `syllables` at `lineEnd` boundaries (`L0..L3`) and solves motifs in order, pulling repeated lines toward the primary motif's pitch contour (`anchorMidi`, strength scaled by `repeat * (1 - 0.6 * departure)`):
    - **`aab`**: `L0` states the call over `I7`; `L1` repeats `L0`'s riff over `IV7` (with light tail variation); `L2–L3` answer and descend over `V7 → IV7 → I7`.
    - **`aabb`**: `L0 ≈ L1` (exact or step-transposed sequence, like *Hämä-hämä-häkki*), `L2 ≈ L3` coming home.
-   - **`abab`**: alternating verse/pop hook (`L0 ≈ L2`, `L1 ≈ L3`).
+   - **`abab`**: alternating pop hook (`L0 ≈ L2`, `L1 ≈ L3`).
    - **`riff`**: 1–2 bar melodic cell looped across the section with small cadence adjustments.
 4. **Call-and-response turnaround space:** In `blues-8` / `blues-12` or `aab`, phrase shaping preserves 2–4 beats of breathing space at line ends so the band/guitar answers the vocal call.
 
@@ -195,24 +216,29 @@ In Composer `/beds/`, the **Pure pitch** toggle overrides all microbends to `0¢
 
 ## Reference Audio Samples in Git (`plans/samples/*.mp3`)
 
-Unit tests check intervals and chord counts, but musical simplicity must be judged **by ear before the engine is rewritten**. Nine deterministic `.mp3` clips (~20–41s each, 128 kbps stereo, ~3.5 MB total) live right beside this plan in [`plans/samples/`](./samples/README.md), generated by [`packages/melody/scripts/render-plan-samples.ts`](../packages/melody/scripts/render-plan-samples.ts) using Chimera WASM + `ffmpeg`:
+Unit tests check intervals and chord counts, but musical simplicity and whole-song coherence must be judged **by ear before the engine is rewritten**. Eleven deterministic `.mp3` clips (~20–49s each, 128 kbps stereo, ~4.8 MB total) live right beside this plan in [`plans/samples/`](./samples/README.md), generated by [`packages/melody/scripts/render-plan-samples.ts`](../packages/melody/scripts/render-plan-samples.ts) using Chimera WASM + `ffmpeg`:
 
 - **`00` and `06`** are rendered live from the **current unmodified engine** — showing the exact blues problem we are fixing (`00`) and the 16th-century chorale beauty we are preserving (`06`).
-- **`01`–`05` and `07`–`08`** are **target reference clips** demonstrating the exact harmonic pace, cyclic chord templates, motif repetition, first-class modes, and Chimera microbends the new engine must be able to generate on its own.
+- **`01`–`05` and `07`–`08`** are **single-section target clips** across the radar (blues, children's shuttle, modern pop, Dorian vamp, jazz, Phrygian-dominant, whole-tone).
+- **`09` and `10`** are **multi-section mini-song target clips** demonstrating the two halves of the ownership model:
+  - **`09-target-song-arc-blues.mp3`**: a traditional Song staying **one cohesive blues world** across solo Verse → lifted choir Chorus → turnaround.
+  - **`10-target-hybrid-ambient-drop.mp3`**: an electronic/hybrid Arrangement using an **explicit chorus override** to drop from a serene ambient `dorian` `drone` verse into a choppy syncopated `shuttle` chorus.
 
 | Sample file | Kind | Archetype | Configuration | What to listen for |
 |---|---|---|---|---|
-| [`00-before-current-blues.mp3`](./samples/00-before-current-blues.mp3) | **Before** (current engine) | Current engine pushed toward blues | `mixolydian`, legacy `roaming`, `color=0.85`, `blue=0.85`, `swing=0.75` | Baseline A/B: too many chord changes, jazzy detours, no AAB motif, quantized 12-TET blue notes |
-| [`01-target-kind-hearted-blues.mp3`](./samples/01-target-kind-hearted-blues.mp3) | **Target** | *Kind Hearted Woman* 12-bar blues | `blues`, `blues-12`, `aab`, `pace=0.20`, `voicing=0.45`, `departure=0.10`, `repeat=0.85`, `bend=0.90` | Steady 3-chord `A7–D7–E7` cycle, repeating AAB call over `I7` & `IV7`, real neutral-third scoops (+48¢) & `b5` cries, turnaround space |
-| [`02-target-childrens-shuttle.mp3`](./samples/02-target-childrens-shuttle.mp3) | **Target** | *Hämä-hämä-häkki* nursery song | `major-pentatonic`, `shuttle`, `aabb`, `pace=0.35`, `voicing=0`, `departure=0`, `repeat=0.90` | Clean `C–G` triads, bright catchy repeating motif, repeated pitches, zero clutter |
-| [`03-target-modern-pop-4.mp3`](./samples/03-target-modern-pop-4.mp3) | **Target** | Modern 4-chord pop chorus | `ionian`, `pop-4`, `abab`, `pace=0.50`, `voicing=0.15`, `repeat=0.75`, `push=0.45` | Locked 1-bar `I–V–vi–IV` groove, singable repeated hook with `&`-of-4 anticipations |
-| [`04-target-modal-vamp.mp3`](./samples/04-target-modal-vamp.mp3) | **Target** | Hypnotic folk / modal vamp | `dorian`, `shuttle`, `riff`, `pace=0.15`, `voicing=0.05`, `repeat=0.80` | Held 2-bar `Am–D` shuttle with repeating vocal cell & bright Dorian `F#` |
-| [`05-target-jazz-ii-v-i.mp3`](./samples/05-target-jazz-ii-v-i.mp3) | **Target** | Jazz breaking a cycle | `melodic`, `jazz`, `free`, `pace=0.75`, `departure=0.85`, `voicing=0.90`, `swing=0.80`, `push=0.70` | Half-bar changes, 7th/9th shells, `Bb7` tritone sub, swung guide-tone phrasing |
-| [`06-before-current-chorale.mp3`](./samples/06-before-current-chorale.mp3) | **Anchor** (current engine) | 16th-c. counterpoint | `aeolian`, `free`, `free`, all sliders `0.00` | Confirms existing chorale voice-leading stays intact |
-| [`07-target-phrygian-dominant.mp3`](./samples/07-target-phrygian-dominant.mp3) | **Target** | Altered minor desert shuttle | `phrygian-dominant`, `shuttle`, `aab`, `pace=0.30`, `departure=0.15` | Native `Bb↔C#` augmented-second flavor over slow `A–Bb` shuttle |
-| [`08-target-whole-tone-chromatic.mp3`](./samples/08-target-whole-tone-chromatic.mp3) | **Target** | Whole-tone + chromatic descent | `whole-tone`, `chromatic`, `free`, `pace=0.55`, `departure=0.80` | Dreamlike symmetrical melody floating over smooth chromatic bass descent |
+| [`00-before-current-blues.mp3`](./samples/00-before-current-blues.mp3) | **Before** | Current engine pushed toward blues | `mixolydian`, legacy `roaming`, `color=0.85`, `blue=0.85`, `swing=0.75` | Baseline A/B: too many chord changes, jazzy detours, no AAB motif, quantized 12-TET blue notes |
+| [`01-target-kind-hearted-blues.mp3`](./samples/01-target-kind-hearted-blues.mp3) | **Target** | *Kind Hearted Woman* 12-bar blues | `blues`, `blues-12`, `aab`, `chordPace=0.20`, `voicing=0.45`, `departure=0.10`, `repeat=0.85`, `bend=0.90` | Steady 3-chord `A7–D7–E7` cycle, repeating AAB call over `I7` & `IV7`, neutral-third scoops (+48¢) & `b5` cries |
+| [`02-target-childrens-shuttle.mp3`](./samples/02-target-childrens-shuttle.mp3) | **Target** | *Hämä-hämä-häkki* nursery song | `major-pentatonic`, `shuttle`, `aabb`, `chordPace=0.35`, `voicing=0`, `departure=0`, `repeat=0.90` | Clean `C–G` triads, bright catchy repeating motif, repeated pitches, zero clutter |
+| [`03-target-modern-pop-4.mp3`](./samples/03-target-modern-pop-4.mp3) | **Target** | Modern 4-chord pop chorus | `ionian`, `pop-4`, `abab`, `chordPace=0.50`, `voicing=0.15`, `repeat=0.75`, `push=0.45` | Locked 1-bar `I–V–vi–IV` groove, singable repeated hook with `&`-of-4 anticipations |
+| [`04-target-modal-vamp.mp3`](./samples/04-target-modal-vamp.mp3) | **Target** | Hypnotic folk / modal vamp | `dorian`, `shuttle`, `riff`, `chordPace=0.15`, `voicing=0.05`, `repeat=0.80` | Held 2-bar `Am–D` shuttle with repeating vocal cell & bright Dorian `F#` |
+| [`05-target-jazz-ii-v-i.mp3`](./samples/05-target-jazz-ii-v-i.mp3) | **Target** | Jazz breaking a cycle | `melodic`, `jazz`, `free`, `chordPace=0.75`, `departure=0.85`, `voicing=0.90`, `swing=0.80`, `push=0.70` | Half-bar changes, 7th/9th shells, `Bb7` tritone sub, swung guide-tone phrasing |
+| [`06-before-current-chorale.mp3`](./samples/06-before-current-chorale.mp3) | **Anchor** | 16th-c. counterpoint | `aeolian`, `free`, `free`, all sliders `0.00` | Confirms existing chorale voice-leading stays intact |
+| [`07-target-phrygian-dominant.mp3`](./samples/07-target-phrygian-dominant.mp3) | **Target** | Altered minor desert shuttle | `phrygian-dominant`, `shuttle`, `aab`, `chordPace=0.30`, `departure=0.15` | Native `Bb↔C#` augmented-second flavor over slow `A–Bb` shuttle |
+| [`08-target-whole-tone-chromatic.mp3`](./samples/08-target-whole-tone-chromatic.mp3) | **Target** | Whole-tone + chromatic descent | `whole-tone`, `chromatic`, `free`, `chordPace=0.55`, `departure=0.80` | Dreamlike symmetrical melody floating over smooth chromatic bass descent |
+| [`09-target-song-arc-blues.mp3`](./samples/09-target-song-arc-blues.mp3) | **Target (Song Arc)** | Coherent Blues (`Verse → Chorus → Tag`) | Song-wide `blues` / `blues-8` / `aab`; Arrangement shifts solo low verse → lifted choir chorus | Proves one Song stays one cohesive band while the Arrangement builds the *tarinan kaari* |
+| [`10-target-hybrid-ambient-drop.mp3`](./samples/10-target-hybrid-ambient-drop.mp3) | **Target (Override)** | Ambient Verse → Syncopated Electro Drop | Song: `dorian` `drone` (`chordPace=0.10`) → Chorus explicit override: `shuttle` (`chordPace=0.55`, `bounce=0.85`, `push=0.70`) | Proves explicit Arrangement overrides enable drastic electronic/hybrid switches without breaking traditional songs |
 
-See [`plans/samples/README.md`](./samples/README.md) for full chord charts, radar coordinates, and the single-command reproduction script. Once Phases 1–4 are implemented, we will verify the live engine reproduces every one of these archetypes directly from the Composer `/beds/` presets without hand-coded notes.
+See [`plans/samples/README.md`](./samples/README.md) for full chord charts, radar coordinates, and the single-command reproduction script.
 
 ---
 
@@ -220,26 +246,27 @@ See [`plans/samples/README.md`](./samples/README.md) for full chord charts, rada
 
 - **`packages/melody`**:
   - `lib/scale.ts`: `ScaleDef` & `scales` (18 modes across 5 families), backwards-compatible `modes` export.
-  - `lib/patterns.ts` *(new)*: bar-grid `pace` change-point generator, cyclic chord templates (`PatternId`), `departure` pattern-breaking, and `voicing` separation.
+  - `lib/patterns.ts` *(new)*: bar-grid `chordPace` change-point generator, cyclic chord templates (`PatternId`), role-aware bridge/pre-chorus turnarounds, `departure` pattern-breaking, and `voicing` separation.
   - `lib/motifs.ts` *(new)*: line splitting and `aab`/`aabb`/`abab`/`riff` motif anchoring.
   - `lib/guide.ts`, `lib/chromatic.ts`, `lib/writer.ts`, `lib/harmony.ts`, `lib/bridge.ts`: wire `scales`, `patterns`, `motifs`, `repeat`, and blue-note `inflection` tags while keeping all legacy fixtures bit-for-bit green.
-  - `scripts/render-samples.ts` *(new)*: renders all `plans/samples/*.mp3` clips via Chimera + `ffmpeg`.
+  - `scripts/render-plan-samples.ts`: renders all `plans/samples/*.mp3` clips via Chimera WASM + `ffmpeg`.
 - **`packages/vocals` & `packages/ui/public/choir.js`**: perform note `inflection` microbends (`scoop-3`, `cry-b5`, `fall-b7`, `slide-home`) scaled by `bend`.
 - **`packages/perspectives`, `packages/tides`, `packages/parts`**:
-  - Extend `Progression` (`pattern`, `pace`, `departure`, `voicing`) and `Melody` (`motif`, `repeat`, `bend`) in `perspectives/lib/facets.ts`.
-  - Add new Arkku Tide records (`arkku record create tide ...` for `pace`, `departure`, `repeat`) and structural Perspectives (`arkku record create perspective ...` for blues, pop loop, drone, folk shuttle, jazz changes).
-  - Allow per-instance `pattern`, `pace`, `motif`, `departure`, `voicing`, `repeat` overrides in Arrangement JSON.
+  - Extend `Progression` (`pattern`, `chordPace`, `departure`, `voicing`) and `Melody` (`motif`, `repeat`, `bend`) in `perspectives/lib/facets.ts`, defaulted **Song-wide** so verse & chorus share one musical world unless explicitly overridden.
+  - Consolidate style Tides (`chordPace`, `departure`, `voicing`, `grounding`, `repeat`, `leap`, `bounce`, `swing`, `push`, `bend`) to move the **Song** coherently, while keeping dynamic-arc Tides (`ceiling`, `wordiness`, choir `lift`) per-role.
+  - Add structural Perspectives (`arkku record create perspective ...` for blues, pop loop, drone, folk shuttle, jazz changes, and explicit contrast overrides).
+  - Support **explicit opt-in overrides** (`mode`, `pattern`, `motif`, `chordPace`, `departure`, `voicing`, `repeat`, `bend`, `swing`, `push`, `bounce`) in Arrangement JSON `instance.parameters` for electronic/hybrid arrangements — leaving all 13 existing Arrangements untouched and working out of the box.
 - **`packages/mood`**: update `lib/character.ts` with concise musical descriptions for the expanded modes so the Mood mind chooses pentatonic, blues, altered minor, and symmetrical scales naturally.
-- **`packages/composer`**: upgrade `/beds/` (`lib/making.ts`, `concepts/beds/edit.js`, `view.js`, `composer.css`) with grouped mode families, `pattern` & `motif` pickers, cleaned-up sliders, live **8-spoke SVG Axis Radar**, and the 7 archetype presets.
-- **`packages/studio`**: forward `pattern`, `pace`, `motif`, `departure`, `voicing`, `repeat`, and `inflection` through `perform.ts` and `guide.ts`.
+- **`packages/composer`**: upgrade `/beds/` (`lib/making.ts`, `concepts/beds/edit.js`, `view.js`, `composer.css`) with grouped mode families, `pattern` & `motif` pickers, cleaned-up sliders, live **8-spoke SVG Axis Radar**, and the archetype presets.
+- **`packages/studio`**: forward Song-wide identity + optional region overrides through `perform.ts` and `guide.ts`.
 
 ---
 
 ## Order of work
 
-1. **Phase 0 — Plan & target samples (done in this draft):** Commit this plan together with the 9 reference `.mp3` clips in `plans/samples/` (`00` & `06` live from today's engine; `01`–`05` & `07`–`08` target archetypes) so every subsequent phase has a concrete audible target.
+1. **Phase 0 — Plan & target samples (done in this draft):** Commit this plan together with the 11 reference `.mp3` clips in `plans/samples/` (`00` & `06` live from today's engine; `01`–`05` & `07`–`08` single-section targets; `09` & `10` whole-song arc & hybrid-override targets).
 2. **Phase 1 — Modes & Scales:** Rewrite `packages/melody/lib/scale.ts` with all 18 modes (`pitches` + `harmonyParent`) and update `writer.ts` / `harmony.ts` / `chromatic.ts` to sing from `scale.pitches`. Verify every existing test passes untouched + add per-family scale tests.
-3. **Phase 2 — Cyclic Patterns & Harmonic Pace:** Build `packages/melody/lib/patterns.ts` (bar-grid `pace`, cyclic templates, `departure` pattern-breaking, `voicing` split from `color`) and integrate into `composeGuide`. Verify exact bar-locked chord cycles and zero regression on `fixtures/chord-paths.json`.
+3. **Phase 2 — Cyclic Patterns & Harmonic Pace:** Build `packages/melody/lib/patterns.ts` (bar-grid `chordPace`, cyclic templates, role-aware bridge/pre-chorus turnarounds, `departure` pattern-breaking, `voicing` split from `color`) and integrate into `composeGuide`. Verify exact bar-locked chord cycles and zero regression on `fixtures/chord-paths.json`.
 4. **Phase 3 — Melodic Motifs, Recitation & Microbends:** Build `packages/melody/lib/motifs.ts` (`aab`, `aabb`, `abab`, `riff`), `repeat` freedom, pentatonic-over-blues chord rules, and `inflection` microbend performance in Chimera/`choir.js`.
-5. **Phase 4 — Axis Radar UI & Studio Wiring:** Upgrade Composer `/beds/` with the live 8-spoke SVG Axis Radar, discrete skeleton controls, and archetype presets; create new Arkku Tide & Perspective records; wire `mood`, `parts`, and `studio`.
-6. **Phase 5 — Engine Verification Against Target Samples:** Switch `packages/melody/scripts/render-plan-samples.ts` to render all 9 archetypes through the **live refactored engine** (`composeGuide` + `writeOverGuideChromatic` + `harmonizeChoir` + microbends), compare by ear against the target clips, verify `bun run check` + E2E + CI green, and sync to `xitra`.
+5. **Phase 4 — Song-Wide Tides, Explicit Region Overrides, & Axis Radar UI:** Consolidate style Tides to Song-wide, wire optional explicit overrides in Arrangement JSON & Contrast Perspectives, update `mood` and `studio`, and upgrade Composer `/beds/` with the live 8-spoke SVG Axis Radar and archetype presets.
+6. **Phase 5 — Engine Verification Against Target Samples:** Switch `packages/melody/scripts/render-plan-samples.ts` to render all archetypes (including the coherent blues song arc and ambient→electro drop override) through the **live refactored engine**, compare by ear against the target clips, verify `bun run check` + E2E + CI green, and sync to `xitra`.

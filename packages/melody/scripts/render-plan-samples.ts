@@ -465,7 +465,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'free (through-composed)',
     bpm: 84,
     chordsSummary: 'Word-driven roaming Markov chords with color=0.85 (busy jazzy detours)',
-    radar: 'pace=1.0, color=0.85, blue=0.85, swing=0.75, push=0.40, grounding=0.80',
+    radar: 'chordPace=1.0, color=0.85, blue=0.85, swing=0.75, push=0.40, grounding=0.80',
     notes: 'Baseline from the current unmodified engine: too many chord changes, jazzy excursions, no AAB motif, and quantized 12-TET blue notes.',
     build: () =>
       buildFromCurrentEngine({
@@ -494,7 +494,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'aab',
     bpm: 84,
     chordsSummary: 'A7 (4 bars) | D7 (2 bars) | A7 (2 bars) | E7 (1) | D7 (1) | A7 (1) | E7 (1) | A7 (1)',
-    radar: 'pace=0.20, departure=0.10, voicing=0.45, grounding=0.90, repeat=0.85, swing=0.75, bend=0.90',
+    radar: 'chordPace=0.20, departure=0.10, voicing=0.45, grounding=0.90, repeat=0.85, swing=0.75, bend=0.90',
     notes: 'Dead-simple 12-bar A7–D7–E7 cycle, repeating AAB blues-scale vocal call across I7 and IV7, real Chimera microtonal neutral-3rd scoops (+48¢ on C over A7), falling b5 cries (Eb→D), and turnaround breathing space.',
     build: () => {
       // Key of A (A2=45, A3=57, C4=60, D4=62, Eb4=63, E4=64, G4=67)
@@ -573,7 +573,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'aabb',
     bpm: 108,
     chordsSummary: 'C | C | G | C | C | C | G | C (pure root-position triads)',
-    radar: 'pace=0.35, departure=0.00, voicing=0.00, grounding=0.95, repeat=0.90, swing=0.00, bend=0.00',
+    radar: 'chordPace=0.35, departure=0.00, voicing=0.00, grounding=0.95, repeat=0.90, swing=0.00, bend=0.00',
     notes: 'Dead-simple I–V shuttle, repeated-pitch recitation, bright major-pentatonic AABB nursery motif, zero jazz extensions.',
     build: () => {
       // Key of C (C3=48, C4=60, D4=62, E4=64, G4=67, A4=69) — 8 bars = 32 beats
@@ -630,7 +630,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'abab',
     bpm: 112,
     chordsSummary: 'A | E | F#m | D | A | E | F#m | D → A (steady 1-bar loop)',
-    radar: 'pace=0.50, departure=0.10, voicing=0.15, grounding=0.85, repeat=0.75, push=0.45, lift=0.75',
+    radar: 'chordPace=0.50, departure=0.10, voicing=0.15, grounding=0.85, repeat=0.75, push=0.45, lift=0.75',
     notes: 'Steady 1-bar I–V–vi–IV loop with catchy ABAB hook, &-of-4 syncopated anticipations, and lifted triad choir.',
     build: () => {
       // Key of A major (A2=45, E2=40, F#2=42, D3=50; A4=69, B4=71, C#5=73, E4=64, F#4=66, G#4=68)
@@ -687,7 +687,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'riff',
     bpm: 92,
     chordsSummary: 'Am (2 bars) | D (2 bars) | Am (2 bars) | D (1) | Am (1)',
-    radar: 'pace=0.15, departure=0.05, voicing=0.05, grounding=0.95, repeat=0.80, bend=0.30',
+    radar: 'chordPace=0.15, departure=0.05, voicing=0.05, grounding=0.95, repeat=0.80, bend=0.30',
     notes: 'Slow 2-bar Dorian i–IV shuttle with a hypnotic repeating pentatonic/Dorian riff (highlighting the bright natural 6th F# over D).',
     build: () => {
       // Key of A Dorian (A2=45, D3=50; A3=57, C4=60, D4=62, E4=64, F#4=66, G4=67) — 8 bars = 32 beats
@@ -738,7 +738,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'free',
     bpm: 116,
     chordsSummary: 'Bm7 | E7 | Amaj7 | F#7 | Bm7 | Bb7 (tritone sub) | Amaj9 | E7alt → Amaj9',
-    radar: 'pace=0.75, departure=0.85, voicing=0.90, grounding=0.45, repeat=0.15, swing=0.80, push=0.70, tension=0.85',
+    radar: 'chordPace=0.75, departure=0.85, voicing=0.90, grounding=0.45, repeat=0.15, swing=0.80, push=0.70, tension=0.85',
     notes: 'Brisk half-bar jazz changes with 3rd+7th/9th choir shells, tritone substitution (Bb7→Amaj9), and swung guide-tone melody.',
     build: () => {
       // Key of A (9 bars = 36 beats)
@@ -793,7 +793,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'free',
     bpm: 84,
     chordsSummary: 'Word-driven diatonic chorale counterpoint (all sliders at 0.00)',
-    radar: 'pace=1.00, departure=0.50, voicing=0.00, grounding=0.00, repeat=0.00, bend=0.00',
+    radar: 'chordPace=1.00, departure=0.50, voicing=0.00, grounding=0.00, repeat=0.00, bend=0.00',
     notes: 'Rendered live from the current engine at all-zero sliders: our classical/chorale anchor that we must preserve untouched.',
     build: () =>
       buildFromCurrentEngine({
@@ -822,7 +822,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'aab',
     bpm: 96,
     chordsSummary: 'A (2 bars) | Bb (2 bars) | A (1) | Gm (1) | Bb (1) | A (1)',
-    radar: 'pace=0.30, departure=0.15, voicing=0.10, grounding=0.80, repeat=0.65, bend=0.35',
+    radar: 'chordPace=0.30, departure=0.15, voicing=0.10, grounding=0.80, repeat=0.65, bend=0.35',
     notes: 'First-class 7-note altered minor mode (A Bb C# D E F G): native Bb↔C# augmented second over a dark I–bII shuttle.',
     build: () => {
       // Key of A Phrygian Dominant: A=57/69, Bb=58/70, C#=61, D=62, E=64, F=65, G=67 — 8 bars = 32 beats
@@ -874,7 +874,7 @@ const SAMPLES: SampleDef[] = [
     motif: 'free',
     bpm: 86,
     chordsSummary: 'Aaug (A) → G#aug (G#) → G7#5 (G) → F#aug (F#) → Faug (F) → E7#5 (E) → Eb7 (Eb) → Aaug (A)',
-    radar: 'pace=0.55, departure=0.80, voicing=0.50, grounding=0.35, repeat=0.20, bend=0.20',
+    radar: 'chordPace=0.55, departure=0.80, voicing=0.50, grounding=0.35, repeat=0.20, bend=0.20',
     notes: '6-note symmetrical whole-tone melody floating without diatonic gravity over a smooth chromatic lament bass.',
     build: () => {
       // Key of A whole-tone: A=57/69, B=59/71, C#=61, D#=63, F=65, G=67 — 8 bars = 32 beats
@@ -912,6 +912,235 @@ const SAMPLES: SampleDef[] = [
             glide: 0.036,
           },
           ...chordAccompaniment(chords, { breath: 0.14, vibrato: 14, bassGain: 0.46, h1Gain: 0.34, h2Gain: 0.32 }),
+        ],
+      }
+    },
+  },
+
+  {
+    file: '09-target-song-arc-blues.mp3',
+    title: 'Target Song Arc: Coherent Blues (Solo Verse → Lifted Choir Chorus → Turnaround)',
+    kind: 'target',
+    mode: 'blues [0,3,5,6,7,10]',
+    pattern: 'blues-8 Song-wide (no region style overrides)',
+    motif: 'aab (Song-wide)',
+    bpm: 88,
+    chordsSummary: 'Verse (8 bars, solo): A7–A7–D7–D7–A7–E7–D7–A7 → Chorus (8 bars, choir joins + higher register, SAME A7–D7–E7 world!) → Tag: E7–A7',
+    radar: 'Song-wide: chordPace=0.25, departure=0.10, voicing=0.45, repeat=0.85, swing=0.75, bend=0.90 | Arrangement arc: verse ceiling=4 solo → chorus ceiling=1 choir',
+    notes: 'Demonstrates a cohesive traditional Song: one blues world throughout, while the Arrangement creates the story arc (intimate solo verse → lifted choir chorus → turnaround home).',
+    build: () => {
+      // 8-bar Verse (32 beats) + 8-bar Chorus (32 beats) + 2-bar Tag (8 beats) = 72 beats (~49s @ 88 bpm)
+      // Verse: bass holds A7–D7–E7 softly; choir RESTS so verse feels intimate and solo!
+      // Chorus: SAME A7–D7–E7 groove, backing choir enters warmly answering the lead, lead climbs up an octave/fifth!
+      const bassChords: [number, number][] = [
+        // Verse (32 beats): A7(8) D7(8) A7(4) E7(4) D7(4) A7(4)
+        [45, 7.8], [0, 0.2], [50, 7.8], [0, 0.2],
+        [45, 3.8], [0, 0.2], [40, 3.8], [0, 0.2], [50, 3.8], [0, 0.2], [45, 3.8], [0, 0.2],
+        // Chorus (32 beats): SAME blues cycle!
+        [45, 7.8], [0, 0.2], [50, 7.8], [0, 0.2],
+        [45, 3.8], [0, 0.2], [40, 3.8], [0, 0.2], [50, 3.8], [0, 0.2], [45, 3.8], [0, 0.2],
+        // Tag (8 beats): E7 -> A7 home
+        [40, 3.8], [0, 0.2], [45, 3.8], [0, 0.2],
+      ]
+      // Choir H1 (female) & H2 (male): silent during solo Verse (32 beats), then warm blues 7th shells on Chorus + Tag!
+      const h1Chords: [number, number][] = [
+        [0, 32],
+        [61, 7.8], [0, 0.2], [60, 7.8], [0, 0.2],
+        [61, 3.8], [0, 0.2], [62, 3.8], [0, 0.2], [60, 3.8], [0, 0.2], [61, 3.8], [0, 0.2],
+        [62, 3.8], [0, 0.2], [61, 3.8], [0, 0.2],
+      ]
+      const h2Chords: [number, number][] = [
+        [0, 32],
+        [55, 7.8], [0, 0.2], [54, 7.8], [0, 0.2],
+        [55, 3.8], [0, 0.2], [56, 3.8], [0, 0.2], [54, 3.8], [0, 0.2], [55, 3.8], [0, 0.2],
+        [56, 3.8], [0, 0.2], [55, 3.8], [0, 0.2],
+      ]
+      // Verse lead (32 beats): intimate lower register (A3=57 .. E4=64)
+      const verseLead = seq([
+        // Call A over A7 (8 beats)
+        [0, 0.5], [60, 0.5], [60, 0.5], [62, 0.5], [60, 1, 'scoop-3'], [57, 2, 'slide-up'], [0, 3],
+        // Call A' over D7 (8 beats) — same motif!
+        [0, 0.5], [60, 0.5], [60, 0.5], [62, 0.5], [60, 1, 'scoop-3'], [57, 2], [0, 3],
+        // Answer B over A7 -> E7 -> D7 -> A7 (16 beats)
+        [0, 0.5], [64, 1], [63, 1, 'cry-b5'], [62, 0.5], [60, 1, 'scoop-3'],
+        [64, 1], [63, 1, 'cry-b5'], [62, 1], [60, 1, 'scoop-3'],
+        [62, 1], [60, 1, 'scoop-3'], [57, 2, 'slide-up'],
+        [0, 4],
+      ])
+      // Chorus lead (32 beats + 8 beat tag = 40 beats): SAME blues feel & AAB call, lifted up to G4/A4!
+      const chorusLead = seq([
+        // Lifted Call A over A7 (8 beats)
+        [0, 0.5], [64, 0.5], [67, 1, 'fall-b7'], [67, 0.5], [64, 0.5], [63, 1, 'cry-b5'], [62, 0.5], [60, 1.5, 'scoop-3'], [0, 2],
+        // Lifted Call A' over D7 (8 beats)
+        [0, 0.5], [64, 0.5], [67, 1, 'fall-b7'], [69, 0.5], [67, 0.5], [63, 1, 'cry-b5'], [62, 0.5], [60, 1.5, 'scoop-3'], [0, 2],
+        // Lifted Answer B over A7 -> E7 -> D7 -> A7 (16 beats)
+        [0, 0.5], [69, 1], [67, 1, 'fall-b7'], [64, 0.5], [63, 1, 'cry-b5'],
+        [67, 1, 'fall-b7'], [64, 0.5], [63, 1, 'cry-b5'], [62, 0.5], [60, 1, 'scoop-3'],
+        [62, 0.5], [60, 1.5, 'scoop-3'], [57, 2],
+        [0, 4],
+        // Tag over E7 -> A7 (8 beats)
+        [64, 1], [63, 1, 'cry-b5'], [60, 1.5, 'scoop-3'], [57, 0.5],
+        [57, 3.5], [0, 0.5],
+      ])
+      return {
+        bpm: 88,
+        voices: [
+          {
+            singer: 'male',
+            vowelIpa: 'ɑ',
+            notes: swingPairs([...verseLead, ...chorusLead], 0.75),
+            gain: 0.78,
+            pan: 0,
+            vibrato: 25,
+            roughness: 0.16,
+            breathiness: 0.14,
+            tension: 0.64,
+            glide: 0.036,
+          },
+          {
+            singer: 'male',
+            vowelIpa: 'u',
+            notes: seq(bassChords),
+            gain: 0.44,
+            pan: 0,
+            vibrato: 10,
+            breathiness: 0.16,
+            tension: 0.5,
+          },
+          {
+            singer: 'female',
+            vowelIpa: 'o',
+            notes: seq(h1Chords),
+            gain: 0.34,
+            pan: -0.42,
+            vibrato: 16,
+            breathiness: 0.18,
+          },
+          {
+            singer: 'male',
+            vowelIpa: 'o',
+            notes: seq(h2Chords),
+            gain: 0.32,
+            pan: 0.42,
+            vibrato: 16,
+            breathiness: 0.18,
+          },
+        ],
+      }
+    },
+  },
+
+  {
+    file: '10-target-hybrid-ambient-drop.mp3',
+    title: 'Target Explicit Override: Ambient Verse → Syncopated Electro Drop Chorus',
+    kind: 'target',
+    mode: 'dorian [0,2,3,5,7,9,10]',
+    pattern: 'Song: drone (Am) | Chorus explicit override: shuttle (Am–G–F–G) + syncopated groove',
+    motif: 'Song: free/sparse | Chorus override: riff',
+    bpm: 128,
+    chordsSummary: 'Ambient Verse (8 bars): static Am9 drone (chordPace=0.10) → Drop Chorus (8 bars, explicit Arrangement override): punchy 1-bar Am | G | D | Am rhythmic chops (chordPace=0.55, bounce=0.85, push=0.70)',
+    radar: 'Song default: chordPace=0.10, bounce=0.05, push=0.00 | Chorus override: pattern=shuttle, chordPace=0.55, bounce=0.85, push=0.70, lift=0.80',
+    notes: 'Demonstrates explicit opt-in region overrides for electronic/hybrid music: a serene static ambient drone drops intentionally into a high-energy syncopated pulse without ever leaking into traditional songs.',
+    build: () => {
+      // 128 bpm: 8-bar ambient verse (32 beats) + 1-bar breath/riser (4 beats) + 8-bar syncopated drop (32 beats) = 68 beats (~32s)
+      // Ambient verse: long uninterrupted Am9 drone pads, airy slow lead
+      // Drop chorus (explicit override): rhythmic choppy staccato bass & choir chords (pushing &-of-2 & &-of-4!) + punchy lifted hook!
+      const ambientBass: [number, number][] = [
+        [45, 16], [45, 16], // 8 bars static A2 drone
+        [45, 3.5], [0, 0.5], // 1 bar breath before drop
+      ]
+      // Choppy breakbeat/electro bass rhythm per bar (4 beats = 1.5 + 0.5 + 1.0 + 0.5 + 0.5 rest/push)
+      const chopBar = (midi: number): [number, number][] => [
+        [midi, 0.75], [0, 0.25], [midi, 0.5], [midi, 0.75], [0, 0.25], [midi, 0.5], [midi, 0.75], [0, 0.25],
+      ]
+      const dropBass: [number, number][] = [
+        ...chopBar(45), // Am
+        ...chopBar(43), // G
+        ...chopBar(50), // D (Dorian IV)
+        ...chopBar(45), // Am
+        ...chopBar(45), // Am
+        ...chopBar(43), // G
+        ...chopBar(50), // D
+        [45, 3.5], [0, 0.5], // resolve
+      ]
+      const h1Notes: [number, number][] = [
+        // Ambient verse: ethereal high E4 & B4 (Am9) held smoothly
+        [64, 16], [64, 16], [67, 3.5], [0, 0.5],
+        // Drop chorus: rhythmic pushed choir stabs
+        ...chopBar(60), ...chopBar(59), ...chopBar(66), ...chopBar(60),
+        ...chopBar(64), ...chopBar(62), ...chopBar(66), [64, 3.5], [0, 0.5],
+      ]
+      const h2Notes: [number, number][] = [
+        // Ambient verse: soft C4 held
+        [60, 16], [59, 16], [60, 3.5], [0, 0.5],
+        // Drop chorus: syncopated inner shell
+        ...chopBar(57), ...chopBar(55), ...chopBar(62), ...chopBar(57),
+        ...chopBar(60), ...chopBar(59), ...chopBar(62), [57, 3.5], [0, 0.5],
+      ]
+      // Ambient lead (36 beats): sparse, floating long vowels over static drone
+      const ambientLead = seq([
+        [0, 2], [64, 4, 'slide-up'], [62, 2], [60, 4], [0, 4],
+        [67, 4], [64, 4], [62, 4], [0, 4],
+        [64, 3.5], [0, 0.5],
+      ])
+      // Drop lead (32 beats): high-energy syncopated Dorian riff with &-of-2 & &-of-4 pushes!
+      const dropRiff = seq([
+        [69, 0.75], [69, 0.75], [72, 0.5], [71, 0.5], [69, 0.5], [67, 0.5], [69, 0.5], // bar 1 (Am) pushes into bar 2
+        [67, 0.75], [67, 0.75], [71, 0.5], [69, 0.5], [67, 0.5], [64, 0.5], [66, 0.5], // bar 2 (G) pushes into D!
+        [66, 0.75], [69, 0.75], [71, 0.5], [69, 0.5], [66, 0.5], [64, 0.5], [62, 0.5], // bar 3 (Dorian D!)
+        [64, 1], [67, 0.75], [69, 0.75], [67, 0.5], [64, 0.5], [0, 0.5], // bar 4 (Am)
+      ])
+      const dropRiffEnd = seq([
+        [69, 0.75], [69, 0.75], [72, 0.5], [71, 0.5], [69, 0.5], [67, 0.5], [69, 0.5],
+        [67, 0.75], [67, 0.75], [71, 0.5], [69, 0.5], [67, 0.5], [64, 0.5], [66, 0.5],
+        [66, 0.75], [69, 0.75], [71, 0.5], [72, 0.5], [71, 0.5], [69, 0.5], [67, 0.5],
+        [69, 3.5], [0, 0.5],
+      ])
+      return {
+        bpm: 128,
+        voices: [
+          {
+            singer: 'female',
+            vowelIpa: 'ɑ',
+            notes: [...ambientLead, ...dropRiff, ...dropRiffEnd],
+            gain: 0.74,
+            pan: 0,
+            vibrato: 18,
+            breathiness: 0.16,
+            tension: 0.58,
+            glide: 0.02,
+          },
+          {
+            singer: 'male',
+            vowelIpa: 'u',
+            notes: seq([...ambientBass, ...dropBass]),
+            gain: 0.48,
+            pan: 0,
+            vibrato: 8,
+            breathiness: 0.14,
+            tension: 0.54,
+            glide: 0.016,
+          },
+          {
+            singer: 'female',
+            vowelIpa: 'o',
+            notes: seq(h1Notes),
+            gain: 0.34,
+            pan: -0.45,
+            vibrato: 12,
+            breathiness: 0.2,
+            glide: 0.018,
+          },
+          {
+            singer: 'male',
+            vowelIpa: 'o',
+            notes: seq(h2Notes),
+            gain: 0.32,
+            pan: 0.45,
+            vibrato: 12,
+            breathiness: 0.2,
+            glide: 0.018,
+          },
         ],
       }
     },
