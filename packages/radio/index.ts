@@ -278,6 +278,13 @@ async function listen() {
 
 /** What a list of Songs shows of each: its name and its weather, read once from its Session. */
 const summaries = new Map<string, { mood: string[]; name?: string; slug?: string }>()
+/**
+ * What a Song's page tells of it, by its number, for the Songs whose pages
+ * were last asked for. Cleared on Archive version bumps or Song refreshes so
+ * rewritten Songs never serve stale titles or covers.
+ */
+const cards = new Map<string, { card: Card; introAsked: number }>()
+const keptCards = 500
 async function summary(song: string) {
   if (!summaries.has(song)) {
     const session = await read<Session>(paths.session(song))
@@ -513,14 +520,6 @@ const pageTextFor = (show: Show) => pageTexts.get(show.ui ?? 'main') ?? pageText
 const escaped = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-/**
- * What a Song's page tells of it, by its number, for the Songs whose pages
- * were last asked for. A Session never changes once it is published, so
- * what was read once is kept; only its card is, a few hundred bytes, never
- * the Session with all its takes.
- */
-const cards = new Map<string, { card: Card; introAsked: number }>()
-const keptCards = 500
 /** A Song with no intro made is asked again after this long, in milliseconds: its intro is made after it has aired. */
 const introAskedAgainAfter = 10 * 60_000
 /** What Rezzy says to introduce a Song, if an intro has been made. */
