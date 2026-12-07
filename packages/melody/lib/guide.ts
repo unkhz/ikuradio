@@ -9,7 +9,7 @@
 // reading of a melody.
 
 import type { Note, Phrase } from './fit.js'
-import { degreeToMidi, type Key } from './scale.js'
+import { degreeToMidi, harmonyModeOf, type Key } from './scale.js'
 import {
   applyModulationPivot,
   chordPitchClasses,
@@ -289,7 +289,9 @@ function moveCost(a: number, b: number, clarity = 0, color = 0, mode?: readonly 
  * mixolydian on its third, aeolian on its second.
  */
 export function stable(root: number, mode: readonly number[]): boolean {
-  const above = (steps: number) => (((mode[(root + steps) % 7]! - mode[root]!) % 12) + 12) % 12
+  const h = harmonyModeOf(mode)
+  const r = ((root % 7) + 7) % 7
+  const above = (steps: number) => (((h[(r + steps) % 7]! - h[r]!) % 12) + 12) % 12
   return (above(2) === 3 || above(2) === 4) && above(4) === 7
 }
 
@@ -542,7 +544,8 @@ const hearing = { outside: 3, root: 0.15, away: 0.3, stay: 0.2, downbeat: 2 }
  * roots, so nothing need be kept.
  */
 export function harmonizeHum(notes: readonly (readonly [number, number])[], mode: readonly number[]): number[] {
-  const degreeOf = (midi: number) => mode.indexOf(((((midi - 57) % 12) + 12) % 12) as never)
+  const h = harmonyModeOf(mode)
+  const degreeOf = (midi: number) => h.indexOf(((((midi - 57) % 12) + 12) % 12) as never)
   // each bar's notes, by how long each degree sounds in it
   const bars: number[][] = []
   let at = 0
@@ -626,7 +629,8 @@ export function composeGuide({
   const needsPivot = ending === 'half' && nextShift !== undefined && mod12(nextShift) !== shift
   const color = clamp01(progression?.color)
   const clarity = clamp01(progression?.clarity)
-  const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot || color > 0
+  const hMode = harmonyModeOf(mode)
+  const isChromatic = progression?.style === 'chromatic' || progression?.style === 'tonicize' || shift !== 0 || needsPivot || color > 0 || mode.length !== 7
 
   const grounding = clamp01(progression?.grounding)
   if (isChromatic) {
@@ -636,7 +640,7 @@ export function composeGuide({
         : progression?.style === 'tonicize'
           ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
           : diatonicToChromaticSpecs(
-              chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode, progression }),
+              chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode: hMode, progression }),
               mode,
             )
     if (shift !== 0) specs = shiftChords(specs, shift)
@@ -645,9 +649,9 @@ export function composeGuide({
     const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding, color)
     const chords: GuideChord[] = spans.map((span, i) => {
       const spec = specs[i]!
-      const root = nearestScaleDegree(spec.semitone, mode)
-      const bassDeg = Math.floor(bass[i]! / 12) * 7 + nearestScaleDegree(bass[i]!, mode)
-      const upperDeg = Math.floor(upper[i]! / 12) * 7 + nearestScaleDegree(upper[i]!, mode)
+      const root = nearestScaleDegree(spec.semitone, hMode)
+      const bassDeg = Math.floor(bass[i]! / 12) * 7 + nearestScaleDegree(bass[i]!, hMode)
+      const upperDeg = Math.floor(upper[i]! / 12) * 7 + nearestScaleDegree(upper[i]!, hMode)
       return {
         ...span,
         root,

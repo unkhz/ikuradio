@@ -23,6 +23,18 @@ const modeDescriptions: Record<ModeName, string> = {
   mixolydian: 'mixolydian: major with a lowered seventh, rock, funk, open roads',
   aeolian: 'aeolian: natural minor, thoughtful, nostalgic, sad and steady',
   harmonic: 'harmonic: harmonic minor, longing, the old world, the desert',
+  melodic: 'melodic: jazz minor with raised sixth and seventh, sleek, nocturnal, sophisticated',
+  'phrygian-dominant': 'phrygian-dominant: hijaz / flamenco scale with major third and flat second, desert heat, dramatic',
+  'hungarian-minor': 'hungarian-minor: double harmonic minor with raised fourth, brooding, gothic, Eastern European',
+  'lydian-dominant': 'lydian-dominant: major with raised fourth and flat seventh, bright fusion, playful, quirky',
+  'major-pentatonic': 'major-pentatonic: five open major notes, folk, nursery, gospel warmth, simple and sunny',
+  'minor-pentatonic': 'minor-pentatonic: five stark minor notes, rock, folk ballad, raw and direct',
+  hirajoshi: 'hirajoshi: Japanese five-note minor scale with half-step drops, spare, nocturnal, koto-like',
+  blues: 'blues: six-note blues scale with flat third, flat fifth and flat seventh, gritty, soulful, bending',
+  'major-blues': 'major-blues: sunny major pentatonic with a blue flat third, country, swing, warm shuffle',
+  'whole-tone': 'whole-tone: six symmetric whole steps, floating, impressionist, suspended without gravity',
+  octatonic: 'octatonic: eight-note diminished scale, tense, cinematic, noir mystery',
+  chromatic: 'chromatic: all twelve semitones open, restless, avant-garde, angular',
 }
 
 function schemaFor(allowedModes: readonly ModeName[]) {

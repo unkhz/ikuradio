@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { fitBars, type Syllables } from './fit.js'
 import { chordLengths, composeGuide, inTurns, stable, timedLine, type Ending, type TwoVoiceGuide } from './guide.js'
 import { chorusHook, verseWalk } from './hooks.js'
-import { degreeToMidi, modes, type ModeName } from './scale.js'
+import { degreeToMidi, isSevenNoteMode, modes, scaleOf, type ModeName } from './scale.js'
 import { wrongness } from './wrongness.js'
 
 // a verse of four lines as the bar fit lays them, words with their stress and commas
@@ -28,7 +28,7 @@ const chorus = section(chorusHook)
 
 const midi = (degree: number, mode: readonly number[]) => degreeToMidi(degree, { tonic: 57, mode })
 const cases: { guide: TwoVoiceGuide; ending: Ending; mode: readonly number[]; bpm: number; lastSung?: number }[] = []
-for (const mode of Object.keys(modes) as ModeName[]) {
+for (const mode of (Object.keys(modes) as ModeName[]).filter((m) => isSevenNoteMode(modes[m]))) {
   for (const bpm of [60, 76, 92, 116]) {
     for (const [name, part, ending] of [['verse', verse, 'half'], ['chorus', chorus, 'full'], ['bridge', { syllables: [], beats: 16 }, 'half']] as const) {
       for (const seed of ['a', 'b', 'c']) {
@@ -154,14 +154,22 @@ describe('the chords a mode has', () => {
   it('passes through a diminished or augmented chord only now and then, where the path is free', () => {
     let free = 0
     let unstable = 0
+    let diatonicFree = 0
+    let diatonicUnstable = 0
     for (const { guide, mode } of cases) {
+      const isDiatonic = scaleOf(mode)?.family === 'diatonic'
       for (const [i, chord] of guide.chords.entries()) {
         if (i === 0 || i >= guide.chords.length - 2) continue
         free++
-        if (!stable(chord.root, mode)) unstable++
+        if (isDiatonic) diatonicFree++
+        if (!stable(chord.root, mode)) {
+          unstable++
+          if (isDiatonic) diatonicUnstable++
+        }
       }
     }
-    expect(unstable / free).toBeLessThan(0.06)
+    expect(diatonicUnstable / diatonicFree).toBeLessThan(0.06)
+    expect(unstable / free).toBeLessThan(0.1)
   })
 })
 

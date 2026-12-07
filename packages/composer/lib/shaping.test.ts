@@ -25,9 +25,9 @@ describe('the Mood', () => {
     expect(answer.modes.map(({ name }) => name)).toEqual(Object.keys(modes))
     for (const mode of answer.modes) expect(mode.degrees).toEqual([...modes[mode.name as keyof typeof modes]])
     expect(answer.tempo).toEqual({ slowest, fastest, stride })
-    // a mode is a scale of seven degrees within an octave, beginning on the tonic
+    // a mode is a scale of 5, 6, 7, 8, or 12 pitch classes within an octave, beginning on the tonic
     for (const mode of answer.modes) {
-      expect(mode.degrees).toHaveLength(7)
+      expect([5, 6, 7, 8, 12]).toContain(mode.degrees.length)
       expect(mode.degrees[0]).toBe(0)
       expect(Math.max(...mode.degrees)).toBeLessThan(12)
     }

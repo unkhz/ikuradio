@@ -468,7 +468,7 @@ const searchOf = (url: URL) => {
   const heard = url.searchParams.get('heard') ?? ''
   return {
     ...(q ? { q } : {}),
-    ...(/^[a-z]{1,40}$/.test(mode) ? { mode } : {}),
+    ...(/^[a-z][a-z-]{0,39}$/.test(mode) ? { mode } : {}),
     ...(/^[a-z0-9-]{1,100}$/.test(heard) ? { heard } : {}),
   }
 }

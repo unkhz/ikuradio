@@ -222,8 +222,9 @@ export function voiceLine({
     // Strictly restrict harmonic candidates to (active key scale U active chord tones) — NEVER arbitrary out-of-key semitones!
     const allowedClasses = new Set<number>(modeClasses)
     if (chord) for (const pc of chord) allowedClasses.add(((pc % 12) + 12) % 12)
-    // Switch to MIDI candidate enumeration when the active chord steps outside the 7-note mode or carries extensions, or when tension is raised.
+    // Switch to MIDI candidate enumeration when the mode is non-7-note, the active chord steps outside the mode or carries extensions, or tension is raised.
     const chromatic =
+      frame.mode.length !== 7 ||
       tense >= 0.35 ||
       Boolean(chord && chord.length > 3) ||
       !modeClasses.has(((leadMidi % 12) + 12) % 12) ||

@@ -1,6 +1,6 @@
 ---
 date: 2026-12-07
-state: draft
+state: active
 owner: scientist
 id: 23
 kind: plan
@@ -59,7 +59,7 @@ Song Identity (Mode + Pattern + Motif + Song-wide style Tides)
 
 | Dimension | Default Scope | Values | Musical role |
 |---|---|---|---|
-| **`mode`** | Song-wide (optional region override) | 18 scales across 5, 6, 7, 8, and 12 notes (see *Modes & Scales*) | Melodic pitch vocabulary and natural harmonic backing |
+| **`mode`** | Song-wide (optional region override) | 19 scales across 5, 6, 7, 8, and 12 notes (see *Modes & Scales*) | Melodic pitch vocabulary and natural harmonic backing |
 | **`pattern`** | Song-wide (optional region override) | `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, `free` | Cyclic chord pattern inside each section (or `free` through-composed counterpoint) |
 | **`motif`** | Song-wide (optional region override) | `free`, `aab`, `aabb`, `abab`, `riff` | Line-to-line melodic repetition inside a 4-line section |
 
@@ -122,7 +122,7 @@ export type ScaleDef = {
 }
 ```
 
-### The 18 Modes
+### The 19 Modes
 
 - **Diatonic (7-note, existing — unchanged):**
   - `ionian` `[0, 2, 4, 5, 7, 9, 11]`
@@ -245,7 +245,7 @@ See [`plans/samples/README.md`](./samples/README.md) for full chord charts, rada
 ## What moves across packages
 
 - **`packages/melody`**:
-  - `lib/scale.ts`: `ScaleDef` & `scales` (18 modes across 5 families), backwards-compatible `modes` export.
+  - `lib/scale.ts`: `ScaleDef` & `scales` (19 modes across 5 families), backwards-compatible `modes` export.
   - `lib/patterns.ts` *(new)*: bar-grid `chordPace` change-point generator, cyclic chord templates (`PatternId`), role-aware bridge/pre-chorus turnarounds, `departure` pattern-breaking, and `voicing` separation.
   - `lib/motifs.ts` *(new)*: line splitting and `aab`/`aabb`/`abab`/`riff` motif anchoring.
   - `lib/guide.ts`, `lib/chromatic.ts`, `lib/writer.ts`, `lib/harmony.ts`, `lib/bridge.ts`: wire `scales`, `patterns`, `motifs`, `repeat`, and blue-note `inflection` tags while keeping all legacy fixtures bit-for-bit green.
@@ -265,8 +265,26 @@ See [`plans/samples/README.md`](./samples/README.md) for full chord charts, rada
 ## Order of work
 
 1. **Phase 0 — Plan & target samples (done in this draft):** Commit this plan together with the 11 reference `.mp3` clips in `plans/samples/` (`00` & `06` live from today's engine; `01`–`05` & `07`–`08` single-section targets; `09` & `10` whole-song arc & hybrid-override targets).
-2. **Phase 1 — Modes & Scales:** Rewrite `packages/melody/lib/scale.ts` with all 18 modes (`pitches` + `harmonyParent`) and update `writer.ts` / `harmony.ts` / `chromatic.ts` to sing from `scale.pitches`. Verify every existing test passes untouched + add per-family scale tests.
+2. **Phase 1 — Modes & Scales (done):** Rewrite `packages/melody/lib/scale.ts` with all 19 modes (`pitches` + `harmonyParent`) and update `writer.ts` / `harmony.ts` / `chromatic.ts` to sing from `scale.pitches`. Verify every existing test passes untouched + add per-family scale tests.
 3. **Phase 2 — Cyclic Patterns & Harmonic Pace:** Build `packages/melody/lib/patterns.ts` (bar-grid `chordPace`, cyclic templates, role-aware bridge/pre-chorus turnarounds, `departure` pattern-breaking, `voicing` split from `color`) and integrate into `composeGuide`. Verify exact bar-locked chord cycles and zero regression on `fixtures/chord-paths.json`.
 4. **Phase 3 — Melodic Motifs, Recitation & Microbends:** Build `packages/melody/lib/motifs.ts` (`aab`, `aabb`, `abab`, `riff`), `repeat` freedom, pentatonic-over-blues chord rules, and `inflection` microbend performance in Chimera/`choir.js`.
-5. **Phase 4 — Song-Wide Tides, Explicit Region Overrides, & Axis Radar UI:** Consolidate style Tides to Song-wide, wire optional explicit overrides in Arrangement JSON & Contrast Perspectives, update `mood` and `studio`, and upgrade Composer `/beds/` with the live 8-spoke SVG Axis Radar and archetype presets.
+5. **Phase 4 — Song-Wide Tides, Explicit Region Overrides, & Axis Radar UI:** Consolidate style Tides to Song-wide, wire optional explicit overrides in Arrangement JSON & Contrast Perspectives, update `mood`, `radio` display labels, and `studio`, and upgrade Composer `/beds/` with the live 8-spoke SVG Axis Radar and archetype presets.
 6. **Phase 5 — Engine Verification Against Target Samples:** Switch `packages/melody/scripts/render-plan-samples.ts` to render all archetypes (including the coherent blues song arc and ambient→electro drop override) through the **live refactored engine**, compare by ear against the target clips, verify `bun run check` + E2E + CI green, and sync to `xitra`.
+
+---
+
+## What was done
+
+### Phase 0 — Plan & Target Samples
+- Established the **Song-wide identity + Arrangement *tarinan kaari* + explicit opt-in region override** architecture and 8-spoke Axis Radar in this plan (`plan:simple-forms-and-axis-radar`).
+- Added `packages/melody/scripts/render-plan-samples.ts` and committed 11 deterministic Chimera WASM reference `.mp3` clips in `plans/samples/` (`00` & `06` live from the pre-refactor engine; `01`–`05` & `07`–`08` single-section archetype targets; `09` & `10` multi-section Song-arc and hybrid-override targets).
+
+### Phase 1 — Modes & Scales
+- **19-mode scale registry (`packages/melody/lib/scale.ts`, `index.ts`):** Expanded from 7 modes to **19 modes** across 5 families (`diatonic`, `altered-minor`, `pentatonic`, `hexatonic`, `symmetric` — corrected the plan count from 18 to 19). Added `ScaleDef`, `scales`, `scaleFamilies`, `scaleOf`, `isSevenNoteMode`, `harmonyModeOf`, and `modeHomeQuality`, keeping `modes` fully backwards-compatible (`modes[name] === scales[name].pitches`).
+- **Harmonic parent & semitone routing (`chromatic.ts`, `guide.ts`, `harmony.ts`, `composer/lib/making.ts`):** Routed all legacy `% 7` triad/degree calculations through `harmonyModeOf(mode)` so 7-note modes remain bit-for-bit identical while 5-, 6-, 8-, and 12-note modes automatically emit exact semitone `GuideChord`s (giving `blues` native dominant-7th primary chords and `whole-tone` augmented harmony even at `color = 0`) and semitone choir voicings.
+- **Scale-first singing & tessitura fixes (`writer.ts`, `studio/lib/written.ts`, `composer/lib/making.ts`):**
+  - Replaced `mode[2] === 3` with `modeHomeQuality(mode) === 'minor'` (preventing a bug on `minor-pentatonic`, whose index 2 is `5`).
+  - Added strict scale-first pitch filtering for `pentatonic` and `hexatonic` modes in `writeOverGuideChromatic` so `IV7`/`V7` chord tones cannot leak out-of-scale pitches into pentatonic or blues vocals, and allowed closing cadences to land cleanly on the tonic.
+  - Caught and fixed hardcoded `-5..9` degree compasses in `written.ts:compass()` and `making.ts:leadCompass()` that would have shrunk 12-note `chromatic` vocal range to 14 semitones; non-7-note modes now map cleanly to `[tonic - 9, tonic + 15]` clamped to `vocalRange`.
+- **Mood & Radio integration (`mood/lib/character.ts`, `radio/index.ts`):** Added musician-friendly `modeDescriptions` for all 12 new modes, and widened Radio's `?mode=` query filter regex to `/^[a-z][a-z-]{0,39}$/` so hyphenated modes like `major-pentatonic` and `phrygian-dominant` are searchable.
+- **Verification & plan notes:** Added `packages/melody/lib/scale.test.ts` testing guides, melodies, choirs, and bridges across all 19 modes, and verified `bun run lint` + 427 tests passing across `melody`, `composer`, `mood`, `radio`, `perspectives`, `tides`, and `studio`. Noted that altered-minor modes (`hungarian-minor`, `phrygian-dominant`) carry 3–4 unstable triads out of 7 in free roaming mode — reinforcing the value of Phase 2's cyclic `shuttle` and `drone` patterns.

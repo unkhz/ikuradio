@@ -13,7 +13,7 @@
 // tonic + characteristic third on arrival.
 
 import type { ChordExtension, ChordFunction, ChordQuality, Ending, GuideChord, Progression, TwoVoiceGuide } from './guide.js'
-import { degreeToMidi, type Key } from './scale.js'
+import { degreeToMidi, harmonyModeOf, modeHomeQuality, type Key } from './scale.js'
 
 /** The shared frame tonic used by guides and harmonizers (A3 = MIDI 57). */
 export const frameTonic = 57
@@ -52,27 +52,29 @@ export function extensionSeventh(extension?: ChordExtension): number | undefined
 
 /** Whether the Song's home mode has a major or minor tonic triad. */
 export function homeQuality(mode: readonly number[]): 'major' | 'minor' {
-  return mode[2] === 4 ? 'major' : 'minor'
+  return modeHomeQuality(mode) === 'minor' ? 'minor' : 'major'
 }
 
-/** Quality of the diatonic triad built on `root` (0..6) in `mode`. */
+/** Quality of the diatonic triad built on `root` (0..6) in `mode` (or its 7-note harmonic parent). */
 export function diatonicQuality(root: number, mode: readonly number[]): ChordQuality {
+  const h = harmonyModeOf(mode)
   const r = ((root % 7) + 7) % 7
-  const third = mod12(mode[(r + 2) % 7]! - mode[r]!)
-  const fifth = mod12(mode[(r + 4) % 7]! - mode[r]!)
+  const third = mod12(h[(r + 2) % 7]! - h[r]!)
+  const fifth = mod12(h[(r + 4) % 7]! - h[r]!)
   if (third === 4 && fifth === 7) return 'major'
   if (third === 3 && fifth === 6) return 'diminished'
   if (third === 4 && fifth === 8) return 'augmented'
   return 'minor'
 }
 
-/** Nearest diatonic scale degree (0..6) to a semitone offset `0..11` in `mode`. */
+/** Nearest diatonic scale degree (0..6) to a semitone offset `0..11` in `mode` (or its 7-note harmonic parent). */
 export function nearestScaleDegree(semitone: number, mode: readonly number[]): number {
+  const h = harmonyModeOf(mode)
   const s = mod12(semitone)
   let best = 0
   let dist = 12
-  for (let d = 0; d < mode.length; d++) {
-    const raw = Math.abs(mode[d]! - s)
+  for (let d = 0; d < h.length; d++) {
+    const raw = Math.abs(h[d]! - s)
     const gap = Math.min(raw, 12 - raw)
     if (gap < dist) {
       dist = gap
@@ -101,12 +103,13 @@ export function chordPitchClasses(chord: GuideChord, mode: readonly number[], to
     const q = chord.quality ?? homeQuality(mode)
     return chordIntervals(q, chord.extension).map((iv) => mod12(tonic + chord.semitone! + iv))
   }
+  const h = harmonyModeOf(mode)
   if (chord.extension) {
-    const rootSemi = mode[((chord.root % 7) + 7) % 7]!
-    const q = chord.quality ?? diatonicQuality(chord.root, mode)
+    const rootSemi = h[((chord.root % 7) + 7) % 7]!
+    const q = chord.quality ?? diatonicQuality(chord.root, h)
     return chordIntervals(q, chord.extension).map((iv) => mod12(tonic + rootSemi + iv))
   }
-  return [0, 2, 4].map((k) => mod12(tonic + degreeToMidi(chord.root + k, { tonic: 0, mode })))
+  return [0, 2, 4].map((k) => mod12(tonic + degreeToMidi(chord.root + k, { tonic: 0, mode: h })))
 }
 
 /** MIDI pitch of a chord's lower voice on `tonic`. */
@@ -384,12 +387,13 @@ export function tonicizedSteps(
     { rel: 0, q: targetQ, grounded: true },
   ]
 
+  const h = harmonyModeOf(mode)
   for (let i = 0; i < count; i++) {
     if (i < pivotIdx) {
-      const s = i === 0 ? 0 : mode[i === 1 ? 3 : 5]!
+      const s = i === 0 ? 0 : h[i === 1 ? 3 : 5]!
       out.push({
         semitone: mod12(s),
-        quality: i === 0 ? homeQ : diatonicQuality(i === 1 ? 3 : 5, mode),
+        quality: i === 0 ? homeQ : diatonicQuality(i === 1 ? 3 : 5, h),
         center: 0,
         function: i === 0 ? 'home' : 'away',
         ...(i === 0 ? { grounded: true } : {}),
@@ -456,13 +460,32 @@ export function shiftChords(specs: readonly ChromaticSpec[], shift: number): Chr
  * section by `shift` semitones, or adding a modulating pivot at the end for `nextShift`).
  */
 export function diatonicToChromaticSpecs(roots: readonly number[], mode: readonly number[]): ChromaticSpec[] {
-  return roots.map((root, i) => ({
-    semitone: mod12(mode[((root % 7) + 7) % 7]!),
-    quality: diatonicQuality(root, mode),
-    center: 0,
-    function: root === 0 || root === 2 || root === 5 ? (root === 0 ? 'home' : 'away') : root === 4 || root === 6 ? 'tension' : 'away',
-    ...(i === 0 || i === roots.length - 1 ? { grounded: true } : {}),
-  }))
+  const h = harmonyModeOf(mode)
+  const hq = modeHomeQuality(mode)
+  const nonSeven = mode.length !== 7
+  return roots.map((root, i) => {
+    const r = ((root % 7) + 7) % 7
+    const semitone = mod12(h[r]!)
+    let quality = diatonicQuality(r, h)
+    let extension: ChordExtension | undefined
+    let leadClass: number | undefined
+    if (nonSeven && hq === 'augmented') {
+      quality = 'augmented'
+    } else if (nonSeven && hq === 'dominant' && (r === 0 || r === 3 || r === 4)) {
+      quality = 'major'
+      extension = '7'
+      leadClass = mod12(semitone + 10)
+    }
+    return {
+      semitone,
+      quality,
+      ...(extension ? { extension } : {}),
+      ...(leadClass !== undefined ? { leadClass } : {}),
+      center: 0,
+      function: r === 0 || r === 2 || r === 5 ? (r === 0 ? 'home' : 'away') : r === 4 || r === 6 ? 'tension' : 'away',
+      ...(i === 0 || i === roots.length - 1 ? { grounded: true } : {}),
+    }
+  })
 }
 
 /**
@@ -520,7 +543,8 @@ export function colorizeSpecs(
   const col = Math.max(0, Math.min(1, Number.isFinite(color) ? color : 0))
   if (col <= 0.05 || specs.length === 0) return [...specs]
   const clar = Math.max(0, Math.min(1, Number.isFinite(clarity) ? clarity : 0))
-  const isMixolydian = mode[2] === 4 && mode[6] === 10
+  const hMode = harmonyModeOf(mode)
+  const isMixolydian = hMode[2] === 4 && hMode[6] === 10
   const out = specs.map((s) => ({ ...s }))
 
   // Pre-draw fixed random thresholds per chord so sweeping `color` from 0 -> 1 adds

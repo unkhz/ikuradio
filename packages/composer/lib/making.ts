@@ -18,6 +18,7 @@ import {
   fitToCount,
   growOnReciting,
   harmonizeChoir,
+  harmonyModeOf,
   isChromaticGuide,
   journey,
   keyFor,
@@ -451,8 +452,9 @@ function chordLabel(chord: GuideChord, mode: readonly number[]): { roman: string
     if (q === 'diminished') return { roman: `${chromaticLower[s]!}°${suffix}`, quality: 'dim' }
     return { roman: `${chromaticUpper[s]!}+${suffix}`, quality: 'aug' }
   }
+  const h = harmonyModeOf(mode)
   const r = ((chord.root % 7) + 7) % 7
-  const above = (steps: number) => (((mode[(r + steps) % 7]! - mode[r]!) % 12) + 12) % 12
+  const above = (steps: number) => (((h[(r + steps) % 7]! - h[r]!) % 12) + 12) % 12
   const third = above(2)
   const fifth = above(4)
   const suffix = extensionSuffix(ext)
@@ -466,11 +468,22 @@ function chordLabel(chord: GuideChord, mode: readonly number[]): { roman: string
 function leadCompass(mode: ModeName, body: Singer): [number, number] {
   const key = keyFor(body, mode)
   const [lowest, highest] = vocalRange[body]
-  const inRange = Array.from({ length: 15 }, (_, k) => k - 5).filter((d) => {
+  if (key.mode.length === 7) {
+    const inRange = Array.from({ length: 15 }, (_, k) => k - 5).filter((d) => {
+      const midi = degreeToMidi(d, key)
+      return midi >= lowest && midi <= highest
+    })
+    return [inRange[0] ?? -5, inRange.at(-1) ?? 9]
+  }
+  const loBound = Math.max(lowest, key.tonic - 9)
+  const hiBound = Math.min(highest, key.tonic + 15)
+  const loDeg = -Math.ceil((10 * key.mode.length) / 12)
+  const hiDeg = Math.ceil((16 * key.mode.length) / 12)
+  const inRange = Array.from({ length: hiDeg - loDeg + 1 }, (_, k) => loDeg + k).filter((d) => {
     const midi = degreeToMidi(d, key)
-    return midi >= lowest && midi <= highest
+    return midi >= loBound && midi <= hiBound
   })
-  return [inRange[0] ?? -5, inRange.at(-1) ?? 9]
+  return [inRange[0] ?? loDeg, inRange.at(-1) ?? hiDeg]
 }
 
 type BaseDemoSong = {

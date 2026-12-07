@@ -3,16 +3,38 @@ import { chorusHook, verseWalk } from './lib/hooks.js'
 import {
   aeolian,
   degreeToMidi,
+  harmonyModeOf,
+  isSevenNoteMode,
+  modeHomeQuality,
   modes,
+  scaleFamilies,
+  scaleOf,
+  scales,
+  type HomeQuality,
   type Key,
   type ModeName,
+  type ScaleDef,
+  type ScaleFamily,
 } from './lib/scale.js'
 
 import { firstTune, type Tune } from './lib/variation.js'
 import { slowSection } from './lib/guide.js'
 import { bridgeForm, journey, opening } from './lib/bridge.js'
 
-export { fitPhrase, chorusHook, verseWalk, aeolian, modes, degreeToMidi }
+export {
+  fitPhrase,
+  chorusHook,
+  verseWalk,
+  aeolian,
+  modes,
+  scales,
+  scaleFamilies,
+  scaleOf,
+  harmonyModeOf,
+  isSevenNoteMode,
+  modeHomeQuality,
+  degreeToMidi,
+}
 export { firstTune, evolve, step, variations, type Development } from './lib/variation.js'
 export type { Tune } from './lib/variation.js'
 export { wrongness } from './lib/wrongness.js'
@@ -83,7 +105,7 @@ export {
   type FlowVariant,
   type HypeLineOptions,
 } from './lib/flow.js'
-export type { Phrase, Key, ModeName }
+export type { Phrase, Key, ModeName, ScaleDef, ScaleFamily, HomeQuality }
 export type { Note } from './lib/fit.js'
 export {
   profileForBounce,

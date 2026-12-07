@@ -19,7 +19,7 @@
 import type { Phrase } from './fit.js'
 import type { TimedSyllable, TwoVoiceGuide } from './guide.js'
 import { chordBassMidi, chordPitchClasses, chordUpperMidi, mod12 } from './chromatic.js'
-import { degreeToMidi, type Key } from './scale.js'
+import { degreeToMidi, harmonyModeOf, modeHomeQuality, scaleOf, type Key } from './scale.js'
 
 /** What a line of the verse is asked to do: where it begins, how high it climbs, where it may end. */
 type Shape = { start?: readonly number[]; peak: readonly number[]; ends: readonly number[] }
@@ -495,11 +495,14 @@ export function writeOverGuideChromatic({
   const finalTonicClass = mod12(tonic + (finalChord.center ?? 0))
   const summit = syllables.reduce((best, s, i) => (s.stress === 1 && (best < 0 || s.beats >= syllables[best]!.beats) ? i : best), -1)
 
+  const hMode = harmonyModeOf(mode)
+  const scaleDef = scaleOf(mode)
+  const scaleFirst = scaleDef?.family === 'pentatonic' || scaleDef?.family === 'hexatonic'
   const relClass = (i: number, m: number) => mod12(m - (tonic + (at[i]!.chord.center ?? 0)))
-  const isMinorHome = mode[2] === 3
-  // Chromatic blue notes outside the active mode: b5 in minor (b3/b7 are already diatonic); b3, b5, b7 in major.
+  const isMinorHome = modeHomeQuality(mode) === 'minor'
+  // Chromatic blue notes outside the active mode: e.g. b5 in minor/minor-pentatonic; b3, b5, b7 in ionian/major-pentatonic; none in native blues scale.
   const isBlueRel = (rel: number) => rel === 3 || rel === 6 || rel === 10
-  const isChromaticBlueRel = (rel: number) => (isMinorHome ? rel === 6 : rel === 3 || rel === 6 || rel === 10)
+  const isChromaticBlueRel = (rel: number) => isBlueRel(rel) && !mode.includes(rel)
   const isBluesCore = (rel: number) => rel === 0 || rel === 3 || rel === 5 || rel === 6 || rel === 7 || rel === 10
   const scaleTones = at.map(({ chord }) => {
     const base = tonic + (chord.center ?? 0)
@@ -514,7 +517,7 @@ export function writeOverGuideChromatic({
     const rel = mod12(pc - base)
     if (!isChromaticBlueRel(rel)) return false
     const tones = chordTones[i]!
-    const chordRootRel = mod12((chord.semitone ?? mode[cls(chord.root)]!) - (chord.center ?? 0))
+    const chordRootRel = mod12((chord.semitone ?? hMode[cls(chord.root)]!) - (chord.center ?? 0))
     const isDim = chord.quality === 'diminished' || chord.extension === 'm7b5' || (!chord.quality && !isMinorHome && cls(chord.root) === 6) || (!chord.quality && isMinorHome && cls(chord.root) === 1)
     if (isDim) return false
     const stressedDownbeat = s.stress === 1 && s.at % 2 === 0
@@ -543,12 +546,15 @@ export function writeOverGuideChromatic({
     return false
   }
   // Hard-filter candidate pitches at every syllable so softmax sampling can NEVER hallucinate stray out-of-key pitches!
+  // Pentatonic and hexatonic scales (e.g. major-pentatonic, blues, whole-tone) stay strictly inside their true pitch set
+  // (plus valid blue inflections when `blue > 0`) rather than letting underlying IV7/V7 chords leak out-of-scale pitches.
   const allowedPitchesAt = at.map(({ chord }, i) => {
     const tones = chordTones[i]!
     const scale = scaleTones[i]!
     const pivotClass = !chord.extension && chord.leadSemitone !== undefined ? mod12(tonic + chord.leadSemitone) : undefined
     const filtered = pitches.filter((m) => {
       const pc = mod12(m)
+      if (scaleFirst) return scale.has(pc) || isValidBlueAt(i, pc)
       return tones.includes(pc) || scale.has(pc) || pc === pivotClass || isValidBlueAt(i, pc)
     })
     return filtered.length ? filtered : pitches
@@ -613,7 +619,7 @@ export function writeOverGuideChromatic({
       else cost += c.breathOff + (inScale ? 0 : 3.5)
     }
     if (closes && i === n - 1) {
-      if (bl >= 0.45 || finalChord.extension) {
+      if (bl >= 0.45 || finalChord.extension || scaleFirst) {
         if (pc !== finalTonicClass && pc !== finalUpperClass) {
           cost += isTone ? c.cadence * 0.35 : c.cadence + (inScale ? 0 : 3)
         }
