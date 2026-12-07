@@ -256,6 +256,7 @@ export function writeOverGuide({
   span = 0,
   travel = 0,
   leap = 0,
+  repeat = 0,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -276,12 +277,16 @@ export function writeOverGuide({
   travel?: number
   /** 0..1 melodic hookiness & triad arpeggiation (0 = stepwise legato, 1 = repeated hook notes + bright triad leaps). */
   leap?: number
+  /** 0..1 melodic recitation & pitch repetition freedom (0 = anti-repetitive classical, 1 = blues hollers & nursery hooks). */
+  repeat?: number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
   const c = writerCosts
   const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
-  const runLimit = lp >= 0.6 ? 4 : 3
+  const rep = Math.max(0, Math.min(1, Number.isFinite(repeat) ? repeat : 0))
+  const runLimit = Math.max(lp >= 0.6 ? 4 : 3, Math.round(3 + 3 * rep))
+  const sameAgainCost = c.sameAgain * (1 - rep)
   const degrees = Array.from({ length: high - low + 1 }, (_, k) => low + k)
   // the whole line's register follows the ceiling: the middle every note leans to moves with it,
   // half a step for each step the ceiling moves from where the song always had it
@@ -316,6 +321,9 @@ export function writeOverGuide({
   const move = (i: number, a: number | undefined, b: number, d: number) => {
     const steps = Math.abs(d - b)
     let cost = (c.motion[steps] ?? 3 + steps) + travel * steps
+    if (steps === 0 && rep > 0) {
+      cost -= c.motion[0]! * rep + (rep >= 0.5 ? 0.15 * rep : 0)
+    }
     if (lp > 0) {
       // At higher `leap`, reward punchy repeated hook notes (e.g. 3-3-3) and consonant chord-tone arpeggios (3-5-1)
       if (steps === 0) {
@@ -363,8 +371,8 @@ export function writeOverGuide({
     const next = new Map<string, { state: State; cost: number; from: Map<string, number> }>()
     for (const [k, { state, cost }] of layers[i - 1]!) {
       for (const d of degrees) {
-        const run = d === state.b ? Math.min(state.run + 1, 6) : 1
-        const step = move(i, state.a, state.b, d) + node(i, d) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
+        const run = d === state.b ? Math.min(state.run + 1, Math.max(6, runLimit + 2)) : 1
+        const step = move(i, state.a, state.b, d) + node(i, d) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
         const to = { a: state.b, b: d, run }
         const tk = keyOf(to)
         const total = cost + step
@@ -440,6 +448,8 @@ export function writeOverGuideChromatic({
   leap = 0,
   blue = 0,
   push = 0,
+  repeat = 0,
+  departure = 0,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -463,6 +473,10 @@ export function writeOverGuideChromatic({
   leap?: number
   blue?: number
   push?: number
+  /** 0..1 melodic recitation & pitch repetition freedom (0 = anti-repetitive classical, 1 = blues hollers & nursery hooks). */
+  repeat?: number
+  /** 0..1 harmonic departure (at >= 0.65 allows pentatonic/hexatonic vocals to chase out-of-scale jazz chord tones). */
+  departure?: number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
@@ -470,7 +484,10 @@ export function writeOverGuideChromatic({
   const lp = Math.max(0, Math.min(1, Number.isFinite(leap) ? leap : 0))
   const bl = Math.max(0, Math.min(1, Number.isFinite(blue) ? blue : 0))
   const psh = Math.max(0, Math.min(1, Number.isFinite(push) ? push : 0))
-  const runLimit = lp >= 0.6 ? 4 : 3
+  const rep = Math.max(0, Math.min(1, Number.isFinite(repeat) ? repeat : 0))
+  const dep = Math.max(0, Math.min(1, Number.isFinite(departure) ? departure : 0))
+  const runLimit = Math.max(lp >= 0.6 ? 4 : 3, Math.round(3 + 3 * rep))
+  const sameAgainCost = c.sameAgain * (1 - rep)
   const pitches = Array.from({ length: Math.max(1, highMidi - lowMidi + 1) }, (_, k) => lowMidi + k)
   // Convert ceiling from scale steps (~1.7 semitones each) into semitone headroom
   const ceilingSemi = Math.round(ceiling * 1.7)
@@ -497,7 +514,7 @@ export function writeOverGuideChromatic({
 
   const hMode = harmonyModeOf(mode)
   const scaleDef = scaleOf(mode)
-  const scaleFirst = scaleDef?.family === 'pentatonic' || scaleDef?.family === 'hexatonic'
+  const scaleFirst = (scaleDef?.family === 'pentatonic' || scaleDef?.family === 'hexatonic') && dep < 0.65
   const relClass = (i: number, m: number) => mod12(m - (tonic + (at[i]!.chord.center ?? 0)))
   const isMinorHome = modeHomeQuality(mode) === 'minor'
   // Chromatic blue notes outside the active mode: e.g. b5 in minor/minor-pentatonic; b3, b5, b7 in ionian/major-pentatonic; none in native blues scale.
@@ -643,7 +660,7 @@ export function writeOverGuideChromatic({
 
   const semiMoveCost = (delta: number) => {
     const d = Math.abs(delta)
-    if (d === 0) return 0.35
+    if (d === 0) return 0.35 * (1 - rep) - (rep >= 0.5 ? 0.15 * rep : 0)
     if (d === 1 || d === 2) return 0 // half-step and whole-step are equally natural melodic steps
     if (d === 3 || d === 4) return 0.65
     if (d === 5) return 1.2
@@ -719,8 +736,8 @@ export function writeOverGuideChromatic({
     for (const [k, { state, cost }] of layers[i - 1]!) {
       for (const m of layerPitches) {
         if (Math.abs(m - state.b) > 12) continue // keep DP tight and vocal
-        const run = m === state.b ? Math.min(state.run + 1, 6) : 1
-        const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
+        const run = m === state.b ? Math.min(state.run + 1, Math.max(6, runLimit + 2)) : 1
+        const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
         const to = { a: state.b, b: m, run }
         const tk = keyOf(to)
         const total = cost + step
@@ -735,8 +752,8 @@ export function writeOverGuideChromatic({
       // Fallback if >12 semitone gap occurred between allowed sets
       for (const [k, { state, cost }] of layers[i - 1]!) {
         for (const m of layerPitches) {
-          const run = m === state.b ? Math.min(state.run + 1, 6) : 1
-          const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? c.sameAgain * (run - runLimit) : 0)
+          const run = m === state.b ? Math.min(state.run + 1, Math.max(6, runLimit + 2)) : 1
+          const step = move(i, state.a, state.b, m) + node(i, m) + (run > runLimit ? sameAgainCost * (run - runLimit) : 0)
           const to = { a: state.b, b: m, run }
           const tk = keyOf(to)
           const total = cost + step

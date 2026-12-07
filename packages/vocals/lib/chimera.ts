@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PhonemeSyllable, Score, Singer, Syllables, VoiceLang } from 'melody'
 import { sing } from './exec.js'
+import { applyInflections } from './humanize.js'
 import { readAloud } from './reading.js'
 import { hasSpecialWord, resolveLineSyllables } from './special.js'
 
@@ -224,8 +225,8 @@ export const recordingName = (file: string) => file.replace(/^.*\//, '').replace
  * returns is only ever sung once.
  */
 export async function record(score: Score, singer: Singer): Promise<string> {
-  const sung = throatScore(score)
-  const { delivery: _delivery, ...chimeraInput } = sung
+  const sung = applyInflections(throatScore(score))
+  const { delivery: _delivery, inflections: _inflections, bend: _bend, ...chimeraInput } = sung
   const name = createHash('sha256')
     .update(JSON.stringify({ singer, ...chimeraInput }))
     .digest('hex')

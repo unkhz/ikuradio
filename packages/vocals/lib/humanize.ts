@@ -13,7 +13,7 @@
 // so a line can be sung again from memory. Only a new name, a new
 // iteration, a new place in the song, gives a new take.
 
-import { wrongness, type BodyMix, type Score } from 'melody'
+import { bendsForInflection, wrongness, type BodyMix, type Score } from 'melody'
 
 export { wrongness }
 
@@ -114,6 +114,58 @@ export function humanize(score: Score, name: string, humanness = 1, rate?: numbe
     t0: between(random, 0.24, 0.36),
     vibrato: between(random, 18, 36) * (0.5 + 0.5 * scale),
     drift: Math.round(microDrift * pitchScale * 100) / 100,
+  }
+}
+
+/**
+ * Applies expressive blue-note `inflections` (`scoop-3`, `cry-b5`, `fall-b7`,
+ * `slide-home`) onto a score's MIDI notes and explicit IPA `syllables` (when
+ * present), scaled by `bend` (`0..1`). When `purePitch` is true or `bend <= 0.08`,
+ * returns the score untouched so clinical inspection stays at pure 12-TET 0c.
+ */
+export function applyInflections<T extends Score>(
+  score: T,
+  { bend, purePitch = false }: { bend?: number; purePitch?: boolean } = {},
+): T {
+  const effBend = bend ?? score.bend ?? 0
+  if (purePitch || !score.inflections?.length || effBend <= 0.08 || score.delivery === 'flow') {
+    return score
+  }
+  const beatSec = 60 / (score.bpm || 80)
+  const notes = score.notes.map(([m, b]): [number, number] => [m, b])
+  const soundingIndices: number[] = []
+  for (let i = 0; i < notes.length; i++) {
+    if (notes[i]![0] > 0) soundingIndices.push(i)
+  }
+  const hasSyllables = Array.isArray(score.syllables) && score.syllables.length === soundingIndices.length
+  const syllables = hasSyllables
+    ? score.syllables!.map((s) => ({
+        ...s,
+        ...(s.pitch?.length ? { pitch: s.pitch.map((p) => ({ ...p })) } : {}),
+      }))
+    : undefined
+
+  let changed = false
+  for (let si = 0; si < soundingIndices.length; si++) {
+    const ni = soundingIndices[si]!
+    const tag = score.inflections[ni]
+    if (!tag) continue
+    const [midi, beats] = notes[ni]!
+    const { midiDelta, pitch } = bendsForInflection(tag, effBend, beats * beatSec)
+    if (midiDelta !== 0) {
+      notes[ni] = [Math.round((midi + midiDelta) * 1000) / 1000, beats]
+      changed = true
+    }
+    if (syllables && pitch.length && !syllables[si]!.pitch?.length) {
+      syllables[si]!.pitch = pitch
+      changed = true
+    }
+  }
+  if (!changed) return score
+  return {
+    ...score,
+    notes,
+    ...(syllables ? { syllables } : {}),
   }
 }
 

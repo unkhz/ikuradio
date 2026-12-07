@@ -76,7 +76,46 @@ const GENTLE_RE = /\b(ambient|lullaby|choral|hymn|sacred|carol|winter|snow|joulu
 const DRIVING_RE = /\b(punk|garage|march|industrial|post-punk|synthpop|disco|electro|fast|urgent|anthem|riot|driving)\b/i
 const BRIGHT_RE = /\b(bright|radiant|sun|golden|morning|celebration|joy|baroque|operatic|cathedral|bell|crystal|frost|choral|hymn)\b/i
 const DARK_RE = /\b(dark|midnight|shadow|smoke|swamp|abyss|gloom|noir|dust|rust|gravel|melancholy|deep|hollow|sub)\b/i
-const MODAL_BLUES = new Set(['dorian', 'aeolian', 'mixolydian', 'phrygian', 'harmonic'])
+const MODAL_BLUES = new Set([
+  'dorian',
+  'aeolian',
+  'mixolydian',
+  'phrygian',
+  'harmonic',
+  'melodic',
+  'phrygian-dominant',
+  'lydian-dominant',
+  'minor-pentatonic',
+  'blues',
+  'major-blues',
+])
+
+/** Expressive microbend parameters for explicit score `inflections` (`scoop-3`, `cry-b5`, `fall-b7`, `slide-home`). */
+function inflectionBends(tag, bend, durSec) {
+  const b = clamp(Number.isFinite(bend) ? bend : 0, 0, 1)
+  if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
+  const scale = 0.35 + 0.65 * b
+  if (tag === 'scoop-3') {
+    const lift = round3(0.46 * scale)
+    return { midiDelta: lift, pitch: [{ at: 'start', len: 0.38, max: 0.18, st: round2(-lift) }] }
+  }
+  if (tag === 'cry-b5') {
+    return {
+      midiDelta: round3(0.1 * scale),
+      pitch: [
+        { at: 'start', len: 0.24, max: 0.11, st: round2(0.22 * scale) },
+        ...(durSec >= 0.32 ? [{ at: 'end', len: 0.34, max: 0.16, st: round2(-0.52 * scale) }] : []),
+      ],
+    }
+  }
+  if (tag === 'fall-b7') {
+    return { midiDelta: 0, pitch: [{ at: 'end', len: 0.36, max: 0.22, st: round2(-0.48 * scale) }] }
+  }
+  if (tag === 'slide-home') {
+    return { midiDelta: 0, pitch: [{ at: 'start', len: 0.32, max: 0.16, st: round2(-0.42 * scale) }] }
+  }
+  return { midiDelta: 0, pitch: [] }
+}
 
 /** Infers tasteful live-performance mood coloring from Session metadata. */
 export function songStyleOf(session) {
@@ -562,7 +601,10 @@ export function performTake(take, plan, syllables) {
   const sylIndexAt = new Map()
   soundingIndices.forEach((ni, si) => sylIndexAt.set(ni, si))
 
-  // Clean nominal pitch + singer-personalized live micro-intonation
+  // Clean nominal pitch + singer-personalized live micro-intonation (+ intentional blue-note inflection target)
+  const scoreInflections = Array.isArray(take.inflections) ? take.inflections : null
+  const scoreBend = clamp(Number.isFinite(take.bend) ? take.bend : 0, 0, 1)
+  const appliedInflectionPitch = new Map()
   let prevNominal = null
   for (let k = 0; k < soundingIndices.length; k++) {
     const ni = soundingIndices[k]
@@ -582,7 +624,16 @@ export function performTake(take, plan, syllables) {
         ? Math.sign(leap) * (leapBias * 2.0 + gaussian(singerRand) * 0.6 * liveVariance) * (isLead ? 1 : 0.65)
         : 0
     const cents = (plan.centerCents ?? 0) + gaussian(singerRand) * noteSigma + directionalLeap
-    baseNotes[ni][0] = round3(nominal + cents / 100)
+    let targetMidi = nominal + cents / 100
+    if (scoreInflections && scoreBend > 0.08 && !isMel) {
+      const tag = scoreInflections[ni]
+      if (tag) {
+        const inf = inflectionBends(tag, scoreBend, baseNotes[ni][1] * beatSec)
+        targetMidi += inf.midiDelta * voiceBendScale
+        if (inf.pitch.length) appliedInflectionPitch.set(ni, inf.pitch)
+      }
+    }
+    baseNotes[ni][0] = round3(targetMidi)
     prevNominal = nominal
   }
 
@@ -668,7 +719,8 @@ export function performTake(take, plan, syllables) {
       const leapIn = prevMidi === null ? 0 : midi - prevMidi
       const nextIsMel = si + 1 < clonedSyls.length && Boolean(clonedSyls[si + 1].melisma)
       const inExistingMelisma = Boolean(syl.melisma) || nextIsMel
-      const existingBends = Array.isArray(syl.pitch) && syl.pitch.length > 0
+      const intentionalBends = appliedInflectionPitch.get(i)
+      const existingBends = (Array.isArray(syl.pitch) && syl.pitch.length > 0) || Boolean(intentionalBends?.length)
 
       // Always draw the same number of phraseRand values per sounding note so lead & harmonies stay locked in phase!
       const rMel = phraseRand()
@@ -707,7 +759,11 @@ export function performTake(take, plan, syllables) {
       }
 
       // B. Expressive start / middle / end pitch bends (`Syllable.pitch`)
-      const bends = existingBends ? [...syl.pitch] : []
+      const bends = Array.isArray(syl.pitch) && syl.pitch.length > 0
+        ? [...syl.pitch]
+        : intentionalBends?.length
+          ? intentionalBends.map((p) => ({ ...p, st: round2(p.st * voiceBendScale) }))
+          : []
       if (!inExistingMelisma && !existingBends) {
         // Attack scoop (`at: 'start'`) on phrase entries, upward leaps, or downward drops
         const startContext =

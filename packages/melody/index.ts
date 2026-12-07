@@ -17,6 +17,7 @@ import {
   type ScaleFamily,
 } from './lib/scale.js'
 
+import type { NoteInflection, PitchBend } from './lib/motifs.js'
 import { firstTune, type Tune } from './lib/variation.js'
 import { slowSection } from './lib/guide.js'
 import { bridgeForm, journey, opening } from './lib/bridge.js'
@@ -95,6 +96,19 @@ export {
   type MidiTurn,
 } from './lib/chromatic.js'
 export { degreeOf, nearestDegree, vocalRange } from './lib/reach.js'
+export {
+  alignContourToLength,
+  bendsForInflection,
+  inflectMelody,
+  motifAnchorForLine,
+  motifIds,
+  preserveTurnaroundSpace,
+  splitSyllablesByLine,
+  writeSectionWithMotif,
+  type MotifId,
+  type NoteInflection,
+  type PitchBend,
+} from './lib/motifs.js'
 export { bluePitchClasses, standing, unfamiliarVerse, writeOverGuide, writeOverGuideChromatic, writerCosts } from './lib/writer.js'
 export {
   harmonizeChoir,
@@ -174,6 +188,8 @@ export type PhonemeSyllable = {
   phraseEnd: boolean
   onsetShare?: number
   offglideShare?: number
+  /** Optional expressive Chimera pitch bends on this syllable. */
+  pitch?: PitchBend[]
 }
 
 /** One line, written to the note, in the language Chimera reads. */
@@ -188,6 +204,10 @@ export type Score = {
   notes: [number, number][]
   /** Optional vocal delivery hint (`'flow'` keeps live choir playback crisp, bend-free, and zero-vibrato). */
   delivery?: 'flow'
+  /** Optional expressive microbend tags parallel to `notes` (performed by vocals/choir.js when `bend > 0`). */
+  inflections?: (NoteInflection | null)[]
+  /** Optional expressive bend intensity (`0..1`) scaling `inflections`. */
+  bend?: number
 }
 
 /** What a Mood tells the tune: which mode to sing in, and how fast. */

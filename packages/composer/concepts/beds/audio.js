@@ -235,14 +235,76 @@ const choirPlayer = (() => {
     return { body: { female: 1.0, child: 0.0 }, pressure: 8.6, tension: 0.52, brightness: 0.52, epilarynx: 0.14, breathiness: 0.14, vibrato: 18, vibratoRate: 5.6, drift: 1.6, glide: 0.022 }
   }
 
-  function makeTake(notes, bpm, vowel, throat) {
+  const VOWEL_IPA = { aa: 'ɑ', oo: 'o', uu: 'u' }
+
+  function inflectionBendsFor(tag, bend, durSec) {
+    const b = Math.max(0, Math.min(1, Number.isFinite(bend) ? bend : 0))
+    if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
+    const scale = 0.35 + 0.65 * b
+    if (tag === 'scoop-3') {
+      const lift = Math.round(0.46 * scale * 1000) / 1000
+      return { midiDelta: lift, pitch: [{ at: 'start', len: 0.38, max: 0.18, st: Math.round(-lift * 100) / 100 }] }
+    }
+    if (tag === 'cry-b5') {
+      return {
+        midiDelta: Math.round(0.1 * scale * 1000) / 1000,
+        pitch: [
+          { at: 'start', len: 0.24, max: 0.11, st: Math.round(0.22 * scale * 100) / 100 },
+          ...(durSec >= 0.32 ? [{ at: 'end', len: 0.34, max: 0.16, st: Math.round(-0.52 * scale * 100) / 100 }] : []),
+        ],
+      }
+    }
+    if (tag === 'fall-b7') {
+      return { midiDelta: 0, pitch: [{ at: 'end', len: 0.36, max: 0.22, st: Math.round(-0.48 * scale * 100) / 100 }] }
+    }
+    if (tag === 'slide-home') {
+      return { midiDelta: 0, pitch: [{ at: 'start', len: 0.32, max: 0.16, st: Math.round(-0.42 * scale * 100) / 100 }] }
+    }
+    return { midiDelta: 0, pitch: [] }
+  }
+
+  function makeTake(notes, bpm, vowel, throat, { inflections = null, bend = 0, purePitch = false } = {}) {
     const sounding = notes.filter(([m]) => m > 0).length
     if (!sounding) return null
+    const useInflections = !purePitch && Array.isArray(inflections) && inflections.some(Boolean) && bend > 0.08
+    if (!useInflections) {
+      return {
+        bpm,
+        lang: 'fi',
+        lyrics: humText(vowel, sounding),
+        notes,
+        t0: T0,
+        ...throat,
+      }
+    }
+    const secPerBeat = 60 / (bpm || 90)
+    const ipa = VOWEL_IPA[vowel] ?? 'ɑ'
+    const outNotes = []
+    const syllables = []
+    for (let i = 0; i < notes.length; i++) {
+      const [m, b] = notes[i]
+      if (m <= 0) {
+        outNotes.push([0, b])
+        continue
+      }
+      const nextIsRest = i + 1 >= notes.length || notes[i + 1][0] <= 0
+      const inf = inflectionBendsFor(inflections[i], bend, b * secPerBeat)
+      outNotes.push([Math.round((m + inf.midiDelta) * 1000) / 1000, b])
+      syllables.push({
+        text: vowel,
+        onset: [],
+        nucleus: { ipa, stress: 1 },
+        coda: [],
+        wordEnd: true,
+        phraseEnd: nextIsRest,
+        ...(inf.pitch.length ? { pitch: inf.pitch } : {}),
+      })
+    }
     return {
       bpm,
-      lang: 'fi',
-      lyrics: humText(vowel, sounding),
-      notes,
+      lyrics: '',
+      syllables,
+      notes: outNotes,
       t0: T0,
       ...throat,
     }
@@ -490,7 +552,11 @@ const choirPlayer = (() => {
       const buildLineJobs = (line) => {
         const jobs = []
         if (settings.leadOn && line.tracks[0]) {
-          const take = makeTake(line.tracks[0], bpm, leadPreset.vowel, throatForVoice(leadPreset.throat, { purePitch: settings.purePitch }))
+          const take = makeTake(line.tracks[0], bpm, leadPreset.vowel, throatForVoice(leadPreset.throat, { purePitch: settings.purePitch }), {
+            inflections: line.inflections ?? null,
+            bend: choir.bend ?? 0,
+            purePitch: settings.purePitch,
+          })
           if (take) jobs.push({ stem: 'lead', body: leadPreset.body, pan: 0, vol: 0.72, take })
         }
         if (settings.choirOn) {

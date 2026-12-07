@@ -313,4 +313,37 @@ describe('live choir performance (choir.js)', () => {
     expect(performed.glide).toBeLessThanOrEqual(0.024)
     expect((performed.syllables ?? []).some((s: { melisma?: boolean; pitch?: unknown[] }) => s.melisma || s.pitch?.length)).toBe(false)
   })
+
+  it('performs intentional blue-note inflections (scoop-3, fall-b7) when take carries inflections and bend > 0', () => {
+    const bluesTake = {
+      ...sampleTake,
+      notes: [
+        [60, 1.0],
+        [63, 0.75],
+        [62, 0.75],
+        [67, 1.5],
+        [0, 1.0],
+      ],
+      inflections: ['scoop-3', 'cry-b5', null, 'fall-b7', null],
+      bend: 0.9,
+    }
+    const syls = sampleSyllables(4)
+    const sess = {
+      mode: 'blues',
+      mood: ['delta blues'],
+      tempo: 80,
+      singers: [{ id: 'vespera-04', body: 'female' }],
+      perspectives: [],
+      recordings: [{ id: 'blues-1', at: 4.0, voice: 0, take: bluesTake }],
+    }
+    const plan = planChoirPerformance(sess, 'blues-inflect-1').get(takeOccurrenceKey(sess.recordings[0]!))!
+    const out = performTake(bluesTake, plan, syls)
+    // scoop-3 lifts nominal b3 (+35..55c neutral third) and scoops up from b3 at onset
+    expect(out.notes[0]![0]).toBeGreaterThan(60.3)
+    expect(out.syllables?.[0]?.pitch?.[0]?.at).toBe('start')
+    expect(out.syllables?.[0]?.pitch?.[0]?.st).toBeLessThan(-0.25)
+    // fall-b7 drops off at release
+    expect(out.syllables?.[3]?.pitch?.[0]?.at).toBe('end')
+    expect(out.syllables?.[3]?.pitch?.[0]?.st).toBeLessThan(-0.3)
+  })
 })

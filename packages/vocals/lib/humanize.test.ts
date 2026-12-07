@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import type { Score } from 'melody'
-import { humanize, keepsPace, quickest, TooFast, wrongness } from './humanize.js'
+import { applyInflections, humanize, keepsPace, quickest, TooFast, wrongness } from './humanize.js'
 import { gather, firstChoir, introduce, throatOf } from './singers.js'
 
 const score: Score = {
@@ -175,5 +175,29 @@ describe('the pace of a take', () => {
   it('refuses a take that would sing a syllable too soon, and lets one in time through', () => {
     expect(() => keepsPace({ bpm: 120, notes: [[60, 0.25], [62, 1]] }, 6, 'a test')).toThrow(TooFast)
     expect(() => keepsPace(tight, 6, 'a test')).not.toThrow()
+  })
+})
+
+describe('expressive blue-note inflections (applyInflections)', () => {
+  it('applies neutral-third scoop and syllable pitch bends when bend > 0 and respects purePitch', () => {
+    const base: Score = {
+      bpm: 80,
+      lyrics: 'oh yeah',
+      notes: [[60, 1], [67, 1.5]],
+      inflections: ['scoop-3', 'fall-b7'],
+      bend: 0.9,
+      syllables: [
+        { text: 'oh', onset: [], nucleus: { ipa: 'o', stress: 1 }, coda: [], wordEnd: true, phraseEnd: false },
+        { text: 'yeah', onset: [], nucleus: { ipa: 'ɛ', stress: 1 }, coda: [], wordEnd: true, phraseEnd: true },
+      ],
+    }
+    const bent = applyInflections(base)
+    expect(bent.notes[0]![0]).toBeGreaterThan(60.35)
+    expect(bent.syllables![0]!.pitch?.[0]?.at).toBe('start')
+    expect(bent.syllables![1]!.pitch?.[0]?.at).toBe('end')
+
+    const pure = applyInflections(base, { purePitch: true })
+    expect(pure.notes[0]![0]).toBe(60)
+    expect(pure.syllables![0]!.pitch).toBeUndefined()
   })
 })
