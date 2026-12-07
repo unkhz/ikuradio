@@ -352,6 +352,7 @@ async function keepCache() {
     const readFresh = async (song: string) => {
       const found = await read<Session>(paths.session(song))
       if (found) {
+        cards.delete(song)
         summaries.set(song, {
           mood: found.mood,
           ...(found.name ? { name: found.name, slug: slugOf(found.name) } : {}),
@@ -429,6 +430,7 @@ async function readVersion() {
   archiveVersion = stamp.version
   archiveVersionSong = stamp.song
   if (changed) {
+    cards.clear()
     summaries.clear()
     aheadCatalog.clear()
     if (defaultShow.calendar) {
@@ -523,9 +525,10 @@ const keptCards = 500
 const introAskedAgainAfter = 10 * 60_000
 /** What Rezzy says to introduce a Song, if an intro has been made. */
 const introOf = async (song: string) => (await read<DjDeclaration>(paths.dj('rezzy', song)))?.parts.intro?.speech.text
-async function cardFor(song: string): Promise<Card | undefined> {
+async function cardFor(song: string, freshSession?: Session): Promise<Card | undefined> {
   const kept = cards.get(song)
-  if (kept) {
+  const stale = Boolean(kept && freshSession && (kept.card.name !== freshSession.name || kept.card.seconds !== freshSession.seconds))
+  if (kept && !stale) {
     if (!kept.card.intro && Date.now() - kept.introAsked > introAskedAgainAfter) {
       const intro = await introOf(song)
       kept.introAsked = Date.now()
@@ -536,15 +539,16 @@ async function cardFor(song: string): Promise<Card | undefined> {
     cards.set(song, kept)
     return kept.card
   }
-  const [session, intro] = await Promise.all([read<Session>(paths.session(song)), introOf(song)])
+  const [session, intro] = await Promise.all([freshSession ? Promise.resolve(freshSession) : read<Session>(paths.session(song)), introOf(song)])
   if (!session) return undefined
   const card = cardOf(session, intro)
+  cards.delete(song)
   cards.set(song, { card, introAsked: Date.now() })
   if (cards.size > keptCards) cards.delete(cards.keys().next().value!)
   return card
 }
 
-async function page(request: Request, url: URL, show: Show, song?: bigint) {
+async function page(request: Request, url: URL, show: Show, song?: bigint, freshSession?: Session) {
   // behind Cloudflare and Traefik the Radio is reached over https, whatever it sees
   const scheme = request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)
   const origin = `${scheme}://${request.headers.get('host') ?? url.host}`
@@ -556,7 +560,7 @@ async function page(request: Request, url: URL, show: Show, song?: bigint) {
   let card: Card | undefined
   if (song !== undefined) {
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
-    card = isSongRevealed(show, `${song}`, url, cal?.now, cal?.overrideDay) ? await cardFor(`${song}`) : undefined
+    card = isSongRevealed(show, `${song}`, url, cal?.now, cal?.overrideDay) ? await cardFor(`${song}`, freshSession) : undefined
     title = card ? headlineOf(card, site) : `${show.calendar?.doorLabel ?? 'Song'} ${song.toLocaleString('en')} · ${site}`
     // and excerpted by its intro, the words Rezzy says of it, when an intro has been made
     if (card) description = excerptOf(card)
@@ -1016,7 +1020,7 @@ async function answer(request: Request): Promise<Response> {
     // the Archive did not answer: the Song may well be there, so say "later", not "never"
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
     const session = got === 'missing' ? undefined : got.found
-    if (session?.name && linkOf(session)?.slug === asked.slug) return page(request, url, show, BigInt(asked.song))
+    if (session?.name && linkOf(session)?.slug === asked.slug) return page(request, url, show, BigInt(asked.song), session)
     return new Response(null, { status: 404 })
   }
 

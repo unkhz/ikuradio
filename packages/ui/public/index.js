@@ -340,7 +340,7 @@ const choirMod = import('/choir.js')
 let mediaApiRef = null
 let mediaPlayer = null
 let pendingMediaActivate = null
-let songArtCache = { song: null, artwork: null }
+let songArtCache = { key: null, artwork: null }
 const mediaArtwork = [
   { src: new URL('/icon-192.png', location.href).href, sizes: '192x192', type: 'image/png' },
   { src: new URL('/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' },
@@ -2301,7 +2301,8 @@ function tellDetails() {
   if (mediaPlayer?.isActive()) {
     const title = session.name || `${doorLabel} ${number(session.song)}`
     const arrName = arrangementName(session.arrangement, session.arrangementTitle)
-    if (songArtCache.song !== session.song) {
+    const artKey = `${session.song}:${title}`
+    if (songArtCache.key !== artKey) {
       const snap = window.space?.snapshot?.(512) ?? null
       const cover = mediaApiRef?.renderSongArtwork?.({
         song: session.song,
@@ -2311,7 +2312,7 @@ function tellDetails() {
         showSite,
         snapshotCanvas: snap,
       })
-      songArtCache = { song: session.song, artwork: cover ? [cover] : null }
+      songArtCache = { key: artKey, artwork: cover ? [cover] : null }
     }
     mediaPlayer.updateMetadata({
       title,
