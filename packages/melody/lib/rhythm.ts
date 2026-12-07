@@ -346,12 +346,14 @@ export function swingNotes(
 
   let effective = requested
   if (minBeats > 0) {
-    // Only protect notes that were already >= minBeats before swinging
+    // Never shrink a sounding note below minBeats (or below its original length if already shorter than minBeats)
     const safeAt = (s: number) => {
       const warped = warpAt(s)
       for (let i = 0; i < notes.length; i++) {
         const [midi, orig] = notes[i]!
-        if (midi > 0 && orig >= minBeats - 1e-6 && warped[i]![1] < minBeats - 1e-6) return false
+        if (midi <= 0) continue
+        const floor = Math.min(orig, minBeats)
+        if (warped[i]![1] < floor) return false
       }
       return true
     }

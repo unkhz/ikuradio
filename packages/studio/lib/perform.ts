@@ -683,7 +683,7 @@ export async function perform(
     // Apply continuous eighth-note swing before choir harmonization so lead and choir share the exact swing pocket
     const effectiveSwing = melody?.swing ?? 0
     if (effectiveSwing > 0) {
-      const minSwingBeats = rate > 0 ? ((led.bpm / 60) / rate) * 1.15 : 0
+      const minSwingBeats = rate > 0 ? ((led.bpm / 60) / rate) * 1.02 : 0
       led = swingScore(led, effectiveSwing, minSwingBeats)
     }
     const effectiveBlue = Math.max(melody?.blue ?? 0, melody?.bend ?? 0)

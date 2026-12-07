@@ -562,6 +562,20 @@ describe('continuous swing warping (melody.swing)', () => {
       if (m > 0) expect(b).toBeGreaterThanOrEqual(0.45 - 1e-4)
     }
     expect(safe.notes.reduce((s, [, b]) => s + b, 0)).toBeCloseTo(4.0, 4)
+
+    // Regression (Song 4535 @ 88 bpm, rate=6): a 0.25-beat sixteenth that is already < minBeats (0.2811)
+    // must never be shrunk below its original length (which dropped it from 170ms to 165ms and tripped keepsPace).
+    const sixteenths: [number, number][] = [
+      [60, 0.5],
+      [62, 0.25],
+      [64, 0.25],
+      [65, 1.0],
+    ]
+    const hardFloor = (88 / 60) / 6 // 0.24444 beats = 166.67 ms
+    const swung16 = swingScore({ bpm: 88, lyrics: 'a b c d', notes: sixteenths }, 0.8, hardFloor * 1.15)
+    for (const [m, b] of swung16.notes) {
+      if (m > 0) expect(b).toBeGreaterThanOrEqual(hardFloor)
+    }
   })
 })
 
