@@ -271,7 +271,7 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
-      await page.goto(`${mainRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${mainRadio.url}/`, { waitUntil: 'load' })
       const play = page.locator('#play')
       await play.waitFor({ state: 'visible', timeout: 10_000 })
       await play.click()
@@ -369,7 +369,7 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
-      await page.goto(`${mainRadio.url}/s/1/copper-dawn`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${mainRadio.url}/s/1/copper-dawn`, { waitUntil: 'load' })
       expect(await page.title()).toContain('Copper Dawn')
       expect(await page.locator('#offered').innerText()).toContain('Copper Dawn')
 
@@ -422,7 +422,7 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
-      await page.goto(`${mainRadio.url}/p/${slug}`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${mainRadio.url}/p/${slug}`, { waitUntil: 'load' })
       expect(await page.title()).toContain('Playlist')
       expect(await page.locator('#offered').innerText()).toContain('Playlist · 2')
 
@@ -464,7 +464,7 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
-      await page.goto(`${jouluRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${jouluRadio.url}/`, { waitUntil: 'load' })
       const play = page.locator('#play')
       await play.waitFor({ state: 'visible', timeout: 10_000 })
       expect(await page.locator('#offered').innerText()).toContain('Luukku 2 · Velvet Orbit')
@@ -521,7 +521,7 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
-      await page.goto(`${mainRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${mainRadio.url}/`, { waitUntil: 'load' })
       await page.locator('#play').waitFor({ state: 'visible', timeout: 10_000 })
 
       // Never advertised or present in the DOM until "iku" is typed
