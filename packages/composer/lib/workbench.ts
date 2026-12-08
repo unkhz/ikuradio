@@ -423,6 +423,28 @@ export async function composeSongAnswer(
   let cursorSeconds = 0
   let cursorBeats = 0
 
+  // Pass 1: resolve every section's config & build written sections first so bridges can bind their actual neighbors
+  type PendingSection = {
+    index: number
+    name: string
+    part: Part
+    layBeats: number
+    laySeconds: number
+    regionSeconds?: number
+    tempo: number
+    freeTime: boolean
+    ending: 'half' | 'full'
+    singers: SingersMode
+    arrangementOverrides: string[]
+    userOverrides: string[]
+    effective: SongParams
+    phrases: ReturnType<Part['phrases']>
+    role: SectionRole
+    sectionSeed: number
+    built?: BuiltSample
+  }
+  const pending: PendingSection[] = []
+
   for (let i = 0; i < count; i++) {
     const inst = arrangement.instances[i]!
     const lay = layout.instances[i]!
@@ -450,28 +472,106 @@ export async function composeSongAnswer(
     const defaultSingers: SingersMode = part.words === 'silent' || part.words === 'spoken' ? 'none' : (arrSingers ?? 'choir')
     const sectionSingers: SingersMode = userOverride.singers ?? defaultSingers
 
-    const arrangementOverrideKeys = Object.keys(arrOverride)
-    const userOverrideKeys = Object.keys(userOverride)
+    const rawPhrases = part.words === 'written' ? part.phrases(firstTune, { iteration: 1n, last: false }) : []
+    const requestedLines = typeof inst.parameters?.lines === 'number' && inst.parameters.lines > 0 ? Math.floor(inst.parameters.lines) : undefined
+    const phrases = requestedLines && rawPhrases.length ? rawPhrases.slice(0, requestedLines) : rawPhrases
+    const role = sectionRoleFor(part)
 
-    if (part.words === 'silent') {
-      const secs = region?.seconds ?? lay.seconds
-      const beats = Math.max(0, Math.round((secs * sectionTempo) / 60 * 10) / 10)
-      sections.push({
-        index: i,
+    let nameHash = 0
+    for (const ch of inst.name) nameHash = (nameHash * 31 + ch.charCodeAt(0)) & 0xfff
+    const sectionSeed = (seed * 97 + nameHash) % 10000
+
+    const item: PendingSection = {
+      index: i,
+      name: inst.name,
+      part,
+      layBeats: lay.beats,
+      laySeconds: lay.seconds,
+      regionSeconds: region?.seconds,
+      tempo: sectionTempo,
+      freeTime,
+      ending: sectionEnding,
+      singers: sectionSingers,
+      arrangementOverrides: Object.keys(arrOverride),
+      userOverrides: Object.keys(userOverride),
+      effective,
+      phrases,
+      role,
+      sectionSeed,
+    }
+
+    if (part.words !== 'silent' && phrases.length) {
+      const cacheKey = JSON.stringify({
         name: inst.name,
         part: part.id,
         words: part.words,
-        singers: 'none',
         tempo: sectionTempo,
-        freeTime,
+        ending: sectionEnding,
+        singers: sectionSingers,
+        beats: lay.beats,
+        phraseCount: phrases.length,
+        effective,
+        seed: sectionSeed,
+      })
+      let built = sectionCache.get(cacheKey)
+      if (!built) {
+        built = await buildSectionSample({
+          partId: part.id,
+          phrases,
+          tempo: sectionTempo,
+          mode: effective.mode,
+          ending: sectionEnding,
+          pattern: effective.pattern,
+          motif: effective.motif,
+          chordPace: effective.chordPace,
+          departure: effective.departure,
+          voicing: effective.voicing,
+          grounding: effective.grounding,
+          color: effective.voicing,
+          lift: effective.lift,
+          tension: effective.tension,
+          bounce: effective.bounce,
+          leap: effective.leap,
+          repeat: effective.repeat,
+          blue: effective.bend,
+          bend: effective.bend,
+          swing: effective.swing,
+          push: effective.push,
+          ceiling: effective.ceiling,
+          wordiness: effective.wordiness,
+          singers: sectionSingers,
+          sectionRole: role,
+          seed: sectionSeed,
+        })
+        if (built) sectionCache.set(cacheKey, built)
+      }
+      item.built = built
+    }
+    pending.push(item)
+  }
+
+  // Pass 2: build wordless/bridge sections with real outgoing & incoming neighbor melody/chord context
+  for (let i = 0; i < pending.length; i++) {
+    const item = pending[i]!
+    if (item.part.words === 'silent') {
+      const secs = item.regionSeconds ?? item.laySeconds
+      const beats = Math.max(0, Math.round(((secs * item.tempo) / 60) * 10) / 10)
+      sections.push({
+        index: item.index,
+        name: item.name,
+        part: item.part.id,
+        words: item.part.words,
+        singers: 'none',
+        tempo: item.tempo,
+        freeTime: item.freeTime,
         startSeconds: Math.round(cursorSeconds * 100) / 100,
         seconds: Math.round(secs * 100) / 100,
         startBeat: Math.round(cursorBeats * 100) / 100,
         beats,
-        ending: sectionEnding,
-        arrangementOverrides: arrangementOverrideKeys,
-        userOverrides: userOverrideKeys,
-        effective,
+        ending: item.ending,
+        arrangementOverrides: item.arrangementOverrides,
+        userOverrides: item.userOverrides,
+        effective: item.effective,
         guide: null,
         choir: null,
       })
@@ -480,94 +580,106 @@ export async function composeSongAnswer(
       continue
     }
 
-    const rawPhrases = part.words === 'written' ? part.phrases(firstTune, { iteration: 1n, last: false }) : []
-    const requestedLines = typeof inst.parameters?.lines === 'number' && inst.parameters.lines > 0 ? Math.floor(inst.parameters.lines) : undefined
-    const phrases = requestedLines && rawPhrases.length ? rawPhrases.slice(0, requestedLines) : rawPhrases
-    const role = sectionRoleFor(part)
-
-    // Deterministic per-section seed: identical instance names share the same musical material (true tarinan kaari!)
-    let nameHash = 0
-    for (const ch of inst.name) nameHash = (nameHash * 31 + ch.charCodeAt(0)) & 0xfff
-    const sectionSeed = (seed * 97 + nameHash) % 10000
-
-    const cacheKey = JSON.stringify({
-      name: inst.name,
-      part: part.id,
-      words: part.words,
-      tempo: sectionTempo,
-      ending: sectionEnding,
-      singers: sectionSingers,
-      beats: lay.beats,
-      phraseCount: phrases.length,
-      effective,
-      seed: sectionSeed,
-    })
-
-    let built = sectionCache.get(cacheKey)
+    let built = item.built
     if (!built) {
-      const opts = {
-        mode: effective.mode,
-        ending: sectionEnding,
-        pattern: effective.pattern,
-        motif: effective.motif,
-        chordPace: effective.chordPace,
-        departure: effective.departure,
-        voicing: effective.voicing,
-        grounding: effective.grounding,
-        color: effective.voicing,
-        lift: effective.lift,
-        tension: effective.tension,
-        bounce: effective.bounce,
-        leap: effective.leap,
-        repeat: effective.repeat,
-        blue: effective.bend,
-        bend: effective.bend,
-        swing: effective.swing,
-        push: effective.push,
-        ceiling: effective.ceiling,
-        wordiness: effective.wordiness,
-        singers: sectionSingers,
-        sectionRole: role,
-        seed: sectionSeed,
+      let prevBuilt: BuiltSample | undefined
+      for (let p = i - 1; p >= 0; p--) {
+        if (pending[p]?.built) {
+          prevBuilt = pending[p]!.built
+          break
+        }
       }
-      if (phrases.length) {
-        built = await buildSectionSample({
-          partId: part.id,
-          phrases,
-          tempo: sectionTempo,
-          ...opts,
-        })
-      } else {
-        const wordlessBeats = lay.beats > 0 ? lay.beats : Math.max(8, Math.round(((region?.seconds ?? lay.seconds) * sectionTempo) / 60))
+      let nextBuilt: BuiltSample | undefined
+      for (let n = i + 1; n < pending.length; n++) {
+        if (pending[n]?.built) {
+          nextBuilt = pending[n]!.built
+          break
+        }
+      }
+      const prevLead = prevBuilt?.choir?.voices?.[0]?.notes
+      const nextLead = nextBuilt?.choir?.voices?.[0]?.notes
+      const fromNotes = prevLead?.slice(-6)
+      const toNotes = nextLead?.slice(0, 6)
+      const fromChord = prevBuilt?.guide?.chords?.at(-1)
+      const toChord = nextBuilt?.guide?.chords?.[0]
+      const wordlessBeats = item.layBeats > 0 ? item.layBeats : Math.max(8, Math.round(((item.regionSeconds ?? item.laySeconds) * item.tempo) / 60))
+      const clampedBeats = Math.min(64, Math.max(4, Math.round(wordlessBeats)))
+      const cacheKey = JSON.stringify({
+        name: item.name,
+        part: item.part.id,
+        words: item.part.words,
+        tempo: item.tempo,
+        ending: item.ending,
+        singers: item.singers,
+        beats: clampedBeats,
+        effective: item.effective,
+        seed: item.sectionSeed,
+        songSeed: seed,
+        sectionIndex: i,
+        fromNotes,
+        toNotes,
+        fromRoot: fromChord?.root,
+        toRoot: toChord?.root,
+      })
+      built = sectionCache.get(cacheKey)
+      if (!built) {
         built = buildWordlessSample({
-          partId: part.id,
-          beats: Math.min(64, Math.max(4, Math.round(wordlessBeats))),
-          tempo: sectionTempo,
-          ...opts,
+          partId: item.part.id,
+          beats: clampedBeats,
+          tempo: item.tempo,
+          mode: item.effective.mode,
+          ending: item.ending,
+          pattern: item.effective.pattern,
+          motif: item.effective.motif,
+          chordPace: item.effective.chordPace,
+          departure: item.effective.departure,
+          voicing: item.effective.voicing,
+          grounding: item.effective.grounding,
+          color: item.effective.voicing,
+          lift: item.effective.lift,
+          tension: item.effective.tension,
+          bounce: item.effective.bounce,
+          leap: item.effective.leap,
+          repeat: item.effective.repeat,
+          blue: item.effective.bend,
+          bend: item.effective.bend,
+          swing: item.effective.swing,
+          push: item.effective.push,
+          ceiling: item.effective.ceiling,
+          wordiness: item.effective.wordiness,
+          singers: item.singers,
+          sectionRole: item.role,
+          seed: item.sectionSeed,
+          songSeed: seed,
+          sectionIndex: i,
+          fromNotes,
+          toNotes,
+          fromChord,
+          toChord,
         })
+        if (built) sectionCache.set(cacheKey, built)
       }
-      if (built) sectionCache.set(cacheKey, built)
     }
 
-    const sectionBeats = built?.guide.beats ?? lay.beats
-    const sectionSeconds = (sectionBeats * 60) / sectionTempo
+    const sectionBeats = built?.guide.beats ?? item.layBeats
+    const sectionSeconds = (sectionBeats * 60) / item.tempo
 
     sections.push({
-      index: i,
-      name: inst.name,
-      part: part.id,
-      words: part.words,
-      singers: sectionSingers,
-      tempo: sectionTempo,
-      freeTime,
+      index: item.index,
+      name: item.name,
+      part: item.part.id,
+      words: item.part.words,
+      singers: item.singers,
+      tempo: item.tempo,
+      freeTime: item.freeTime,
       startSeconds: Math.round(cursorSeconds * 100) / 100,
       seconds: Math.round(sectionSeconds * 100) / 100,
       startBeat: Math.round(cursorBeats * 100) / 100,
       beats: sectionBeats,
-      ending: sectionEnding,
-      arrangementOverrides: arrangementOverrideKeys,
-      userOverrides: userOverrideKeys,
-      effective,
+      ending: item.ending,
+      arrangementOverrides: item.arrangementOverrides,
+      userOverrides: item.userOverrides,
+      effective: item.effective,
       guide: built?.guide ?? null,
       choir: built?.choir ?? null,
     })

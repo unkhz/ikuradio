@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { bridgeForm, journey, opening, parameterizeBridge } from './bridge.js'
+import { bridgeForm, bridgeStyleFor, bridgeStyles, composeBridge, journey, opening, parameterizeBridge } from './bridge.js'
 import { degreeToMidi, modes } from './scale.js'
 import { chorusHook, verseWalk } from './hooks.js'
 import { roaming } from './guide.js'
@@ -210,5 +210,134 @@ describe('parameterizeBridge', () => {
         if (m > 0) expect((b * 60) / bpm).toBeGreaterThanOrEqual(1 / rate - 1e-6)
       }
     }
+  })
+})
+
+describe('composeBridge (context-binding per-Song bridge composition)', () => {
+  const fromNotes: [number, number][] = [
+    [60, 1],
+    [59, 1],
+    [57, 2],
+  ]
+  const toNotes: [number, number][] = [
+    [64, 1],
+    [65, 1],
+    [64, 1],
+    [62, 1],
+  ]
+  const fromChord = { at: 0, beats: 4, root: 3, bass: -4, upper: 5, function: 'away' as const }
+  const toChord = { at: 0, beats: 4, root: 0, bass: -7, upper: 2, function: 'home' as const }
+
+  it('produces genuinely distinct bridges across different Songs and exercises all 5 styles', () => {
+    const seenStyles = new Set<string>()
+    const signatures = new Set<string>()
+    for (let song = 1; song <= 40; song++) {
+      const style = bridgeStyleFor(song, 57, 64)
+      seenStyles.add(style)
+      const res = composeBridge({
+        beats: 16,
+        bpm: 96,
+        mode: modes.aeolian,
+        tonic: 57,
+        lowMidi: 55,
+        highMidi: 76,
+        song,
+        section: 1,
+        fromNotes,
+        toNotes,
+        fromChord,
+        toChord,
+      })
+      expect(total(res.notes)).toBeCloseTo(16, 3)
+      expect(res.guide.beats).toBeCloseTo(16, 3)
+      expect(res.guide.chords.length).toBeGreaterThanOrEqual(2)
+      signatures.add(res.notes.map(([m, b]) => `${m}:${b}`).join(','))
+    }
+    expect(seenStyles.size).toBe(bridgeStyles.length)
+    expect(signatures.size).toBeGreaterThanOrEqual(35)
+  })
+
+  it('binds outgoing and incoming parts harmonically and melodically (prepares toChord and resolves into toNotes[0])', () => {
+    const lowTo: [number, number][] = [
+      [57, 1],
+      [59, 1],
+      [60, 2],
+    ]
+    const highTo: [number, number][] = [
+      [69, 1],
+      [67, 1],
+      [65, 2],
+    ]
+    const a = composeBridge({
+      beats: 16,
+      bpm: 92,
+      mode: modes.aeolian,
+      tonic: 57,
+      lowMidi: 55,
+      highMidi: 76,
+      song: 4785,
+      section: 1,
+      fromNotes,
+      toNotes: lowTo,
+      fromChord,
+      toChord,
+    })
+    const b = composeBridge({
+      beats: 16,
+      bpm: 92,
+      mode: modes.aeolian,
+      tonic: 57,
+      lowMidi: 55,
+      highMidi: 76,
+      song: 4785,
+      section: 1,
+      fromNotes,
+      toNotes: highTo,
+      fromChord,
+      toChord,
+    })
+    // Changing the incoming melody genuinely changes the composed bridge
+    expect(a.notes).not.toEqual(b.notes)
+    // Roaming half-ending bridge prepares tonic toChord via dominant V (root 4 in 7-note mode)
+    expect(a.guide.chords.at(-1)!.root).toBe(4)
+    expect(a.guide.chords.at(-1)!.function).toBe('tension')
+    // Final sounding note lands on a chord tone of the final chord and leans near the incoming first note
+    for (const [res, incoming] of [
+      [a, lowTo[0]![0]],
+      [b, highTo[0]![0]],
+    ] as const) {
+      const lastSounding = res.straightNotes.findLast(([m]) => m > 0)![0]
+      const lastPcs = chordPitchClasses(res.guide.chords.at(-1)!, modes.aeolian, 57)
+      expect(lastPcs).toContain(((lastSounding % 12) + 12) % 12)
+      expect(Math.abs(lastSounding - incoming)).toBeLessThanOrEqual(5)
+    }
+  })
+
+  it('honors cyclic patterns, vocal pace floor, swing/push, and blue-note inflections', () => {
+    const rate = 6
+    const bpm = 112
+    const minSwingBeats = ((bpm / 60) / rate) * 1.02
+    const res = composeBridge({
+      beats: 16,
+      bpm,
+      mode: modes.blues,
+      tonic: 57,
+      lowMidi: 55,
+      highMidi: 76,
+      song: 4788,
+      section: 2,
+      fromNotes,
+      toNotes,
+      fromChord,
+      toChord,
+      progression: { ...roaming, pattern: 'blues-8', chordPace: 0.5, voicing: 0.45, grounding: 0.9 },
+      melody: { bounce: 0.4, swing: 0.65, push: 0.5, bend: 0.9, blue: 0.8 },
+      minSwingBeats,
+    })
+    expect(total(res.notes)).toBeCloseTo(16, 3)
+    for (const [m, b] of res.notes) {
+      if (m > 0) expect((b * 60) / bpm).toBeGreaterThanOrEqual(1 / rate - 1e-6)
+    }
+    expect(res.guide.chords.some((c) => Boolean(c.extension))).toBe(true)
   })
 })

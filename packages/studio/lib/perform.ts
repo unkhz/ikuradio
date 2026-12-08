@@ -12,24 +12,26 @@
 import { getEnv } from 'tools'
 import {
   breatheSparse,
+  bridgeBeats,
   buildHypeScore,
   chordsHeard,
+  composeBridge,
+  degreeToMidi,
   flowVariantOf,
   harmonizeChoir,
   hasMelismaCandidate,
   keyFor,
   modes,
   nearestDegree,
-  parameterizeBridge,
   realizeLine,
   scoreFlowLine,
   scoreSeconds,
-  setBridge,
   setLine,
   shapePhrases,
   vocalRange,
   wrongness,
   type ChordSource,
+  type GuideChord,
   type ModeName,
   type MotifId,
   type PatternId,
@@ -408,15 +410,22 @@ export async function perform(
     return base
   }
 
+  type BridgeNeighbor = {
+    fromNotes?: [number, number][]
+    toNotes?: [number, number][]
+    fromChord?: GuideChord
+    toChord?: GuideChord
+    nextShift?: number
+  }
+
   /**
-   * A bridge: the lead hums the last line of the part that has just ended,
-   * and the Music plays on. The hum is always recorded, because the Music
-   * grows the bridge's bed from it, but only sometimes heard.
+   * A composed hummed bridge: binds the actual outgoing part (`fromNotes`, `fromChord`)
+   * to the actual incoming part (`toNotes`, `toChord`), with a Song-specific melodic
+   * archetype and two-voice guide so every Song's bridges feel genuinely composed.
    */
   const bridge = async (
     section: number,
-    from: string,
-    to: string,
+    neighbor: BridgeNeighbor,
     regionTempo?: number | null,
     regionSeconds?: number,
     regionIndex?: number,
@@ -425,21 +434,10 @@ export async function perform(
     const [lead] = choir
     // the lead hums, or, in a Song heard that way, the whole choir in its harmonies
     const hummers = bridging.choir ? choir : [lead]
-    // the hum walks from where the last part ended to where the next begins
     const bridgeBpm = typeof regionTempo === 'number' ? regionTempo : mood.character.tempo
     const useIpaScat = Boolean(scatSyllables?.length && scatSyllables.every(isIpaScatToken))
     const sound = scatSyllables?.length && !useIpaScat ? scat(scatSyllables, wrongness(`scat:${song.number}:${section}`)) : hum
-    let led = setBridge({
-      from,
-      to,
-      lyrics: sound,
-      singer: lead.body,
-      character: { ...mood.character, tempo: bridgeBpm },
-      tune,
-      song: song.number,
-    })
 
-    // Upgrade bridge with continuous harmony & melody parameters (clarity, grounding, color, bounce, leap, blue, swing, push)
     const bridgeProg = await progressionOf(progressionFor(settings.progression.bridge, parameters), {
       part: 'bridge',
       place: section,
@@ -447,52 +445,43 @@ export async function perform(
     })
     const bridgeMel = regionMelody('bridge', parameters)
     const bridgeMode = (strParam(parameters, 'mode') as ModeName | undefined) ?? mood.character.mode
-    const hasBridgeParams =
-      bridgeMode !== mood.character.mode ||
-      (bridgeProg.pattern !== undefined && bridgeProg.pattern !== 'free') ||
-      (bridgeProg.chordPace !== undefined && bridgeProg.chordPace < 0.85) ||
-      (bridgeProg.departure ?? 0) > 0 ||
-      (bridgeProg.voicing ?? 0) > 0 ||
-      (bridgeProg.clarity ?? 0) > 0 ||
-      (bridgeProg.grounding ?? 0) > 0 ||
-      (bridgeProg.color ?? 0) > 0 ||
-      bridgeProg.style !== 'roaming' ||
-      (bridgeProg.shift ?? 0) !== 0 ||
-      (bridgeMel.bounce ?? 0) > 0 ||
-      (bridgeMel.leap ?? 0) > 0 ||
-      (bridgeMel.blue ?? 0) > 0 ||
-      (bridgeMel.bend ?? 0) > 0 ||
-      (bridgeMel.repeat ?? 0) > 0 ||
-      (bridgeMel.swing ?? 0) > 0 ||
-      (bridgeMel.push ?? 0) > 0
-    let bridgeGuide: TwoVoiceGuide | undefined
-    let bridgeChords: ChordSource | undefined
-    if (hasBridgeParams) {
-      const leadKey = keyFor(lead.body, bridgeMode)
-      const [lowMidi, highMidi] = vocalRange[lead.body]
-      const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.02 : 0
-      const parameterized = parameterizeBridge({
-        baseNotes: led.notes,
-        bpm: bridgeBpm,
-        mode: modes[bridgeMode],
-        tonic: leadKey.tonic,
-        lowMidi,
-        highMidi,
-        ending: 'half',
-        progression: bridgeProg,
-        melody: bridgeMel,
-        random: wrongness(`bridge:guide:${iteration}:${section}`),
-        minSwingBeats,
-      })
-      bridgeGuide = parameterized.guide
-      const soundingCount = parameterized.notes.filter(([m]) => m > 0).length
-      led = {
-        ...led,
-        notes: parameterized.notes,
-        lyrics: sound(soundingCount),
-      }
-      bridgeChords = chordsHeard(bridgeGuide, modes[mood.character.mode], { offset: 0, bpm: bridgeBpm, lineBpm: bridgeBpm })
+    const leadKey = keyFor(lead.body, bridgeMode)
+    const [lowMidi, highMidi] = vocalRange[lead.body]
+    const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.02 : 0
+    const requestedBars = numParam(parameters, 'bars')
+    const targetBeats = requestedBars !== undefined && requestedBars >= 1 ? Math.round(requestedBars * 4) : bridgeBeats
+    const previousGuide = before.find((l) => l.written?.section === `bridge:${section}`)?.written?.guide
+
+    const composed = composeBridge({
+      beats: targetBeats,
+      bpm: bridgeBpm,
+      mode: modes[bridgeMode],
+      tonic: leadKey.tonic,
+      lowMidi,
+      highMidi,
+      song: song.number,
+      section,
+      fromNotes: neighbor.fromNotes,
+      toNotes: neighbor.toNotes,
+      fromChord: neighbor.fromChord,
+      toChord: neighbor.toChord,
+      nextShift: neighbor.nextShift,
+      ending: 'half',
+      progression: bridgeProg,
+      previousGuide,
+      melody: bridgeMel,
+      random: wrongness(`bridge:compose:${iteration}:${section}`),
+      minSwingBeats,
+    })
+    const bridgeGuide = composed.guide
+    const soundingCount = composed.notes.filter(([m]) => m > 0).length
+    let led: Score = {
+      bpm: bridgeBpm,
+      lyrics: sound(soundingCount),
+      notes: composed.notes,
+      ...(composed.inflections ? { inflections: composed.inflections } : {}),
     }
+    const bridgeChords: ChordSource = chordsHeard(bridgeGuide, modes[bridgeMode], { offset: 0, bpm: bridgeBpm, lineBpm: bridgeBpm })
 
     // a bridge in free time lasts its own seconds: scale its notes to span them smoothly
     if (regionTempo === null && regionSeconds !== undefined && regionSeconds > 0) {
@@ -552,20 +541,17 @@ export async function perform(
         console.warn(`the bridge could not be hummed: ${error}`)
       }
     }
-    const leadKeyForWritten = keyFor(lead.body, mood.character.mode)
-    const bridgeWritten: Written | undefined = bridgeGuide
-      ? {
-          section: `bridge:${section}`,
-          guide: bridgeGuide,
-          degrees: led.notes.filter(([m]) => m > 0).map(([m]) => nearestDegree(m, leadKeyForWritten)),
-          midi: led.notes.filter(([m]) => m > 0).map(([m]) => m),
-          offset: 0,
-          standing: 0,
-          onChord: 0,
-          run: 1,
-          progression: bridgeProg,
-        }
-      : undefined
+    const bridgeWritten: Written = {
+      section: `bridge:${section}`,
+      guide: bridgeGuide,
+      degrees: led.notes.filter(([m]) => m > 0).map(([m]) => nearestDegree(m, leadKey)),
+      midi: led.notes.filter(([m]) => m > 0).map(([m]) => m),
+      offset: 0,
+      standing: 0,
+      onChord: 0,
+      run: 1,
+      progression: bridgeProg,
+    }
     return {
       part: 'bridge',
       ...(regionIndex !== undefined ? { region: regionIndex } : {}),
@@ -1040,6 +1026,7 @@ export async function perform(
   }
   // with two voices, the lead's melody is written over each section's guide before anyone sings
   let written = new Map<string, Written>()
+  const regionLineKeys = new Map<number, { keys: string[]; mode: ModeName; shift: number }>()
   if (twoVoices) {
     const counted = new Map<string, number>()
     const unwritten: Unwritten[] = []
@@ -1065,6 +1052,9 @@ export async function perform(
       const nextShift = nextProg ? (nextProg.shift ?? 0) : undefined
       const melSetting = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
       const regionMode = strParam(parameters, 'mode') as ModeName | undefined
+      const effectiveMode: ModeName = regionMode && regionMode in modes ? regionMode : mood.character.mode
+      const regionKeys = linesOf(content).map(({ line, index }) => lineKey(part, index, line, scope))
+      regionLineKeys.set(s, { keys: regionKeys, mode: effectiveMode, shift: progSetting.shift ?? 0 })
       unwritten.push({
         name: `${part}:${n}`,
         // a chorus or refrain comes home, and so does the iteration, unless the Arrangement says otherwise
@@ -1097,6 +1087,28 @@ export async function perform(
       sprinkle: MELODY_SPRINKLE,
       pull: MELODY_GUIDE,
     })
+  }
+
+  /** Extracts the actual composed melody notes and boundary chords of a written region for adjacent bridge binding. */
+  const regionWrittenEdge = (regionIdx: number) => {
+    const info = regionLineKeys.get(regionIdx)
+    if (!info || info.keys.length === 0) return undefined
+    const [lead] = choir
+    const key = keyFor(lead!.body, info.mode)
+    const notesOf = (w: Written | undefined): [number, number][] | undefined => {
+      if (!w) return undefined
+      const midis = w.midi?.length ? w.midi : w.degrees.map((d) => degreeToMidi(d, key))
+      return midis.length ? midis.map((m): [number, number] => [m, 1]) : undefined
+    }
+    const firstW = written.get(info.keys[0]!)
+    const lastW = written.get(info.keys.at(-1)!)
+    return {
+      firstNotes: notesOf(firstW),
+      lastNotes: notesOf(lastW),
+      firstChord: firstW?.guide.chords[0],
+      lastChord: lastW?.guide.chords.at(-1),
+      shift: info.shift,
+    }
   }
 
   for (const [s, one] of parts.entries()) {
@@ -1149,10 +1161,25 @@ export async function perform(
       continue
     }
     if (part === 'bridge') {
-      const from = parts[section - 1]?.type === 'chorus' ? 'chorus' : 'verse'
-      const to = parts[section + 1]?.type === 'chorus' ? 'chorus' : 'verse'
-      const key = lineKey('bridge', section, '')
-      if (!takes.has(key)) takes.set(key, bridge(section, from, to, tempo, seconds, s, parameters))
+      let prevEdge: ReturnType<typeof regionWrittenEdge>
+      for (let p = s - 1; p >= 0; p--) {
+        prevEdge = regionWrittenEdge(p)
+        if (prevEdge) break
+      }
+      let nextEdge: ReturnType<typeof regionWrittenEdge>
+      for (let n = s + 1; n < parts.length; n++) {
+        nextEdge = regionWrittenEdge(n)
+        if (nextEdge) break
+      }
+      const neighbor: BridgeNeighbor = {
+        fromNotes: prevEdge?.lastNotes,
+        toNotes: nextEdge?.firstNotes,
+        fromChord: prevEdge?.lastChord,
+        toChord: nextEdge?.firstChord,
+        ...(nextEdge?.shift !== undefined ? { nextShift: nextEdge.shift } : {}),
+      }
+      const key = lineKey('bridge', s, '')
+      if (!takes.has(key)) takes.set(key, bridge(section, neighbor, tempo, seconds, s, parameters))
       order.push(takes.get(key)!)
       continue
     }

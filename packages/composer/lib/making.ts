@@ -13,6 +13,7 @@ import {
   chorusHook,
   chordsHeard,
   compass,
+  composeBridge,
   degreeToMidi,
   evolve,
   firstTune,
@@ -42,6 +43,7 @@ import {
   vocalRange,
   writeSections,
   wrongness,
+  type BridgeChordHint,
   type GuideChord,
   type ModeName,
   type MotifId,
@@ -1147,10 +1149,24 @@ export function buildWordlessSample({
   push = 0,
   seed = 0,
   singers = 'choir',
+  ceiling,
+  fromNotes,
+  toNotes,
+  fromChord,
+  toChord,
+  sectionIndex = 0,
+  songSeed,
 }: {
   partId: string
   beats: number
   tempo: number
+  /** Optional adjacent outgoing/incoming melody notes & chords so bridges bind their real neighbors. */
+  fromNotes?: readonly [number, number][]
+  toNotes?: readonly [number, number][]
+  fromChord?: BridgeChordHint
+  toChord?: BridgeChordHint
+  sectionIndex?: number
+  songSeed?: number
 } & ChoirSampleOptions) {
   const clamp01 = (x: number) => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0))
   const cl = clamp01(clarity)
@@ -1174,24 +1190,20 @@ export function buildWordlessSample({
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
   const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
 
-  const form = seed % 2 === 1 ? 'walk' : 'foreshadow'
-  const baseNotes = journey({
-    from: firstTune.verse.at(-1)!,
-    fromKey: leadKey,
-    to: firstTune.chorus[0]!,
-    toKey: leadKey,
-    beats,
-    form,
-  })
-
   const iteration = BigInt(Math.max(1, seed + 1))
-  const parameterized = parameterizeBridge({
-    baseNotes,
+  const composed = composeBridge({
+    beats,
     bpm: tempo,
     mode: modes[mode],
     tonic: leadKey.tonic,
     lowMidi,
     highMidi,
+    song: songSeed ?? seed,
+    section: sectionIndex,
+    fromNotes,
+    toNotes,
+    fromChord,
+    toChord,
     ending,
     progression: {
       ...roaming,
@@ -1203,14 +1215,23 @@ export function buildWordlessSample({
       ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
       ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
     },
-    melody: { bounce: bo, leap: lp, repeat: rep, blue: Math.max(bl, bnd), swing: sw, push: psh },
-    random: wrongness(`wordless:${iteration}:${partId}`),
+    melody: {
+      bounce: bo,
+      leap: lp,
+      repeat: rep,
+      blue: Math.max(bl, bnd),
+      bend: bnd,
+      swing: sw,
+      push: psh,
+      ...(ceiling !== undefined ? { ceiling } : {}),
+    },
+    random: wrongness(`wordless:${iteration}:${partId}:${sectionIndex}`),
     minSwingBeats: ((tempo / 60) / 6) * 1.02,
   })
 
-  const guide = parameterized.guide
-  const leadNotes = parameterized.notes
-  const straightNotes = parameterized.straightNotes
+  const guide = composed.guide
+  const leadNotes = composed.notes
+  const straightNotes = composed.straightNotes
   const placement = placementOf({ placement: 'below', lift: li })
   const harmony = { ...traditional, lift: li, tension: ten }
   const fullChoirBodies: { name: string; body: Singer; harmony: number }[] =
