@@ -1,5 +1,14 @@
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'bun:test'
 import { composer } from './serve.js'
+
+const require = createRequire(import.meta.url)
+const settingsIO = require('../public/settings-io.js') as {
+  serializeCompositionSettings: (state: any) => any
+  formatCompositionSettings: (state: any) => string
+  compositionFilename: (settings: any) => string
+  parseCompositionSettings: (input: any, bootData?: any) => { settings?: any; warnings?: string[]; error?: string }
+}
 
 const answer = composer()
 const get = (path: string) => answer(new Request(`http://composer.test${path}`))
@@ -16,9 +25,11 @@ describe('unified Edit Song Workbench (/edit/)', () => {
     expect(html.status).toBe(200)
     const htmlText = await html.text()
     expect(htmlText).toContain('Song Workbench')
+    expect(htmlText).toContain('/settings-io.js')
     expect(htmlText).toContain('/audio.js')
     expect(htmlText).toContain('/edit.js')
 
+    expect((await get('/settings-io.js')).status).toBe(200)
     expect((await get('/audio.js')).status).toBe(200)
     expect((await get('/edit.js')).status).toBe(200)
 
@@ -177,5 +188,83 @@ describe('unified Edit Song Workbench (/edit/)', () => {
       }
       expect(maxRun).toBeLessThanOrEqual(6)
     }
+  })
+
+  it('exports, formats, and re-imports composition settings cleanly and feeds directly into /bench/compose', async () => {
+    const boot = (await (await get('/edit.json')).json()) as any
+    const rawState = {
+      arrangement: 'the-ascent',
+      cycle: 'all',
+      tempo: 104,
+      seed: 7,
+      selectedIndex: 3,
+      scope: 'section',
+      song: {
+        mode: 'dorian',
+        pattern: 'drone',
+        motif: 'free',
+        chordPace: 0.1,
+        departure: 0.05,
+        voicing: 0.1,
+        grounding: 0.85,
+        repeat: 0.25,
+        leap: 0.2,
+        bounce: 0.1,
+        swing: 0,
+        push: 0.1,
+        lift: 0.2,
+        tension: 0.15,
+        bend: 0.1,
+        wordiness: 0.35,
+        ceiling: 3,
+      },
+      overrides: {
+        climax: { pattern: 'shuttle', motif: 'riff', bounce: 0.85, push: 0.7, singers: 'choir', tempo: 120 },
+        emptyBucket: {},
+      },
+    }
+
+    const exported = settingsIO.serializeCompositionSettings(rawState)
+    expect(exported.format).toBe('ikuradio-composition')
+    expect(exported.version).toBe(1)
+    expect(exported.arrangement).toBe('the-ascent')
+    expect(exported.cycle).toBe('all')
+    expect(exported.tempo).toBe(104)
+    expect(exported.seed).toBe(7)
+    expect(exported.selectedIndex).toBeUndefined()
+    expect(exported.overrides.climax).toEqual({ pattern: 'shuttle', motif: 'riff', bounce: 0.85, push: 0.7, singers: 'choir', tempo: 120 })
+    expect(exported.overrides.emptyBucket).toBeUndefined()
+
+    expect(settingsIO.compositionFilename(exported)).toBe('composition-the-ascent-dorian-104bpm.json')
+
+    const text = settingsIO.formatCompositionSettings(rawState)
+    const parsed = settingsIO.parseCompositionSettings(text, boot)
+    expect(parsed.error).toBeUndefined()
+    expect(parsed.warnings).toEqual([])
+    expect(parsed.settings.arrangement).toBe('the-ascent')
+    expect(parsed.settings.song).toEqual(exported.song)
+    expect(parsed.settings.overrides).toEqual(exported.overrides)
+
+    // Exported payload composes directly via POST /bench/compose
+    const composed = await post(`/bench/compose?tempo=${exported.tempo}`, exported)
+    expect(composed.refusal).toBeUndefined()
+    expect(composed.arrangement.id).toBe('the-ascent')
+    expect(composed.sections.length).toBeGreaterThan(0)
+
+    // Validation & legacy alias support
+    const legacy = settingsIO.parseCompositionSettings(
+      JSON.stringify({ arrangement: 'no-such-arrangement', tempo: 999, mode: 'blues', color: 0.6, blue: 0.8, ceiling: 10 }),
+      boot,
+    )
+    expect(legacy.error).toBeUndefined()
+    expect(legacy.warnings?.length).toBe(1)
+    expect(legacy.settings.arrangement).toBeUndefined()
+    expect(legacy.settings.tempo).toBe(300)
+    expect(legacy.settings.song.voicing).toBe(0.6)
+    expect(legacy.settings.song.bend).toBe(0.8)
+    expect(legacy.settings.song.ceiling).toBe(6)
+
+    expect(settingsIO.parseCompositionSettings('{not json', boot).error).toContain('Invalid JSON')
+    expect(settingsIO.parseCompositionSettings('{}', boot).error).toContain('No recognizable')
   })
 })

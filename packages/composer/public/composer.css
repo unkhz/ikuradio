@@ -437,6 +437,14 @@ button.chip.lit { border-color: var(--shapes); color: var(--shapes); }
 .wb-bar-label { font-weight: 600; color: var(--words); }
 .wb-shaping-bar { padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .wb-shaping-info { color: var(--made); }
+.wb-io-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.wb-import-label { display: inline-flex; align-items: center; cursor: pointer; margin: 0; }
+.wb-json-details { margin-top: 8px; }
+.wb-json-actions { margin: 8px 0 6px; gap: 6px 8px; }
+.wb-json-status { color: var(--made); }
+.wb-json-status.is-error { color: #ffb4a8; }
+.wb-json-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.78rem; line-height: 1.45; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--night); color: var(--words); resize: vertical; }
+.wb-json-text:focus { outline: none; border-color: var(--made); }
 .wb-layout { grid-template-columns: minmax(350px, 450px) minmax(0, 1fr); }
 .wb-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .wb-arr-controls { margin: 0; gap: 8px 12px; }

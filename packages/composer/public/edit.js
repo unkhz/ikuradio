@@ -457,6 +457,11 @@
     )
     const applyShapingBtn = el('button', { id: 'wb-apply-shaping', type: 'button', className: 'chip', textContent: 'Load Tides / Perspective' })
     const shapingInfo = el('span', { className: 'facts wb-shaping-info' })
+    const copyJsonBtn = el('button', { id: 'wb-copy-json', type: 'button', className: 'chip', textContent: 'Copy JSON', title: 'Copy current composition settings as JSON' })
+    const exportJsonBtn = el('button', { id: 'wb-export-json', type: 'button', className: 'chip', textContent: 'Export .json', title: 'Download current composition settings as a JSON file' })
+    const importFileInput = el('input', { id: 'wb-import-file', type: 'file', accept: '.json,application/json', hidden: true })
+    const importJsonLabel = el('label', { id: 'wb-import-json', className: 'chip wb-import-label', title: 'Import composition settings from a JSON file' }, 'Import .json', importFileInput)
+    const ioActions = el('div', { className: 'wb-io-actions', role: 'group', 'aria-label': 'Composition settings export and import' }, copyJsonBtn, exportJsonBtn, importJsonLabel)
     const shapingBar = el(
       'div',
       { className: 'controls wb-shaping-bar' },
@@ -465,6 +470,7 @@
       el('label', {}, 'Perspective ', perspSelect),
       applyShapingBtn,
       shapingInfo,
+      ioActions,
     )
 
     applyShapingBtn.addEventListener('click', async () => {
@@ -690,6 +696,25 @@
     const chordSheetDetails = el('details', { className: 'details wb-chord-sheet', open: true })
     const guideDetails = el('details', { className: 'details wb-guide-details' })
 
+    const jsonText = el('textarea', {
+      id: 'wb-json-text',
+      className: 'wb-json-text',
+      rows: 14,
+      spellcheck: false,
+      'aria-label': 'Composition settings JSON',
+    })
+    const jsonDrawerCopyBtn = el('button', { type: 'button', className: 'chip', textContent: 'Copy JSON' })
+    const jsonDrawerExportBtn = el('button', { type: 'button', className: 'chip', textContent: 'Download .json' })
+    const jsonDrawerApplyBtn = el('button', { id: 'wb-apply-json', type: 'button', className: 'chip', textContent: 'Apply pasted JSON' })
+    const jsonDrawerStatus = el('span', { id: 'wb-json-status', className: 'facts wb-json-status', role: 'status', 'aria-live': 'polite' })
+    const jsonDetails = el(
+      'details',
+      { id: 'wb-json-details', className: 'details wb-json-details' },
+      el('summary', { textContent: 'Composition settings JSON (inspect, copy, or paste)' }),
+      el('div', { className: 'controls wb-json-actions' }, jsonDrawerCopyBtn, jsonDrawerExportBtn, jsonDrawerApplyBtn, jsonDrawerStatus),
+      jsonText,
+    )
+
     const stagePanel = el(
       'section',
       { id: 'wb-stage', className: 'block-section stage wb-stage' },
@@ -715,6 +740,7 @@
       sectionStage,
       chordSheetDetails,
       guideDetails,
+      jsonDetails,
     )
 
     const outputCol = el('div', { className: 'beds-output-col wb-output-col' }, syncBanner, stagePanel)
@@ -875,7 +901,125 @@
           ? [el('div', { className: 'facts', textContent: 'Coral = section override · Dashed teal = Song' })]
           : []),
       )
+
+      if (globalThis.compositionSettingsIO && document.activeElement !== jsonText) {
+        jsonText.value = globalThis.compositionSettingsIO.formatCompositionSettings(state)
+      }
     }
+
+    // ---- Export / Copy / Import composition settings ----
+    let copyFlashTimer = 0
+    function flashCopyButton(btn, label = 'Copy JSON') {
+      btn.textContent = '✓ Copied'
+      btn.classList.add('lit')
+      clearTimeout(copyFlashTimer)
+      copyFlashTimer = setTimeout(() => {
+        btn.textContent = label
+        btn.classList.remove('lit')
+      }, 1500)
+    }
+
+    async function copyCompositionJson(triggerBtn) {
+      const io = globalThis.compositionSettingsIO
+      if (!io) return
+      const text = io.formatCompositionSettings(state)
+      let copied = false
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text)
+          copied = true
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const area = el('textarea', { value: text, style: 'position:fixed;opacity:0;pointer-events:none' })
+          document.body.append(area)
+          area.select()
+          copied = document.execCommand('copy')
+          area.remove()
+        } catch {}
+      }
+      if (copied) {
+        flashCopyButton(triggerBtn)
+        shapingInfo.textContent = 'Copied composition settings JSON to clipboard'
+        jsonDrawerStatus.textContent = 'Copied to clipboard'
+        jsonDrawerStatus.classList.remove('is-error')
+      } else {
+        jsonDetails.open = true
+        jsonText.focus()
+        jsonText.select()
+        shapingInfo.textContent = 'Clipboard blocked — JSON selected below for manual copy'
+        jsonDrawerStatus.textContent = 'Press Ctrl/Cmd-C to copy'
+        jsonDrawerStatus.classList.remove('is-error')
+      }
+    }
+
+    function downloadCompositionJson() {
+      const io = globalThis.compositionSettingsIO
+      if (!io) return
+      const serialized = io.serializeCompositionSettings(state)
+      const text = `${JSON.stringify(serialized, null, 2)}\n`
+      const filename = io.compositionFilename(serialized)
+      const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = el('a', { href: url, download: filename })
+      document.body.append(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      shapingInfo.textContent = `Exported ${filename}`
+      jsonDrawerStatus.textContent = `Downloaded ${filename}`
+      jsonDrawerStatus.classList.remove('is-error')
+    }
+
+    function applyImportedJson(rawText, sourceLabel = 'JSON') {
+      const io = globalThis.compositionSettingsIO
+      if (!io) return false
+      const parsed = io.parseCompositionSettings(rawText, bootData)
+      if (parsed.error) {
+        shapingInfo.textContent = parsed.error
+        jsonDrawerStatus.textContent = parsed.error
+        jsonDrawerStatus.classList.add('is-error')
+        return false
+      }
+      songPlayer.stop()
+      const s = parsed.settings
+      state.activePresetId = ''
+      if (s.arrangement) state.arrangement = s.arrangement
+      if (s.cycle) state.cycle = s.cycle
+      if (s.tempo !== undefined) state.tempo = s.tempo
+      if (s.seed !== undefined) state.seed = s.seed
+      state.song = { ...bootData.defaults, ...s.song }
+      state.overrides = s.overrides ? JSON.parse(JSON.stringify(s.overrides)) : {}
+      state.scope = 'song'
+      state.selectedIndex = 0
+      const warnSuffix = parsed.warnings?.length ? ` (${parsed.warnings.join('; ')})` : ''
+      const msg = `Imported ${sourceLabel}${warnSuffix}`
+      shapingInfo.textContent = msg
+      jsonDrawerStatus.textContent = msg
+      jsonDrawerStatus.classList.remove('is-error')
+      if (document.activeElement === jsonText) jsonText.blur()
+      syncControls()
+      scheduleCompose(true)
+      return true
+    }
+
+    copyJsonBtn.addEventListener('click', () => copyCompositionJson(copyJsonBtn))
+    jsonDrawerCopyBtn.addEventListener('click', () => copyCompositionJson(jsonDrawerCopyBtn))
+    exportJsonBtn.addEventListener('click', () => downloadCompositionJson())
+    jsonDrawerExportBtn.addEventListener('click', () => downloadCompositionJson())
+    jsonDrawerApplyBtn.addEventListener('click', () => applyImportedJson(jsonText.value, 'pasted JSON'))
+    importFileInput.addEventListener('change', async () => {
+      const file = importFileInput.files?.[0]
+      importFileInput.value = ''
+      if (!file) return
+      try {
+        const text = await file.text()
+        applyImportedJson(text, file.name)
+      } catch (err) {
+        shapingInfo.textContent = `Could not read ${file.name}: ${err?.message ?? err}`
+      }
+    })
 
     // ---- Audio status & playback wiring ----
     function setAudioStatus({ phase = 'idle', text = '', busy = false } = {}) {
