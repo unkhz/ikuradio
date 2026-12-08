@@ -1150,7 +1150,10 @@ function speakers(audioContext) {
 
 // The voices. Pure dry vocal path (no EQ on top of Chimera's physical vocal
 // tract) through a gentle glue compressor so choir swells sit smoothly on the
-// music, plus a half-second echo fading behind.
+// music. The half-second echo path is shaped separately so even the first repeat
+// sits warm and far behind the singer without trampling word intelligibility
+// (1.5–4.5 kHz): high-passed at 280 Hz, carved -5 dB around 2.2 kHz on the send,
+// and progressively darkened through a 2.2 kHz low-pass inside the feedback loop.
 let voiceBus
 function voices(audioContext) {
   if (!voiceBus) {
@@ -1162,11 +1165,32 @@ function voices(audioContext) {
     glue.attack.value = 0.012
     glue.release.value = 0.16
 
-    const echo = createDelay(audioContext, 0.5, 0.2)
+    const echoHp = audioContext.createBiquadFilter()
+    echoHp.type = 'highpass'
+    echoHp.frequency.value = 280
+    echoHp.Q.value = 0.7
+    const echoPocket = audioContext.createBiquadFilter()
+    echoPocket.type = 'peaking'
+    echoPocket.frequency.value = 2200
+    echoPocket.Q.value = 0.75
+    echoPocket.gain.value = -5
+    const echoDelay = audioContext.createDelay(60)
+    echoDelay.delayTime.value = 0.5
+    const echoLp = audioContext.createBiquadFilter()
+    echoLp.type = 'lowpass'
+    echoLp.frequency.value = 2200
+    echoLp.Q.value = 0.7
+    const echoFb = createGain(audioContext, 0.2)
+
     voiceBus.connect(glue)
     glue.connect(speakers(audioContext))
-    glue.connect(echo.in)
-    echo.out.connect(speakers(audioContext))
+    glue.connect(echoHp)
+    echoHp.connect(echoPocket)
+    echoPocket.connect(echoDelay)
+    echoDelay.connect(echoLp)
+    echoLp.connect(echoFb.in)
+    echoFb.out.connect(echoDelay)
+    echoFb.out.connect(speakers(audioContext))
   }
   return voiceBus
 }
