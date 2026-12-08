@@ -507,4 +507,54 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     expect(typeof jouluPulse.release).toBe('string')
     expect(jouluPulse.revealed).toBe(2)
   })
+
+  it('iku knob easter egg: typing "iku" reveals the secret knob and live Web Audio effect rack', async () => {
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${mainRadio.url}/`, { waitUntil: 'domcontentloaded' })
+      await page.locator('#play').waitFor({ state: 'visible', timeout: 10_000 })
+
+      // Never advertised or present in the DOM until "iku" is typed
+      expect(await page.locator('#iku-knob').count()).toBe(0)
+
+      await page.keyboard.type('iku')
+      const ikuKnob = page.locator('#iku-knob')
+      await ikuKnob.waitFor({ state: 'visible', timeout: 5_000 })
+      expect(await page.locator('#iku-panel').isHidden()).toBe(true)
+
+      await ikuKnob.click()
+      const ikuPanel = page.locator('#iku-panel')
+      await ikuPanel.waitFor({ state: 'visible', timeout: 5_000 })
+
+      // All 5 rack units render in signal-chain order
+      const unitIds = await page.locator('#iku-panel .iku-unit').evaluateAll((els) => els.map((e) => e.getAttribute('data-unit')))
+      expect(unitIds).toEqual(['voice', 'glue', 'echo', 'echo-shape', 'limiter'])
+
+      // Toggling glue bypass updates readout immediately; reset restores default
+      const glueToggle = page.locator('[data-unit="glue"] .iku-power')
+      const glueReadout = page.locator('[data-unit="glue"] .iku-readout')
+      expect(await glueReadout.innerText()).toContain('-17 dB')
+      await glueToggle.click()
+      expect(await glueReadout.innerText()).toBe('bypass')
+
+      // Adjusting echo warmth dial via keyboard updates readout live
+      const warmthDial = page.locator('[data-unit="echo-shape"] .iku-dial')
+      await warmthDial.focus()
+      await page.keyboard.press('End')
+      expect(await page.locator('[data-unit="echo-shape"] .iku-readout').innerText()).toContain('lp 1.1k')
+
+      await page.locator('#iku-panel .iku-reset').click()
+      expect(await glueReadout.innerText()).toContain('-17 dB')
+      expect(await page.locator('[data-unit="echo-shape"] .iku-readout').innerText()).toContain('lp 2.2k')
+
+      // Opening the public knob closes the iku panel cleanly
+      await page.locator('#knob').click()
+      expect(await ikuPanel.isHidden()).toBe(true)
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
 })

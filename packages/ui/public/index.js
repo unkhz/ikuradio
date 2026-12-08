@@ -428,7 +428,8 @@ function isIdleDisabled() {
 function isUiBusy() {
   const panelOpen = typeof panel !== 'undefined' && panel && !panel.hidden
   const dialogOpen = typeof songsDialog !== 'undefined' && Boolean(songsDialog?.open)
-  return Boolean(panelOpen || dialogOpen)
+  const ikuOpen = typeof ikuApiRef !== 'undefined' && Boolean(ikuApiRef?.isOpen?.())
+  return Boolean(panelOpen || dialogOpen || ikuOpen)
 }
 
 function clearPendingMediaActivate() {
@@ -1128,24 +1129,123 @@ function levelOf(recording) {
   return 10 ** (raise / 20)
 }
 
-// Everything goes out through a gentle limiter, so that the moments when
-// the whole choir and the Music swell together are held, not clipped.
+// Scientist's live effect rack state & Web Audio node handles (driven by the secret "iku knob").
+// All defaults match the Receiver's tuned acoustic baseline byte-for-byte.
+const rackDefaults = Object.freeze({
+  voiceOn: true,
+  voiceDb: 0,
+  bandDb: 0,
+  glueOn: true,
+  glueDrive: 0.45,
+  echoOn: true,
+  echoMix: 0.2,
+  echoShapeOn: true,
+  echoWarmth: 0.55,
+  limiterOn: true,
+  limiterCeiling: -6,
+})
+const rackState = { ...rackDefaults }
+let rackNodes = {}
+const rackListeners = new Set()
+
+function rackSmooth(param, value, audioContext, immediate = false) {
+  if (!param) return
+  if (immediate || !audioContext) {
+    param.value = value
+  } else {
+    param.setTargetAtTime(value, audioContext.currentTime, 0.025)
+  }
+}
+
+function applyRackToNodes(immediate = false) {
+  const ctx = rackNodes.ctx
+  if (!ctx) return
+  const s = rackState
+  const voiceGain = s.voiceOn ? 10 ** (s.voiceDb / 20) : 0
+  const bandGain = 10 ** (s.bandDb / 20)
+  rackSmooth(rackNodes.voiceBus?.gain, voiceGain, ctx, immediate)
+  rackSmooth(rackNodes.musicBus?.gain, bandGain, ctx, immediate)
+
+  rackSmooth(rackNodes.glueWet?.gain, s.glueOn ? 1 : 0, ctx, immediate)
+  rackSmooth(rackNodes.glueDry?.gain, s.glueOn ? 0 : 1, ctx, immediate)
+  rackSmooth(rackNodes.glue?.threshold, -8 - 20 * s.glueDrive, ctx, immediate)
+  rackSmooth(rackNodes.glue?.ratio, 1.7 + 4.0 * s.glueDrive, ctx, immediate)
+
+  rackSmooth(rackNodes.echoSend?.gain, s.echoOn ? 1 : 0, ctx, immediate)
+  rackSmooth(rackNodes.echoFb?.gain, s.echoOn ? s.echoMix : 0, ctx, immediate)
+
+  const shape = s.echoShapeOn
+  const lpHz = 5200 * (1100 / 5200) ** s.echoWarmth
+  const pocketDb = -1.5 - 6.36 * s.echoWarmth
+  rackSmooth(rackNodes.echoFiltWet?.gain, shape ? 1 : 0, ctx, immediate)
+  rackSmooth(rackNodes.echoFiltDry?.gain, shape ? 0 : 1, ctx, immediate)
+  rackSmooth(rackNodes.echoLpWet?.gain, shape ? 1 : 0, ctx, immediate)
+  rackSmooth(rackNodes.echoLpDry?.gain, shape ? 0 : 1, ctx, immediate)
+  rackSmooth(rackNodes.echoLp?.frequency, lpHz, ctx, immediate)
+  rackSmooth(rackNodes.echoPocket?.gain, pocketDb, ctx, immediate)
+
+  rackSmooth(rackNodes.masterWet?.gain, s.limiterOn ? 1 : 0, ctx, immediate)
+  rackSmooth(rackNodes.masterDry?.gain, s.limiterOn ? 0 : 1, ctx, immediate)
+  rackSmooth(rackNodes.out?.threshold, s.limiterCeiling, ctx, immediate)
+}
+
+const rackCtrl = {
+  defaults: rackDefaults,
+  get: () => ({ ...rackState }),
+  set(patch) {
+    Object.assign(rackState, patch)
+    applyRackToNodes(false)
+    for (const fn of rackListeners) fn(rackCtrl.get())
+  },
+  reset() {
+    Object.assign(rackState, rackDefaults)
+    applyRackToNodes(false)
+    for (const fn of rackListeners) fn(rackCtrl.get())
+  },
+  subscribe(fn) {
+    rackListeners.add(fn)
+    return () => rackListeners.delete(fn)
+  },
+  meters() {
+    return {
+      active: Boolean(rackNodes.ctx && rackNodes.ctx.state === 'running'),
+      glueGr: rackNodes.glue && rackState.glueOn ? Math.min(0, rackNodes.glue.reduction || 0) : 0,
+      limiterGr: rackNodes.out && rackState.limiterOn ? Math.min(0, rackNodes.out.reduction || 0) : 0,
+    }
+  },
+}
+
+// Everything goes out through a gentle limiter (bypassable live from the iku rack),
+// so that the moments when the whole choir and the Music swell together are held, not clipped.
+let speakersIn
 let out
 let master
 function speakers(audioContext) {
-  if (!out) {
+  if (!speakersIn) {
+    speakersIn = audioContext.createGain()
+    const masterWet = audioContext.createGain()
+    const masterDry = audioContext.createGain()
     out = audioContext.createDynamicsCompressor()
-    out.threshold.value = -6
+    out.threshold.value = rackState.limiterCeiling
     out.knee.value = 6
     out.ratio.value = 12
     out.attack.value = 0.003
     out.release.value = 0.25
     // the one level the whole page sounds at, so a promo can fade all of it out
     master = audioContext.createGain()
+    speakersIn.connect(masterWet)
+    masterWet.connect(out)
     out.connect(master)
+    speakersIn.connect(masterDry)
+    masterDry.connect(master)
     master.connect(audioContext.destination)
+    rackNodes.ctx = audioContext
+    rackNodes.out = out
+    rackNodes.masterWet = masterWet
+    rackNodes.masterDry = masterDry
+    applyRackToNodes(true)
   }
-  return out
+  return speakersIn
 }
 
 // The voices. Pure dry vocal path (no EQ on top of Chimera's physical vocal
@@ -1158,13 +1258,26 @@ let voiceBus
 function voices(audioContext) {
   if (!voiceBus) {
     voiceBus = audioContext.createGain()
+    const glueWet = audioContext.createGain()
+    const glueDry = audioContext.createGain()
     const glue = audioContext.createDynamicsCompressor()
     glue.threshold.value = -17
     glue.knee.value = 12
     glue.ratio.value = 3.5
     glue.attack.value = 0.012
     glue.release.value = 0.16
+    const voiceOut = audioContext.createGain()
 
+    voiceBus.connect(glueWet)
+    glueWet.connect(glue)
+    glue.connect(voiceOut)
+    voiceBus.connect(glueDry)
+    glueDry.connect(voiceOut)
+    voiceOut.connect(speakers(audioContext))
+
+    const echoSend = audioContext.createGain()
+    const echoFiltWet = audioContext.createGain()
+    const echoFiltDry = audioContext.createGain()
     const echoHp = audioContext.createBiquadFilter()
     echoHp.type = 'highpass'
     echoHp.frequency.value = 280
@@ -1176,21 +1289,44 @@ function voices(audioContext) {
     echoPocket.gain.value = -5
     const echoDelay = audioContext.createDelay(60)
     echoDelay.delayTime.value = 0.5
+    const echoLpWet = audioContext.createGain()
+    const echoLpDry = audioContext.createGain()
     const echoLp = audioContext.createBiquadFilter()
     echoLp.type = 'lowpass'
     echoLp.frequency.value = 2200
     echoLp.Q.value = 0.7
     const echoFb = createGain(audioContext, 0.2)
 
-    voiceBus.connect(glue)
-    glue.connect(speakers(audioContext))
-    glue.connect(echoHp)
+    voiceOut.connect(echoSend)
+    echoSend.connect(echoFiltWet)
+    echoFiltWet.connect(echoHp)
     echoHp.connect(echoPocket)
     echoPocket.connect(echoDelay)
-    echoDelay.connect(echoLp)
+    echoSend.connect(echoFiltDry)
+    echoFiltDry.connect(echoDelay)
+
+    echoDelay.connect(echoLpWet)
+    echoLpWet.connect(echoLp)
     echoLp.connect(echoFb.in)
+    echoDelay.connect(echoLpDry)
+    echoLpDry.connect(echoFb.in)
     echoFb.out.connect(echoDelay)
     echoFb.out.connect(speakers(audioContext))
+
+    rackNodes.ctx = audioContext
+    rackNodes.voiceBus = voiceBus
+    rackNodes.glue = glue
+    rackNodes.glueWet = glueWet
+    rackNodes.glueDry = glueDry
+    rackNodes.echoSend = echoSend
+    rackNodes.echoFiltWet = echoFiltWet
+    rackNodes.echoFiltDry = echoFiltDry
+    rackNodes.echoPocket = echoPocket
+    rackNodes.echoLp = echoLp
+    rackNodes.echoLpWet = echoLpWet
+    rackNodes.echoLpDry = echoLpDry
+    rackNodes.echoFb = echoFb.gain
+    applyRackToNodes(true)
   }
   return voiceBus
 }
@@ -1245,6 +1381,9 @@ function music(audioContext) {
   if (!musicBus) {
     musicBus = audioContext.createGain()
     musicBus.connect(speakers(audioContext))
+    rackNodes.ctx = audioContext
+    rackNodes.musicBus = musicBus
+    applyRackToNodes(true)
   }
   return musicBus
 }
@@ -1285,11 +1424,13 @@ const echoSpaces = new Map()
 
 /** Releases all cached Web Audio graph nodes tied to a closed AudioContext so a new AudioContext builds fresh buses. */
 function resetAudioBuses() {
+  speakersIn = undefined
   out = undefined
   master = undefined
   voiceBus = undefined
   djBus = undefined
   musicBus = undefined
+  rackNodes = {}
   reverbSpace = undefined
   echoSpaces.clear()
 }
@@ -2869,10 +3010,12 @@ addEventListener('resize', () => drawSongs())
 const knob = document.getElementById('knob')
 const panel = document.getElementById('panel')
 const songsDialog = document.getElementById('songs')
+let ikuApiRef = null
 function showPanel(shown, { flush = true } = {}) {
   panel.hidden = !shown
   knob.setAttribute('aria-expanded', String(shown))
   if (shown) {
+    ikuApiRef?.close?.()
     tellDetails()
     idleCtrl?.bumpGrace()
   } else if (flush) {
@@ -2884,8 +3027,45 @@ document.addEventListener('click', (event) => {
   if (!panel.hidden && !panel.contains(event.target) && !knob.contains(event.target)) showPanel(false)
 })
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') showPanel(false)
+  if (event.key === 'Escape') {
+    showPanel(false)
+    ikuApiRef?.close?.()
+  }
 })
+
+// Easter egg: typing "iku" anywhere on the page reveals the scientist's secret
+// "iku knob" next to the public tuning knob (never advertised in the UI).
+;(() => {
+  let typed = ''
+  let loadingIku
+  const isEditable = (el) =>
+    Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
+  document.addEventListener('keydown', (event) => {
+    if (capturing || event.ctrlKey || event.metaKey || event.altKey) return
+    if (isEditable(event.target) || event.key.length !== 1) return
+    typed = (typed + event.key.toLowerCase()).slice(-3)
+    if (typed !== 'iku') return
+    typed = ''
+    if (ikuApiRef) {
+      ikuApiRef.reveal()
+      return
+    }
+    loadingIku ??= import('/iku.js')
+      .then((mod) => {
+        ikuApiRef = mod.mountIkuKnob({
+          rack: rackCtrl,
+          onOpen: () => showPanel(false, { flush: false }),
+          onActivity: () => idleCtrl?.bumpGrace(),
+          onClose: () => idleCtrl?.flushPendingWake(),
+        })
+        ikuApiRef.reveal()
+        return ikuApiRef
+      })
+      .catch(() => {
+        loadingIku = undefined
+      })
+  })
+})()
 for (const evt of ['pointerdown', 'keydown']) {
   document.addEventListener(evt, () => {
     if (!listening) idleCtrl?.bumpGrace()

@@ -75,6 +75,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 | **Bed & Shelf** | A **Bed** is a MusicGen `.m4a` accompaniment grown from a Guide; the **Shelf** caches beds within a Song so identical guides reuse their bed. |
 | **Throat, Take & Choir** | The **Throat** is Chimera; a **Take** is a humanized vocal score synthesized locally by every Receiver; the **Choir** is the Song's ensemble of Singers (`female`, `male`, `child`) led by voice-leading harmony. |
 | **Mix** | Declarative per-Block Web Audio controls (`reverb`, `echo`, `echoBeats`, `filter`, `pan`) allowing spatial tails to ring across `silence` drops. |
+| **iku knob** | The scientist's unadvertised second knob (`packages/ui/public/iku.js`) hidden beside the public tuning knob in the Receiver. Typing `iku` anywhere in the browser reveals it and opens the scientist's bench menu — currently hosting a live physical-rack Web Audio mixer for auditioning and toggling the real-time voice, glue, echo, echo-shape, and limiter stages. |
 | **Critic, DJ & Playlist** | **Critic** (`critic/scientist.json`) drives encores and homecoming chords; **Rezzy** (`packages/dj`) introduces archived Songs with Chimera's speaking throat; **Playlists** (`/p/<slug>`) play base36-encoded Song sequences seamlessly. |
 
 ---
