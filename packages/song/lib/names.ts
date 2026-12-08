@@ -63,15 +63,21 @@ export function namelessOf(song: string, worn: Readonly<Record<string, string>> 
 /** The instruction the mind names a Song by. */
 export function namingInstruction(
   weather: readonly string[],
-  { first = false, lang = 'en', temporary = false }: { first?: boolean; lang?: 'en' | 'fi'; temporary?: boolean } = {},
+  {
+    first = false,
+    lang = 'en',
+    temporary = false,
+    guidance,
+  }: { first?: boolean; lang?: 'en' | 'fi'; temporary?: boolean; guidance?: string } = {},
 ) {
   if (lang === 'fi') {
     return [
-      temporary
-        ? 'Olet lauluntekijä, joka nimeää juuri kirjoittamansa suomenkielisen laulun.'
-        : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.',
+      guidance ??
+        (temporary
+          ? 'Olet lauluntekijä, joka nimeää juuri kirjoittamansa suomenkielisen laulun.'
+          : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat. Elät koneen sisällä, joka laulaa sitä.'),
       `Olet juuri kirjoittanut uuden suomenkielisen laulun sanat tunnelmassa: ${weather.join(' ja ')}. Syöte on laulun sanat.`,
-      'Anna tälle laululle lyhyt, kaunis suomenkielinen nimi (1–4 sanaa), joka kumpuaa laulun sanoista ja tunnelmasta.',
+      'Anna tälle laululle lyhyt suomenkielinen nimi (1–4 sanaa), joka nousee suoraan tämän laulun sanoista, tapahtumasta tai yksityiskohdasta.',
       'Nimi, ei kokonainen lause — ei pistettä lopussa.',
     ].join('\n')
   }
@@ -95,14 +101,21 @@ export function namingInstruction(
  * so it is given the Song's words again, and told the name it gave, and
  * asked to make the Song's own of it — a qualifier, perhaps.
  */
-export function modifyingInstruction(weather: readonly string[], name: string, lang: 'en' | 'fi' = 'en', temporary = false) {
+export function modifyingInstruction(
+  weather: readonly string[],
+  name: string,
+  lang: 'en' | 'fi' = 'en',
+  temporary = false,
+  guidance?: string,
+) {
   if (lang === 'fi') {
     return [
-      temporary
-        ? 'Olet lauluntekijä, joka nimeää juuri kirjoittamansa suomenkielisen laulun.'
-        : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat.',
+      guidance ??
+        (temporary
+          ? 'Olet lauluntekijä, joka nimeää juuri kirjoittamansa suomenkielisen laulun.'
+          : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat.'),
       `Annoit laululle nimen "${name}", mutta se nimi on jo käytössä toisella laululla.`,
-      `Tunnelma: ${weather.join(' ja ')}. Anna laululle oma, uusi suomenkielinen nimi (1–5 sanaa), ei kokonainen lause.`,
+      `Tunnelma: ${weather.join(' ja ')}. Anna laululle oma, uusi suomenkielinen nimi (1–5 sanaa), joka nousee tämän laulun sanoista. Ei kokonainen lause.`,
     ].join('\n')
   }
   return [
@@ -137,7 +150,12 @@ export async function nameSong(
   words: string,
   weather: readonly string[],
   taken: Readonly<Record<string, string>> = {},
-  { sleep = wait, lang = 'en', temporary = false }: { sleep?: (ms: number) => Promise<void>; lang?: 'en' | 'fi'; temporary?: boolean } = {},
+  {
+    sleep = wait,
+    lang = 'en',
+    temporary = false,
+    guidance,
+  }: { sleep?: (ms: number) => Promise<void>; lang?: 'en' | 'fi'; temporary?: boolean; guidance?: string } = {},
 ): Promise<string | undefined> {
   let nameless = 0
   let unreachable = 0
@@ -145,8 +163,8 @@ export async function nameSong(
   while (nameless < patience && unreachable < patience) {
     const modified = gave !== undefined
     const instruction = gave
-      ? modifyingInstruction(weather, gave, lang, temporary)
-      : namingInstruction(weather, { first: Object.keys(taken).length === 0, lang, temporary })
+      ? modifyingInstruction(weather, gave, lang, temporary, guidance)
+      : namingInstruction(weather, { first: Object.keys(taken).length === 0, lang, temporary, guidance })
     gave = undefined
     try {
       const answer = await ask<Naming>({

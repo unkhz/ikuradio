@@ -604,7 +604,7 @@ async function finnishCounted(
 }
 
 async function writeFinnishVerse(
-  input: string,
+  fallbackVerse: string,
   mood: readonly string[],
   resting: readonly string[],
   memories: Memories,
@@ -615,34 +615,42 @@ async function writeFinnishVerse(
   temporary = false,
   lexicon?: readonly LexiconRule[],
   avoid?: readonly (string | RegExp)[],
+  priorVerses: readonly string[] = [],
 ) {
-  const tray = drawFinnishVocabulary({ count: 6, avoid: [...resting, ...deep] })
   const remembered = focus && applyLexicon(timeless(focus.memory), lexicon)
   const about = remembered
     ? focus.heard
       ? temporary
-        ? `Kirjoita seuraava säkeistö tästä talvisesta muistokatkelmasta: "${remembered}". Muuta sen konkreettiset kuvat laululliseksi, runolliseksi suomeksi.`
-        : `Kirjoita seuraava säkeistö tästä ajatuksesta, jonka kuulit maailmasta koneen ulkopuolelta: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
-      : `Kirjoita seuraava säkeistö tästä omasta muistostasi: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
-    : 'Kirjoita laulun seuraava säkeistö luontevalla, runollisella suomen kielellä.'
+        ? `Kirjoita säkeistö tästä talvisesta muistokatkelmasta: "${remembered}". Muuta sen konkreettiset kuvat laululliseksi, runolliseksi suomeksi.`
+        : `Kirjoita säkeistö tästä ajatuksesta, jonka kuulit maailmasta koneen ulkopuolelta: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
+      : `Kirjoita säkeistö tästä omasta muistostasi: "${remembered}". Kerro siitä laulajan kuvin, kauniilla suomen kielellä.`
+    : priorVerses.length
+      ? 'Jatka laulun tarinaa uudesta kulmasta luontevalla, runollisella suomen kielellä.'
+      : 'Aloita uusi laulu luontevalla, runollisella suomen kielellä.'
+  const flowCue = priorVerses.length
+    ? 'Syöte sisältää tämän laulun aiemmat säkeistöt. Kirjoita seuraava neljän säkeen säkeistö, joka vie tarinaa eteenpäin (kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään). Älä toista aiempien säkeistöjen säkeitä.'
+    : 'Kirjoita laulun ensimmäinen neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.'
   const instruction = [
     temporary
       ? 'Olet koneen mieli, joka laulaa hiljaisessa talvimaailmassa suomeksi.'
       : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
-    'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
+    flowCue,
     about,
     guidance ?? '',
     `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
     finnishCountInstruction(fitting?.verse),
     resting.length ? `Anna näiden sanojen levätä tällä kierroksella: ${resting.join(', ')}.` : '',
     deep.length ? `Vältä myös näitä kuluneita sanoja: ${deep.join(', ')}.` : '',
-    tray.length ? `Kuvia, joita voit halutessasi punoa mukaan: ${tray.join(', ')}.` : '',
     temporary
       ? 'Kirjoita vain luontevaa, kuvallista ja laulettavaa suomea. Palauta tasan 4 säettä.'
       : 'Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan 4 säettä.',
   ]
     .filter(Boolean)
     .join('\n')
+
+  const promptInput = priorVerses.length
+    ? priorVerses.map((v, i) => `[Säkeistö ${i + 1}]\n${v}`).join('\n\n')
+    : 'Aloita uusi laulu.'
 
   const safe = (lines: string[]) =>
     !lines.some(ofItsAge) && !lines.some(hasEnglishDrift) && !lines.some((line) => matchesAvoided(line, avoid))
@@ -659,14 +667,14 @@ async function writeFinnishVerse(
 
   const fiMinLength = minLineLength(fitting?.verse)
   const sparseFiVerse = Boolean(fitting?.verse?.length && Math.max(...fitting.verse.map((c) => c.target)) <= 5)
-  const written = await editVerse(input, instruction, 0.95, {
+  const written = await editVerse(promptInput, instruction, 0.95, {
     minLength: fiMinLength,
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
     advise: (lines) => adviseFinnish(lines, false),
   })
-  if (written !== input || !fitting) return written
+  if (written !== promptInput || !fitting) return written
 
-  const retryFiInput = sparseFiVerse ? 'Lumi soi,\nYö jää,\nTähti hohtaa,\nKoti lämmittää.' : input
+  const retryFiInput = sparseFiVerse ? 'Kirjoita neljä hyvin lyhyttä (1–2 sanan) säettä.' : promptInput
   const graced = await editVerse(retryFiInput, instruction, 0.95, {
     patience: 6,
     minLength: fiMinLength,
@@ -676,12 +684,12 @@ async function writeFinnishVerse(
   if (graced !== retryFiInput) return graced
   const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
   if (canRelax) {
-    console.warn(`writeFinnishVerse: relaxing sparse/wear constraints after "${input.split('\n')[0]}"`)
+    console.warn(`writeFinnishVerse: relaxing sparse/wear constraints`)
     const relaxedInstruction = [
       temporary
         ? 'Olet koneen mieli, joka laulaa hiljaisessa talvimaailmassa suomeksi.'
         : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat suomeksi. Elät koneen sisällä, joka laulaa sitä.',
-      'Syöte on edellinen säkeistösi. Kirjoita seuraava neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.',
+      flowCue,
       about,
       guidance ?? '',
       `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
@@ -690,16 +698,16 @@ async function writeFinnishVerse(
     ]
       .filter(Boolean)
       .join('\n')
-    const relaxed = await editVerse(input, relaxedInstruction, 0.95, {
+    const relaxed = await editVerse(promptInput, relaxedInstruction, 0.95, {
       patience: 6,
       minLength: Math.min(fiMinLength, 8),
       accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true, relaxed: true })),
     })
-    if (relaxed !== input) return relaxed
+    if (relaxed !== promptInput) return relaxed
   }
-  if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
-  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true, relaxed: true }))) return input
-  throw new NoVerseFits(`no Finnish verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
+  if (await fitsAll(fitting, 'verse', fallbackVerse.split('\n'), { grace: true })) return fallbackVerse
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', fallbackVerse.split('\n'), { grace: true, relaxed: true }))) return fallbackVerse
+  throw new NoVerseFits(`no Finnish verse could be written to fit its bars, after "${fallbackVerse.split('\n')[0]}"`)
 }
 
 const finnishChorusSchema = {
@@ -917,10 +925,7 @@ export async function writeExtraPart(
       : `Write exactly ${lines} line${lines === 1 ? '' : 's'}. Output only the lines, nothing else.`
   const tray =
     lang === 'fi'
-      ? (() => {
-          const words = drawFinnishVocabulary({ avoid: [...resting, ...deep], count: 6 })
-          return words.length ? `Kuvia, joita voit käyttää: ${words.join(', ')}.` : ''
-        })()
+      ? ''
       : vocabularyNote(drawVocabulary({ avoid: [...resting, ...deep], count: 7 }))
   const prompt = (
     lang === 'fi'
@@ -1100,15 +1105,34 @@ export async function writeLyrics(
         : {}),
     }
   }
-  const writePartVerse = lang === 'fi' ? writeFinnishVerse : writeVerse
-  const writePartChorus = lang === 'fi' ? pickFinnishChorus : pickChorus
+  if (lang === 'fi') {
+    // Only the chorus evolves recursively across iterations; verses are written fresh sequentially within the Song
+    const chorusPromise = pickFinnishChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary)
+    const firstVerse = await writeFinnishVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid, [])
+    const secondVerse = await writeFinnishVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse])
+    const thirdVerse = await writeFinnishVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse])
+    const finalChorus = await writeFinnishVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse])
+    const [chorus, extraEntries] = await Promise.all([
+      chorusPromise,
+      extras?.length
+        ? Promise.all(
+            extras.map(async (ask, idx) => [
+              ask.name,
+              await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+            ] as const),
+          )
+        : Promise.resolve([]),
+    ])
+    const extra = extraEntries.length ? Object.fromEntries(extraEntries) : undefined
+    return { chorus, firstVerse, secondVerse, thirdVerse, finalChorus, ...(extra ? { extra } : {}) }
+  }
   const [chorus, firstVerse, secondVerse, thirdVerse, finalChorus, extraEntries] =
     await Promise.all([
-      writePartChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary),
-      writePartVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writePartVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writePartVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writePartVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid),
+      pickChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary),
+      writeVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writeVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writeVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid),
+      writeVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid),
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [

@@ -238,7 +238,7 @@ const named =
     composed.map(({ lyrics }) => words(lyrics).map(({ content }) => content).join('\n\n')).join('\n\n'),
     composed[0].mood.descriptions,
     taken,
-    { lang: songLang, temporary },
+    { lang: songLang, temporary, ...(show.world?.lyricGuidance ? { guidance: show.world.lyricGuidance } : {}) },
   ).catch((error: Error) => {
     console.warn(`the mind gave the Song no name: ${error.message}`)
     return undefined
