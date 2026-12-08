@@ -467,6 +467,7 @@ function handleEnterIdle() {
   bridgeEnds()
   rezzy.away()
   window.space?.setPaused?.(true)
+  radioViewCtrl?.setActive?.(false)
   clearPendingMediaActivate()
   if (listening) {
     mediaPlayer?.setSkipHandlers({ next: null, prev: null })
@@ -3317,6 +3318,137 @@ document.addEventListener('keydown', (event) => {
   }
 })
 
+// Scientist's hidden 2D dot-matrix Radio View (lazy-loaded only from behind the `iku` knob).
+let radioViewCtrl = null
+let radioTaps = null
+
+function ensureRadioTaps() {
+  const ctx = rackNodes.ctx || listening?.audioContext
+  if (!ctx) return null
+  if (radioTaps && radioTaps.ctx === ctx) {
+    if (rackNodes.voiceBus && !radioTaps.voiceConnected) {
+      try {
+        rackNodes.voiceBus.connect(radioTaps.voiceAnalyser)
+        radioTaps.voiceConnected = true
+      } catch {}
+    }
+    if (rackNodes.musicBus && !radioTaps.musicConnected) {
+      try {
+        rackNodes.musicBus.connect(radioTaps.musicAnalyser)
+        radioTaps.musicConnected = true
+      } catch {}
+    }
+    return radioTaps
+  }
+  const voiceAnalyser = ctx.createAnalyser()
+  voiceAnalyser.fftSize = 256
+  voiceAnalyser.smoothingTimeConstant = 0.72
+  const musicAnalyser = ctx.createAnalyser()
+  musicAnalyser.fftSize = 256
+  musicAnalyser.smoothingTimeConstant = 0.76
+  radioTaps = {
+    ctx,
+    voiceAnalyser,
+    musicAnalyser,
+    voiceBuf: new Uint8Array(voiceAnalyser.fftSize),
+    musicBuf: new Uint8Array(musicAnalyser.fftSize),
+    freqBuf: new Uint8Array(musicAnalyser.frequencyBinCount),
+    voiceConnected: false,
+    musicConnected: false,
+    bands: new Float32Array(8),
+  }
+  return ensureRadioTaps()
+}
+
+function readRadioAudioLevels() {
+  const taps = ensureRadioTaps()
+  if (!taps || taps.ctx.state !== 'running') return { voice: 0, music: 0, bands: null }
+  const rmsOf = (analyser, buf) => {
+    analyser.getByteTimeDomainData(buf)
+    let sum = 0
+    for (let i = 0; i < buf.length; i++) {
+      const v = (buf[i] - 128) / 128
+      sum += v * v
+    }
+    return Math.min(1, Math.sqrt(sum / buf.length) * 3.4)
+  }
+  const voice = taps.voiceConnected ? rmsOf(taps.voiceAnalyser, taps.voiceBuf) : 0
+  const music = taps.musicConnected ? rmsOf(taps.musicAnalyser, taps.musicBuf) : 0
+  if (taps.musicConnected) {
+    taps.musicAnalyser.getByteFrequencyData(taps.freqBuf)
+    const edges = [1, 3, 6, 11, 18, 28, 44, 72, 120]
+    for (let b = 0; b < 8; b++) {
+      let s = 0
+      const lo = edges[b]
+      const hi = Math.min(taps.freqBuf.length, edges[b + 1])
+      for (let k = lo; k < hi; k++) s += taps.freqBuf[k]
+      taps.bands[b] = hi > lo ? s / ((hi - lo) * 255) : 0
+    }
+  }
+  return { voice, music, bands: taps.bands }
+}
+
+function readRadioState() {
+  if (!showing?.session) return { playing: false }
+  const { session, iteration, part } = showing
+  const activeSong = [...songs.values()].find((s) => s.session === session)
+  const t = activeSong && Number.isFinite(activeSong.airing?.begins) ? Math.max(0, (now() - activeSong.airing.begins) / 1000) : 0
+  return {
+    session,
+    iteration,
+    part,
+    t,
+    playing: Boolean(listening && activeSong && t < session.seconds + songTailSecondsOf(session)),
+  }
+}
+
+function readRadioWords() {
+  const out = document.getElementById('output')
+  if (!out) return []
+  const paras = [...out.querySelectorAll('p')].filter((p) => !p.classList.contains('weather') && !p.classList.contains('silence'))
+  if (!paras.length) return []
+  const last = paras.at(-1)
+  const kind = last.className || 'verse'
+  const lines = []
+  let buf = ''
+  for (const node of last.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) buf += node.textContent || ''
+    else if (node.nodeType === Node.ELEMENT_NODE && node.classList?.contains('seam')) {
+      if (buf.trim()) lines.push({ kind, text: buf.trim() })
+      buf = ''
+    } else if (node.nodeType === Node.ELEMENT_NODE && !node.classList?.contains('unsaid')) {
+      buf += node.textContent || ''
+    }
+  }
+  if (buf.trim()) lines.push({ kind, text: buf.trim() })
+  if (lines.length < 2 && paras.length > 1) {
+    const prev = paras.at(-2)
+    const prevText = (prev.textContent || '').trim().split(/\s{2,}|\n/).at(-1)
+    if (prevText) lines.unshift({ kind: prev.className || 'verse', text: prevText })
+  }
+  return lines.slice(-3)
+}
+
+let loadingRadioView
+const radioViewProxy = {
+  isActive: () => Boolean(radioViewCtrl?.isActive?.()),
+  async toggle() {
+    if (!radioViewCtrl) {
+      loadingRadioView ??= import('/radio-view.js').then((mod) => {
+        radioViewCtrl = mod.createRadioView({
+          getState: readRadioState,
+          getAudioLevels: readRadioAudioLevels,
+          getWords: readRadioWords,
+        })
+        return radioViewCtrl
+      })
+      await loadingRadioView
+    }
+    radioViewCtrl.toggle()
+    return radioViewCtrl.isActive()
+  },
+}
+
 // Easter egg: typing "iku" anywhere on the page reveals the scientist's secret
 // "iku knob" next to the public tuning knob (never advertised in the UI).
 ;(() => {
@@ -3325,6 +3457,10 @@ document.addEventListener('keydown', (event) => {
   const isEditable = (el) =>
     Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && radioViewCtrl?.isActive?.() && panel.hidden && !ikuApiRef?.isOpen?.() && !songsDialog?.open) {
+      radioViewCtrl.setActive(false)
+      return
+    }
     if (capturing || event.ctrlKey || event.metaKey || event.altKey) return
     if (isEditable(event.target) || event.key.length !== 1) return
     typed = (typed + event.key.toLowerCase()).slice(-3)
@@ -3338,6 +3474,7 @@ document.addEventListener('keydown', (event) => {
       .then((mod) => {
         ikuApiRef = mod.mountIkuKnob({
           rack: rackCtrl,
+          radioView: radioViewProxy,
           onOpen: () => showPanel(false, { flush: false }),
           onActivity: () => idleCtrl?.bumpGrace(),
           onClose: () => idleCtrl?.flushPendingWake(),

@@ -126,7 +126,8 @@ const IKU_STYLES = `
   padding: 0.16rem 0.55rem;
   cursor: pointer;
 }
-#iku-panel .iku-menu button[aria-selected='true'] {
+#iku-panel .iku-menu button[aria-selected='true'],
+#iku-panel .iku-menu button[aria-pressed='true'] {
   color: var(--chorus);
   border-color: var(--glow);
 }
@@ -606,7 +607,7 @@ function patchArrow(text, branch = false) {
  * Mounts the scientist's secret "iku knob" right next to the public tuning knob
  * and wires its modular menu + live Web Audio physical effect rack.
  */
-export function mountIkuKnob({ rack, onOpen, onClose, onActivity }) {
+export function mountIkuKnob({ rack, radioView, onOpen, onClose, onActivity }) {
   if (!document.getElementById('iku-style')) {
     const style = document.createElement('style')
     style.id = 'iku-style'
@@ -650,6 +651,22 @@ export function mountIkuKnob({ rack, onOpen, onClose, onActivity }) {
   mixerTab.setAttribute('aria-selected', 'true')
   mixerTab.textContent = 'mixer'
   menu.appendChild(mixerTab)
+
+  let radioBtn
+  if (radioView) {
+    radioBtn = document.createElement('button')
+    radioBtn.id = 'iku-radio-btn'
+    radioBtn.type = 'button'
+    radioBtn.setAttribute('aria-pressed', String(Boolean(radioView.isActive())))
+    radioBtn.textContent = 'radio'
+    radioBtn.addEventListener('click', async () => {
+      onActivity?.()
+      const nowActive = await radioView.toggle()
+      radioBtn.setAttribute('aria-pressed', String(Boolean(nowActive)))
+      if (nowActive) setOpen(false)
+    })
+    menu.appendChild(radioBtn)
+  }
   head.append(title, menu)
 
   // Live Effect Rack
@@ -842,6 +859,7 @@ export function mountIkuKnob({ rack, onOpen, onClose, onActivity }) {
       onOpen?.()
       onActivity?.()
       syncUi()
+      if (radioBtn && radioView) radioBtn.setAttribute('aria-pressed', String(Boolean(radioView.isActive())))
       startMeters()
     } else {
       stopMeters()

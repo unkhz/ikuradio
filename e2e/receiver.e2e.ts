@@ -557,7 +557,19 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
       expect(await glueReadout.innerText()).toContain('-17 dB')
       expect(await page.locator('[data-unit="echo-shape"] .iku-readout').innerText()).toContain('lp 2.2k')
 
+      // Hidden 2D dot-matrix radio view is reachable only via the button behind the iku knob
+      expect(await page.locator('#radio-stage').count()).toBe(0)
+      const radioBtn = page.locator('#iku-radio-btn')
+      await radioBtn.click()
+      await page.locator('#radio-stage').waitFor({ state: 'visible', timeout: 5_000 })
+      expect(await ikuPanel.isHidden()).toBe(true)
+      expect(await page.locator('#radio-counter .rc-wheel').count()).toBeGreaterThanOrEqual(20)
+      await page.keyboard.press('Escape')
+      expect(await page.locator('#radio-stage').isHidden()).toBe(true)
+
       // Opening the public knob closes the iku panel cleanly
+      await ikuKnob.click()
+      await ikuPanel.waitFor({ state: 'visible', timeout: 5_000 })
       await page.locator('#knob').click()
       expect(await ikuPanel.isHidden()).toBe(true)
 
