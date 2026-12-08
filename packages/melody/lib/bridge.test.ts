@@ -187,4 +187,28 @@ describe('parameterizeBridge', () => {
       }
     }
   })
+
+  it('never subdivides bridge notes faster than the vocal pace floor at high bounce and brisk tempos', () => {
+    const base = journey({ from: verseWalk.at(-1)!, fromKey: key, to: chorusHook[0], toKey: key, beats: 16 })
+    for (const bpm of [94, 128, 175]) {
+      const rate = 6
+      const minSwingBeats = ((bpm / 60) / rate) * 1.02
+      const res = parameterizeBridge({
+        baseNotes: base,
+        bpm,
+        mode: key.mode,
+        tonic: key.tonic,
+        lowMidi: 55,
+        highMidi: 76,
+        progression: { ...roaming, clarity: 0.5 },
+        melody: { bounce: 0.95, push: 0.85, swing: 0.8 },
+        random: wrongness(`bridge:pace:${bpm}`),
+        minSwingBeats,
+      })
+      expect(total(res.notes)).toBeCloseTo(16, 3)
+      for (const [m, b] of res.notes) {
+        if (m > 0) expect((b * 60) / bpm).toBeGreaterThanOrEqual(1 / rate - 1e-6)
+      }
+    }
+  })
 })

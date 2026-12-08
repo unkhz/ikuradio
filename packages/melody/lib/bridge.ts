@@ -249,12 +249,14 @@ const clamp01 = (x: number | undefined) => Math.max(0, Math.min(1, Number.isFini
  * holds into crisp rhythmic cells) and `push` (syncopating strong-beat arrivals onto
  * the preceding `&` of 2 / `&` of 4), conserving exact total beats.
  */
-function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: number, push: number): [number, number][] {
+function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: number, push: number, minBeats = 0): [number, number][] {
   const bo = clamp01(bounce)
   const psh = clamp01(push)
+  const floor = Math.max(0, Number.isFinite(minBeats) ? minBeats : 0)
   if (bo <= 0.05 && psh <= 0.05) return baseNotes.map(([m, b]): [number, number] => [m, b])
 
-  // 1. Subdivide long holds when bounce or push is active so swing & syncopation have eighths to grip
+  // 1. Subdivide long holds when bounce or push is active so swing & syncopation have eighths to grip,
+  // never creating a subdivision faster than the Song's vocal pace floor (`minBeats`).
   const sub: [number, number][] = []
   for (let i = 0; i < baseNotes.length; i++) {
     const [midi, beats] = baseNotes[i]!
@@ -263,15 +265,21 @@ function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: numbe
       sub.push([midi, beats])
       continue
     }
-    if (bo >= 0.65 && beats >= 2 - 1e-6) {
-      // Crisp march/gallop subdivision: dotted-eighth + sixteenth + quarter (or 0.5 + 0.5 + rest)
-      const head = bo >= 0.85 ? 0.75 : 0.5
-      const tail = bo >= 0.85 ? 0.25 : 0.5
-      sub.push([midi, head], [midi, tail], [midi, beats - 1])
-    } else if ((bo >= 0.25 || psh >= 0.45) && beats >= 2 - 1e-6) {
+    if (bo >= 0.65 && beats >= 2 - 1e-6 && beats - 1 >= floor - 1e-6) {
+      if (bo >= 0.85 && 0.25 >= floor - 1e-6) {
+        // Crisp march/gallop subdivision: dotted-eighth + sixteenth + remainder (safe up to ~90 bpm at 6 syl/s)
+        sub.push([midi, 0.75], [midi, 0.25], [midi, beats - 1])
+      } else if (0.5 >= floor - 1e-6) {
+        sub.push([midi, 0.5], [midi, 0.5], [midi, beats - 1])
+      } else if (1 >= floor - 1e-6) {
+        sub.push([midi, 1], [midi, beats - 1])
+      } else {
+        sub.push([midi, beats])
+      }
+    } else if ((bo >= 0.25 || psh >= 0.45) && beats >= 2 - 1e-6 && 1 >= floor - 1e-6 && beats - 1 >= floor - 1e-6) {
       // Split 2+ beat holds into lively 1-beat or 0.5+1.5 cells
       sub.push([midi, 1], [midi, beats - 1])
-    } else if (bo >= 0.5 && beats >= 1.5 - 1e-6) {
+    } else if (bo >= 0.5 && beats >= 1.5 - 1e-6 && 0.5 >= floor - 1e-6 && beats - 0.5 >= floor - 1e-6) {
       sub.push([midi, 0.5], [midi, beats - 0.5])
     } else {
       sub.push([midi, beats])
@@ -280,6 +288,7 @@ function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: numbe
 
   // 2. Syncopated push: anticipate strong-beat entries (on beat 0 or 2 of a bar) by an eighth (0.5 beat)
   if (psh >= 0.2 && sub.length >= 2) {
+    const minAfterBorrow = Math.max(0.5, floor)
     let at = sub[0]![1]
     for (let i = 1; i < sub.length; i++) {
       const prev = sub[i - 1]!
@@ -288,12 +297,13 @@ function shapeBridgeRhythm(baseNotes: readonly [number, number][], bounce: numbe
       const isBarline = Math.abs(barPos) < 1e-6 || Math.abs(barPos - 4) < 1e-6
       const isHalfBar = Math.abs(barPos - 2) < 1e-6
       const eligible = isBarline || (psh >= 0.45 && isHalfBar)
-      if (eligible && prev[0] > 0 && cur[0] > 0 && prev[1] >= 1.0 - 1e-6) {
+      const didPush = eligible && prev[0] > 0 && cur[0] > 0 && prev[1] - 0.5 >= minAfterBorrow - 1e-6
+      if (didPush) {
         // Borrow 0.5 beat from preceding note so the incoming note lands on the '&' and ties across the beat!
         prev[1] -= 0.5
         cur[1] += 0.5
       }
-      at += cur[1] - (eligible && prev[0] > 0 && cur[0] > 0 ? 0.5 : 0)
+      at += cur[1] - (didPush ? 0.5 : 0)
     }
   }
   return sub
@@ -346,7 +356,7 @@ export function parameterizeBridge({
   const cl = clamp01(progression.clarity)
   const col = clamp01(progression.color)
 
-  const shaped = shapeBridgeRhythm(baseNotes, bo, psh)
+  const shaped = shapeBridgeRhythm(baseNotes, bo, psh, minSwingBeats)
   const totalBeats = shaped.reduce((sum, [, b]) => sum + b, 0)
 
   const timed: TimedSyllable[] = []
