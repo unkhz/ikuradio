@@ -755,6 +755,7 @@ function singSoon() {
   while (choir.idle.length && choir.takes.length) {
     const idx = choir.takes.findIndex((t) => {
       if (hasUrgent && !isUrgent(t)) return false
+      if (t.song.preloadOnly && t.song.startable) return false
       if (!isUrgent(t) && dueOf(t) - moment >= singingAhead * 1000) return false
       if (t.wantDict && !choir.dictText) return false
       return true
@@ -3047,7 +3048,7 @@ function every(ms, then) {
   )
 }
 /** Stops whatever is being listened to, so something else may be taken up. */
-function stopListening() {
+function stopListening({ keep } = {}) {
   for (const loop of loops.splice(0)) clearInterval(loop)
   loopSpecs.length = 0
   mediaPlayer?.setSkipHandlers({ next: null, prev: null })
@@ -3061,16 +3062,18 @@ function stopListening() {
   if (preloading) {
     const abandoned = preloading
     preloading = undefined
-    abandoned.ready.then((r) => r?.prepared && songs.delete(r.prepared.place))
+    abandoned.ready.then((r) => r?.prepared && r.prepared !== keep && songs.delete(r.prepared.place))
   }
   if (preloadingPlaylist) {
     const abandoned = preloadingPlaylist
     preloadingPlaylist = undefined
-    abandoned.ready.then((r) => r?.first && songs.delete(r.first.place))
+    abandoned.ready.then((r) => r?.first && r.first !== keep && songs.delete(r.first.place))
   }
   // stop any audio already playing or scheduled on the Web Audio clock with a brief click-free fade
   stopAllSounds(listening?.audioContext)
-  songs.clear()
+  for (const [key, s] of songs) {
+    if (s !== keep) songs.delete(key)
+  }
   // what it would have let go is gone with the Songs
   queued.archive = false
   showing = undefined
@@ -3083,15 +3086,15 @@ function stopListening() {
 }
 
 /** Takes up Song `n` from its beginning, in this page, at the link its name makes. */
-function carryOnTo(n, slug, name, { push = true } = {}) {
+function carryOnTo(n, slug, name, { push = true, ready } = {}) {
   exitIdleForPlayback()
-  stopListening()
+  stopListening({ keep: ready?.prepared })
   playlist = undefined
   const at = `/s/${n}/${slug}`
   replay = { ...replayAt(at), name }
   if (push) history.pushState(null, '', withReveal(at))
   tellReplay()
-  listenAgain(listening.output, listening.audioContext)
+  listenAgain(listening.output, listening.audioContext, ready)
 }
 
 /** Takes up a playlist at `/p/<slug>`, playing every Song in order seamlessly. */
@@ -3117,8 +3120,22 @@ function tuneLive({ push = true } = {}) {
 }
 
 /** Carries on after Song `song`: with the next Song that aired after it, or with live (or end CTAs on calendar Shows). */
-async function carryOn(song) {
+async function carryOn(song, preloaded) {
   const mine = generation
+  if (preloaded?.after?.song && preloaded.ready?.prepared && songs.has(preloaded.ready.prepared.place)) {
+    const { after, ready } = preloaded
+    carryOnTo(after.song, after.slug, after.name, { ready })
+    return
+  }
+  if (preloaded?.after) {
+    const after = preloaded.after
+    if (after.song) carryOnTo(after.song, after.slug, after.name)
+    else if (calendarMode || after.done) {
+      setAutoplay(false)
+      offerToCarryOn(song)
+    } else tuneLive()
+    return
+  }
   waiting('finding the next Song')
   try {
     const after = await fetch(withReveal(`${radio}/songs/after?song=${song}`)).then((r) => {
@@ -3408,20 +3425,29 @@ function promoStep(audioContext, songOver) {
 }
 let promoOutAt = 0
 
-async function listenAgain(output, audioContext) {
+async function listenAgain(output, audioContext, handedReady) {
   const mine = generation
   const { index, number: named } = replay
   const song = String(index)
   const visit = entry
   entry = false
-  loadingBegins(output, `readying ${doorLabel} ${named}`)
-  // what was readied before the click, if it is this Song; any other is let go
+  // what was readied before the click or handed off from the previous Song; any other is let go
   const early = preloading
   preloading = undefined
   let ready
-  if (early?.song === song) ready = await early.ready
-  else early?.ready.then((r) => r?.prepared && songs.delete(r.prepared.place))
-  ready ??= await readyReplay(index, visit).catch(() => undefined)
+  if (handedReady?.prepared) {
+    handedReady.prepared.preloadOnly = false
+    ready = handedReady
+    early?.ready.then((r) => r?.prepared && r.prepared !== ready.prepared && songs.delete(r.prepared.place))
+  } else {
+    if (!early || early.song !== song) loadingBegins(output, `readying ${doorLabel} ${named}`)
+    if (early?.song === song) ready = await early.ready
+    else early?.ready.then((r) => r?.prepared && songs.delete(r.prepared.place))
+    if (!ready) {
+      loadingBegins(output, `readying ${doorLabel} ${named}`)
+      ready = await readyReplay(index, visit).catch(() => undefined)
+    }
+  }
   if (mine !== generation) return
   if (!ready) {
     loadingEnds()
@@ -3437,46 +3463,91 @@ async function listenAgain(output, audioContext) {
     return
   }
   const { tactus, airing, prepared } = ready
-  every(160, () => {
-    // throats already open from a Song before are idle, and are asked to sing this one's first takes
-    singSoon()
-    // a DJ with something to say walks on while the Song is still readying
-    if (prepared.intro?.coming) rezzy.comeIn()
-    if (!prepared.startable) {
-      const progress = `readying ${doorLabel} ${named} · ${prepared.firstReady} / ${prepared.first || '…'}`
-      loadingBegins(output, progress)
-      waiting(progress)
-    }
-  })
-  await prepared.starting
-  if (mine !== generation) return
-  for (const loop of loops.splice(0)) clearInterval(loop)
+  if (!prepared.startable) {
+    every(160, () => {
+      // throats already open from a Song before are idle, and are asked to sing this one's first takes
+      singSoon()
+      // a DJ with something to say walks on while the Song is still readying
+      if (prepared.intro?.coming) rezzy.comeIn()
+      if (!prepared.startable) {
+        const progress = `readying ${doorLabel} ${named} · ${prepared.firstReady} / ${prepared.first || '…'}`
+        loadingBegins(output, progress)
+        waiting(progress)
+      }
+    })
+    await prepared.starting
+    if (mine !== generation) return
+    for (const loop of loops.splice(0)) clearInterval(loop)
+  }
   if (!prepared.startable) {
     loadingEnds()
     weather(output, `${doorLabel} ${named} cannot be found in the Archive`)
     offerToCarryOn(song)
     return
   }
+  loadingEnds()
   airing.seconds = prepared.session.seconds
   // a Song with no speech to introduce it has no use for Rezzy, who was in place for the promo
   if (capturing && !prepared.intro?.speech) rezzy.away()
   // a visit hears the Song's intro first, which lies before its moment 0, and begins
-  // when the DJ, if there is one, is in position
+  // when the DJ, if there is one, is in position; an autoplay handoff begins right away
   const arrives = prepared.intro?.speech ? rezzy.comeIn() : 0
-  const leadMs = prepared.intro?.speech ? 1200 : 600
+  const leadMs = prepared.intro?.speech ? 1200 : handedReady ? 150 : 600
   airing.begins = Math.max(now() + leadMs, arrives + 500) + (prepared.intro?.seconds ?? 0) * 1000
+  // Preload the next Song while this one plays whenever autoplay is on so transitions start instantly without a loader
+  let nextPrep
+  const releaseNextPrep = () => {
+    if (!nextPrep) return
+    const old = nextPrep
+    nextPrep = undefined
+    if (old.ready?.prepared) songs.delete(old.ready.prepared.place)
+  }
+  const syncNextPreload = () => {
+    if (capturing || shortened) return
+    if (!autoplayOn || queued.radio) {
+      releaseNextPrep()
+      return
+    }
+    if (nextPrep) return
+    const state = { after: undefined, ready: undefined }
+    nextPrep = state
+    fetch(withReveal(`${radio}/songs/after?song=${song}`))
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((after) => {
+        if (mine !== generation || nextPrep !== state || !after) return
+        state.after = after
+        if (!after.song) return
+        const nextAiring = {
+          song: after.song,
+          session: new URL(`sessions/${after.song}.json`, tactus.archive).href,
+          archive: tactus.archive,
+          begins: Infinity,
+          seconds: 0,
+          visit: false,
+        }
+        const nextPrepared = prepare(nextAiring)
+        nextPrepared.preloadOnly = true
+        state.ready = { aired: true, tactus, airing: nextAiring, prepared: nextPrepared }
+        singSoon()
+      })
+      .catch(() => {
+        if (nextPrep === state) nextPrep = undefined
+      })
+  }
+  syncNextPreload()
   // heard again, the page still asks, so it learns when it is out of date
   if (!capturing) every(5000, () => askRadio().catch(() => {}))
   let ended = false
   every(50, () => {
     placeSounds(audioContext)
     singSoon()
+    syncNextPreload()
     const t = (now() - airing.begins) / 1000
     if (shortened && promoStep(audioContext, t >= airing.seconds)) return
     const said = tellIntro(prepared, t)
     if (t < 0) {
       if (said) loadingEnds()
-      else loadingUpdate(`${doorLabel} ${named} begins in ${Math.ceil(-t)}s`)
+      else if (t < -0.5) loadingUpdate(`${doorLabel} ${named} begins in ${Math.ceil(-t)}s`)
       return waiting(said ?? `${doorLabel} ${named} begins in ${Math.ceil(-t)}s`)
     }
     loadingEnds()
@@ -3492,9 +3563,15 @@ async function listenAgain(output, audioContext) {
     bridgeEnds()
     weather(output, `Song ${named} has ended`)
     // a Radio that has moved on is taken up now; where the page lands is the Song it would have carried on to
-    if (queued.radio) return updateAfter(song)
-    if (autoplayOn) carryOn(song)
-    else offerToCarryOn(song)
+    if (queued.radio) {
+      releaseNextPrep()
+      return updateAfter(song)
+    }
+    if (autoplayOn) carryOn(song, nextPrep)
+    else {
+      releaseNextPrep()
+      offerToCarryOn(song)
+    }
   })
 }
 
