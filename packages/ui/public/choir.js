@@ -30,6 +30,32 @@ const round2 = (x) => Math.round(x * 100) / 100
 const round3 = (x) => Math.round(x * 1000) / 1000
 const round4 = (x) => Math.round(x * 10000) / 10000
 
+const softCap = (x, knee, max) => (x <= knee ? x : knee + (max - knee) * Math.tanh((x - knee) / (max - knee)))
+const softFloor = (x, knee, min) => (x >= knee ? x : knee - (knee - min) * Math.tanh((knee - x) / (knee - min)))
+
+/**
+ * Acoustic safety boundaries for Chimera vocal-tract parameters.
+ *
+ * When high `tension` (>0.6), high `brightness` (>0.7), high `pressure` (>10),
+ * high `epilarynx` (>0.3), and low `breathiness` (<0.1) stack together, Chimera
+ * starves fundamental warmth (~400 Hz) and concentrates >60% of its energy into
+ * a knife-sharp 1.5–4 kHz sawtooth-like buzz. Soft-knee caps above the comfort
+ * knee keep every singer distinct and ordered (warm vs. neutral vs. bright)
+ * while preventing any archived or live take from entering that painful zone.
+ */
+export function safeThroat(score) {
+  if (!score) return score
+  return {
+    ...score,
+    ...(score.pressure !== undefined ? { pressure: round2(softCap(Math.max(6.5, score.pressure), 8.9, 9.4)) } : {}),
+    ...(score.tension !== undefined ? { tension: round3(softCap(Math.max(0.32, score.tension), 0.5, 0.56)) } : {}),
+    ...(score.breathiness !== undefined ? { breathiness: round3(softFloor(Math.min(0.46, score.breathiness), 0.14, 0.11)) } : {}),
+    ...(score.brightness !== undefined ? { brightness: round3(softCap(Math.max(0.15, score.brightness), 0.52, 0.62)) } : {}),
+    ...(score.epilarynx !== undefined ? { epilarynx: round3(softCap(Math.max(0, score.epilarynx), 0.16, 0.24)) } : {}),
+    ...(score.roughness !== undefined ? { roughness: round3(softCap(Math.max(0, score.roughness), 0.04, 0.08)) } : {}),
+  }
+}
+
 /** Fast deterministic PRNG (FNV-1a hash → xorshift32). */
 export function prng(seed) {
   let h = 2166136261
@@ -541,7 +567,7 @@ export function performTake(take, plan, syllables) {
     const baseBright = take.brightness ?? 0.58
     const baseEpilarynx = take.epilarynx ?? 0.18
     const baseGlide = take.glide ?? 0.016
-    return {
+    return safeThroat({
       ...take,
       notes: take.notes.map(([m, b]) => [m, b]),
       pressure: round2(clamp(basePressure + (effort.pressureDelta ?? 0) * 0.55, 7.0, 12.5)),
@@ -553,7 +579,7 @@ export function performTake(take, plan, syllables) {
       glide: round4(clamp(baseGlide, 0.011, 0.024)),
       drift: 0.4,
       ...(take.body !== undefined ? { body: take.body } : {}),
-    }
+    })
   }
 
   const bpm = take.bpm || 80
@@ -860,7 +886,7 @@ export function performTake(take, plan, syllables) {
   const baseGlide = take.glide ?? 0.025
   const baseDrift = take.drift ?? 3.5
 
-  return {
+  return safeThroat({
     ...take,
     notes: finalNotes,
     ...(finalSyls ? { syllables: finalSyls } : {}),
@@ -875,5 +901,5 @@ export function performTake(take, plan, syllables) {
     drift: round2(clamp(baseDrift * (effort.driftScale ?? 1), 0.8, 5.5)),
     // Explicitly preserve physical vocal-tract anatomy untouched
     ...(take.body !== undefined ? { body: take.body } : {}),
-  }
+  })
 }

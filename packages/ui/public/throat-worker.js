@@ -4,7 +4,7 @@
 // as samples.
 
 import { openThroat, sampleRate } from './throat.js'
-import { performTake } from './choir.js'
+import { performTake, safeThroat } from './choir.js'
 import { measureVoice } from './mix.js'
 
 let throat
@@ -33,16 +33,18 @@ onmessage = async ({ data }) => {
       score = performTake(take, plan, syllables)
     }
     let samples
-    const stripMeta = (s) => {
-      if (!s || s.delivery === undefined) return s
-      const { delivery: _delivery, ...rest } = s
+    const prepareForChimera = (s) => {
+      if (!s) return s
+      const bounded = safeThroat(s)
+      if (bounded.delivery === undefined) return bounded
+      const { delivery: _delivery, ...rest } = bounded
       return rest
     }
     try {
-      samples = throat.sing(stripMeta(score), body)
+      samples = throat.sing(prepareForChimera(score), body)
     } catch (error) {
       if (!plan) throw error
-      samples = throat.sing(stripMeta(take), body)
+      samples = throat.sing(prepareForChimera(take), body)
     }
     const metrics = measureVoice(samples, sampleRate)
     postMessage({ job, samples, metrics }, [samples.buffer])

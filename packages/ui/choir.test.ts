@@ -4,6 +4,7 @@ import {
   namedSingersFor,
   performTake,
   planChoirPerformance,
+  safeThroat,
   songStyleOf,
   takeOccurrenceKey,
 } from './public/choir.js'
@@ -345,5 +346,22 @@ describe('live choir performance (choir.js)', () => {
     // fall-b7 drops off at release
     expect(out.syllables?.[3]?.pitch?.[0]?.at).toBe('end')
     expect(out.syllables?.[3]?.pitch?.[0]?.st).toBeLessThan(-0.3)
+  })
+
+  it('keeps throat parameters inside soft-knee acoustic safety bounds without flattening warm voices', () => {
+    const warm = safeThroat({ pressure: 8.4, tension: 0.48, breathiness: 0.22, brightness: 0.44, epilarynx: 0.14, roughness: 0.02 })
+    expect(warm).toEqual({ pressure: 8.4, tension: 0.48, breathiness: 0.22, brightness: 0.44, epilarynx: 0.14, roughness: 0.02 })
+
+    const sharp = safeThroat({ pressure: 10.53, tension: 0.7, breathiness: 0.06, brightness: 0.79, epilarynx: 0.4, roughness: 0.15 })
+    expect(sharp.pressure).toBeLessThanOrEqual(9.4)
+    expect(sharp.tension).toBeLessThanOrEqual(0.56)
+    expect(sharp.breathiness).toBeGreaterThanOrEqual(0.11)
+    expect(sharp.brightness).toBeLessThanOrEqual(0.62)
+    expect(sharp.epilarynx).toBeLessThanOrEqual(0.24)
+    expect(sharp.roughness).toBeLessThanOrEqual(0.08)
+
+    // Still preserves bright-vs-warm distinction
+    expect(sharp.brightness).toBeGreaterThan(warm.brightness + 0.1)
+    expect(sharp.epilarynx).toBeGreaterThan(warm.epilarynx + 0.05)
   })
 })

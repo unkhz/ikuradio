@@ -1155,6 +1155,16 @@ let voiceBus
 function voices(audioContext) {
   if (!voiceBus) {
     voiceBus = audioContext.createGain()
+    // Gentle high-end de-fizz & sibilance softening so synthetic upper partials stay silky
+    const silk = audioContext.createBiquadFilter()
+    silk.type = 'highshelf'
+    silk.frequency.value = 4000
+    silk.gain.value = -2.5
+    const airCut = audioContext.createBiquadFilter()
+    airCut.type = 'lowpass'
+    airCut.frequency.value = 9500
+    airCut.Q.value = 0.6
+
     const glue = audioContext.createDynamicsCompressor()
     glue.threshold.value = -17
     glue.knee.value = 12
@@ -1174,7 +1184,9 @@ function voices(audioContext) {
     echoLp.Q.value = 0.7
     const echoFb = createGain(audioContext, 0.2)
 
-    voiceBus.connect(glue)
+    voiceBus.connect(silk)
+    silk.connect(airCut)
+    airCut.connect(glue)
     glue.connect(speakers(audioContext))
     glue.connect(echoIn)
     echoIn.connect(echoHp)

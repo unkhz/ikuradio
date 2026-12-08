@@ -206,9 +206,9 @@ export function throatForBreath(base: Throat | undefined, breath?: string): Thro
   if (breath === 'pressed') {
     return {
       ...base,
-      breathiness: Math.round(Math.max(0.02, (base?.breathiness ?? 0.25) - 0.12) * 1000) / 1000,
-      tension: Math.round(Math.min(0.95, (base?.tension ?? 0.45) + 0.2) * 1000) / 1000,
-      pressure: Math.round(Math.min(18, (base?.pressure ?? 9) + 2) * 1000) / 1000,
+      breathiness: Math.round(Math.max(0.11, (base?.breathiness ?? 0.22) - 0.08) * 1000) / 1000,
+      tension: Math.round(Math.min(0.58, (base?.tension ?? 0.45) + 0.12) * 1000) / 1000,
+      pressure: Math.round(Math.min(9.6, (base?.pressure ?? 8.8) + 0.8) * 1000) / 1000,
     }
   }
   return base
@@ -236,19 +236,19 @@ export function applyVoiceTone(base: Throat | undefined, tone: VoiceTone | undef
     tone.glide === usualVoice.glide
   if (isNeutral) return base
 
-  const epilarynx = round3(screen(base?.epilarynx ?? 0, tone.ring))
-  const roughness = round3(screen(base?.roughness ?? 0, tone.roughness))
+  const epilarynx = round3(Math.min(0.25, screen(base?.epilarynx ?? 0, tone.ring)))
+  const roughness = round3(Math.min(0.09, screen(base?.roughness ?? 0, tone.roughness)))
   const fry = round3(screen(base?.fry ?? 0, tone.fry))
   const ventricular = round3(screen(base?.ventricular ?? 0, tone.growl))
-  const brightness = round3(clamp((base?.brightness ?? 0.5) + (tone.brightness - usualVoice.brightness), 0.05, 1))
-  const breathiness = round3(clamp((base?.breathiness ?? 0.15) + (tone.breathiness - usualVoice.breathiness), 0.02, 0.85))
+  const brightness = round3(clamp((base?.brightness ?? 0.5) + (tone.brightness - usualVoice.brightness), 0.12, 0.64))
+  const breathiness = round3(clamp((base?.breathiness ?? 0.15) + (tone.breathiness - usualVoice.breathiness), 0.11, 0.85))
   const vibratoRate = round3(clamp((base?.vibratoRate ?? 6) + (tone.vibratoRate - usualVoice.vibratoRate), 3.5, 8))
   const glide = round3(clamp((base?.glide ?? 0.025) + (tone.glide - usualVoice.glide), 0.005, 0.15))
 
   return {
-    pressure: base?.pressure ?? 9,
-    tension: base?.tension ?? 0.55,
     ...base,
+    pressure: round3(Math.min(9.5, base?.pressure ?? 9)),
+    tension: round3(Math.min(0.57, base?.tension ?? 0.55)),
     breathiness,
     brightness,
     vibratoRate,
