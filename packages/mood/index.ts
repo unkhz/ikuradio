@@ -1,11 +1,13 @@
 import { firstCharacter, type Character } from 'melody'
-import { directSound, fastest, hear, instructionFor, musicianisms, settle, slowest, stride, type Musicianism } from './lib/character.js'
+import { chooseMusicianism, defaultMusicianismWeights, directSound, fastest, hear, instructionFor, musicianisms, settle, slowest, stride, type Musicianism } from './lib/character.js'
 import { firstWeather, moodScenes, musicalStyles, weather } from './lib/weather.js'
 import { forecast, isWeather } from './lib/forecast.js'
 import { allInstruments, instruments, samplePalette, sampleSparks, textures, type MoodWorld, type SampledPalette } from './lib/palette.js'
 
 export {
   allInstruments,
+  chooseMusicianism,
+  defaultMusicianismWeights,
   directSound,
   fastest,
   firstWeather,

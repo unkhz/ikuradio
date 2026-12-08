@@ -13,7 +13,7 @@
 // begins, before its weather drifts, and kept in the diary with it. Their
 // Settings are what the Studio's hooks follow for the whole Song.
 
-import { firstMood, hear, nextMood, type Mood } from 'mood'
+import { chooseMusicianism, firstMood, hear, nextMood, type Mood, type Musicianism } from 'mood'
 import type { ShowWorld } from 'shows'
 import { fieldsOf, iterationsOf, partsById, tempoOf, type Arrangement, type Part } from 'parts'
 import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories } from 'song'
@@ -431,6 +431,11 @@ export async function composer(
     let tune: Tune
     let lyrics: Lyrics
     let perspectives: Chosen[] = []
+    let musicianism: Musicianism = !last
+      ? (queued?.musicianism ?? 'band')
+      : beginsSong
+        ? (queued?.musicianism ?? chooseMusicianism(song, world?.musicianism))
+        : (last.song?.musicianism ?? 'band')
     // the defaults, moved by every Tide to where it stands at this iteration, its Song's place and how far through it
     const tided = applyTides(defaults(choirSize), tides, positionOf(song, Number(iteration - place.began), place.lasts), world?.tides)
     let settings = tided.settings
@@ -497,7 +502,6 @@ export async function composer(
       // the last words sung shape the weather of the next Song (or a queued Song may pin weather/character explicitly)
       const words = [last.lyrics.thirdVerse, last.lyrics.finalChorus].join('\n')
       if (beginsSong) {
-        const musicianism = settings.musicianism?.strategy ?? 'band'
         if (queued?.mood?.length) {
           const allCharacterPinned =
             queued.mode !== undefined &&
@@ -571,7 +575,13 @@ export async function composer(
         ...(world?.avoidWords ? { avoid: world.avoidWords } : {}),
       })
     }
-    const where: SongPlace = { number: song, began: `${place.began}`, lasts: place.lasts, arrangement: place.arrangement }
+    const where: SongPlace = {
+      number: song,
+      began: `${place.began}`,
+      lasts: place.lasts,
+      arrangement: place.arrangement,
+      musicianism,
+    }
     const sung = tuneSung(tune, choir, settings, mood, song, variation)
     last = {
       iteration: iteration.toString(),

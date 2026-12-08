@@ -251,7 +251,7 @@ console.log(`the Song is named: ${named}`)
 await mind.rest()
 const [first] = composed
 console.log(
-  `Song ${first.song.number} "${named}": ${describe(first.mood)}, sung by ${introduce(first.choir)}` +
+  `Song ${first.song.number} "${named}": ${describe(first.mood)}, musicianism=${first.song.musicianism ?? 'band'}, sung by ${introduce(first.choir)}` +
     `, heard ${describePerspectives(first.perspectives)}` +
     `; ${composed.length} iterations written in ${seconds(started)}`,
 )

@@ -23,16 +23,22 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Mood } from 'mood'
+import type { Mood, Musicianism } from 'mood'
 import type { Lyrics } from 'song'
 import type { Choir } from 'vocals'
 import type { Tune } from 'melody'
 
 /**
- * Where a Song stands: which one it is, where it began, how long it lasts, and the Arrangement it is made as, chosen when the Song began and kept until it ends,
- * so that a Studio that falls and wakes goes on with the same one. A page written before Arrangements has none, and is read as the Song as it always was.
+ * Where a Song stands: which one it is, where it began, how long it lasts, the Arrangement it is made as, and the musicianism strategy it uses,
+ * chosen when the Song began and kept until it ends so a Studio that falls and wakes goes on with the same one.
  */
-export type SongPlace = { number: string; began: string; lasts: number; arrangement?: string }
+export type SongPlace = {
+  number: string
+  began: string
+  lasts: number
+  arrangement?: string
+  musicianism?: Musicianism
+}
 
 export type Page = {
   /** The iteration, from 0. Kept as a string, because it will outgrow every other kind of number. */

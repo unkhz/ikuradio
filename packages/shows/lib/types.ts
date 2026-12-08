@@ -1,5 +1,5 @@
 import type { Session } from 'archive'
-import type { Mood, MoodWorld } from 'mood'
+import type { Mood, MoodWorld, Musicianism } from 'mood'
 import type { ChorusConfig, LexiconRule } from 'song'
 import type { TideOverrides } from 'tides'
 
@@ -64,6 +64,8 @@ export type ShowWorld = MoodWorld & {
   }
   /** Optional Perspective policy (`always`, `exclude`, or `only`) for this Show. */
   perspectives?: ShowPerspectives
+  /** Optional per-Show musicianism strategy weights (defaults to `defaultMusicianismWeights`). */
+  musicianism?: Partial<Record<Musicianism, number>>
   /** Optional per-Tide overrides (e.g. `easyTides`) to shape melodic ceiling & wordiness. */
   tides?: TideOverrides
 }

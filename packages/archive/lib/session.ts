@@ -47,6 +47,8 @@ export type Session = {
   lang?: string
   mode: string
   tempo: number
+  /** How the Mood was translated into the MusicGen prompt (`band`, `imaginarium`, `concrete`, or `direct`). */
+  musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct'
   /** The band the mind heard in the Mood, if it heard one. */
   sound?: string
   /** Who sings it, for anyone watching. */

@@ -170,6 +170,10 @@ describe('a Song page that speaks', () => {
     expect(arrangementName('the-long-breath', 'The Long Breath <live>')).toBe('The Long Breath <live>')
 
     expect(musicianismOf([]).strategy).toBe('band')
+    expect(musicianismOf([], 'imaginarium').strategy).toBe('imaginarium')
+    expect(musicianismOf([], 'concrete').strategy).toBe('concrete')
+    expect(musicianismOf([], 'direct').strategy).toBe('direct')
+    // Legacy archived Sessions without explicit `musicianism` fall back to Perspectives
     expect(musicianismOf([{ slug: 'musicianism-imaginarium', facet: 'musicianism', title: 'Imaginarium' }]).strategy).toBe('imaginarium')
     expect(musicianismOf([{ slug: 'musicianism-concrete', facet: 'musicianism', title: 'Musique concrète' }]).strategy).toBe('concrete')
     expect(musicianismOf([{ slug: 'musicianism-direct', facet: 'musicianism', title: 'Direct' }]).strategy).toBe('direct')
@@ -181,7 +185,8 @@ describe('a Song page that speaks', () => {
       lang: 'fi',
       tempo: 65,
       tracks: ['drone', 'pulse'],
-      perspectives: [{ slug: 'musicianism-concrete', facet: 'musicianism', title: 'Musique concrète' }],
+      musicianism: 'concrete',
+      perspectives: [],
       guides: [
         { progression: { style: 'chromatic', chromatic: 'climb' } },
         { progression: { style: 'roaming' } },

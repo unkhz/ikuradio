@@ -565,6 +565,11 @@
     const modeSel = makeModeSelect('wb-mode', false)
     const patternSel = el('select', { id: 'wb-pattern' }, ...bootData.patterns.map((p) => el('option', { value: p, textContent: p })))
     const motifSel = el('select', { id: 'wb-motif' }, ...bootData.motifs.map((m) => el('option', { value: m, textContent: m })))
+    const musicianismSel = el(
+      'select',
+      { id: 'wb-musicianism' },
+      ...(bootData.musicianisms ?? ['band', 'imaginarium', 'concrete', 'direct']).map((m) => el('option', { value: m, textContent: m })),
+    )
 
     // Section-only selectors (visible when scope === 'section')
     const secModeSel = makeModeSelect('wb-sec-mode', true)
@@ -594,6 +599,7 @@
       el('label', {}, 'Mode ', modeSel),
       el('label', {}, 'Pattern ', patternSel),
       el('label', {}, 'Motif ', motifSel),
+      el('label', {}, 'Musicianism ', musicianismSel),
     )
     const secSelectorsRow = el(
       'div',
@@ -807,6 +813,7 @@
         mode: p.mode ?? 'aeolian',
         pattern: p.pattern ?? 'free',
         motif: p.motif ?? 'free',
+        musicianism: p.musicianism ?? 'band',
         chordPace: p.chordPace ?? 0.95,
         departure: p.departure ?? 0,
         voicing: p.voicing ?? 0,
@@ -865,6 +872,7 @@
       modeSel.value = state.song.mode
       patternSel.value = state.song.pattern
       motifSel.value = state.song.motif
+      musicianismSel.value = state.song.musicianism ?? 'band'
 
       if (inSection) {
         secModeSel.value = secOverride.mode ?? ''
@@ -896,6 +904,7 @@
           el('span', { className: 'pill', textContent: `mode: ${effective.mode}` }),
           el('span', { className: 'pill', textContent: `pattern: ${effective.pattern}` }),
           el('span', { className: 'pill', textContent: `motif: ${effective.motif}` }),
+          el('span', { className: 'pill', textContent: `musicianism: ${state.song.musicianism ?? 'band'}` }),
         ),
         ...(inSection && secOverrideCount > 0
           ? [el('div', { className: 'facts', textContent: 'Coral = section override · Dashed teal = Song' })]
@@ -1462,6 +1471,12 @@
     motifSel.addEventListener('change', () => {
       state.activePresetId = ''
       state.song.motif = motifSel.value
+      syncControls()
+      scheduleCompose(true)
+    })
+    musicianismSel.addEventListener('change', () => {
+      state.activePresetId = ''
+      state.song.musicianism = musicianismSel.value
       syncControls()
       scheduleCompose(true)
     })

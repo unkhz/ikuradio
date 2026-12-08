@@ -165,6 +165,8 @@ describe('manual production SongQueue', () => {
           '68',
           '--mode',
           'phrygian',
+          '--musicianism',
+          'imaginarium',
           '--mood',
           'obsidian night, distant embers',
           '--perspectives',
@@ -187,6 +189,7 @@ describe('manual production SongQueue', () => {
         arrangement: 'the-ascent',
         tempo: 68,
         mode: 'phrygian',
+        musicianism: 'imaginarium',
         mood: ['obsidian night', 'distant embers'],
         perspectives: [],
         choir: 3,
@@ -196,6 +199,7 @@ describe('manual production SongQueue', () => {
       })
       // invalid arrangement or empty mood refused cleanly
       expect(await runQueueCli(['--file', queue.file, 'add', '--arrangement', 'does-not-exist'])).toBe(1)
+      expect(await runQueueCli(['--file', queue.file, 'add', '--musicianism', 'invalid-strategy'])).toBe(1)
       expect(await runQueueCli(['--file', queue.file, 'add', '--mood', ''])).toBe(1)
       // remove first by 4-char prefix
       expect(await runQueueCli(['--file', queue.file, 'remove', added[0]!.id.slice(0, 4)])).toBe(0)

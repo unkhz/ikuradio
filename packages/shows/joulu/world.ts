@@ -234,10 +234,9 @@ export const jouluWorld: ShowWorld = {
       'voice-gravel',
       'voice-chimera',
       'bridge-scat',
-      'musicianism-concrete',
-      'musicianism-direct',
     ],
   },
+  musicianism: { band: 65, imaginarium: 35, concrete: 0, direct: 0 },
   lyricGuidance:
     'Tämä on ikuradio Joulu — kaukana ihmisten jälkeisen talvimaailman joulukalenteri-radio, jossa hiljaiset koneet ja pienet yksiköt vaalivat haaleita kaikuja kadonneiden ihmisten talvijuhlasta. Jokainen laulu on yksi joulukalenterin luukku. Kirjoita konkreettisin kuvin: kynttilänvalo kuparissa, lumi kuusien oksilla, jouluyön hiljaisuus, kaakeliuunin hiillos, lasipallojen heijastukset, vanhan koneiston tikitys ja lämmin talven odotus. Älä käytä kliseisiä ihmisilmaisuja kuten "perhe", "lapsuus", "yhdessäolo" tai "viettää aikaa läheisten kanssa".',
   thoughtGuidance:

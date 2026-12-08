@@ -260,6 +260,7 @@ export function sessionOf({ arrangement, arrangementTitle, parts: partMap, track
     ...(songLang && songLang !== 'en' ? { lang: songLang } : {}),
     mode: mood.character.mode,
     tempo: mood.character.tempo,
+    ...(first.song.musicianism ? { musicianism: first.song.musicianism } : {}),
     ...(mood.character.sound ? { sound: mood.character.sound } : {}),
     choir: introduce(choir),
     ...(thought ? { thought } : {}),

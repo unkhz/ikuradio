@@ -50,6 +50,7 @@ export type Card = {
   mode: string
   tempo: number
   choir: string
+  musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct'
   sound?: string
   tracks?: string[]
   harmony?: string
@@ -137,6 +138,7 @@ export function cardOf(session: Session, intro?: string): Card {
     mode: session.mode,
     tempo: session.tempo,
     choir: session.choir ?? '',
+    ...(session.musicianism ? { musicianism: session.musicianism } : {}),
     ...(session.sound ? { sound: session.sound } : {}),
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
     ...(harmony ? { harmony } : {}),
@@ -257,11 +259,18 @@ const musicianismDescriptions: Record<'band' | 'imaginarium' | 'concrete' | 'dir
   direct: 'raw mood straight to MusicGen',
 }
 
-/** Resolves a Song's musicianism strategy from its Perspectives, defaulting to `band`. */
-export function musicianismOf(perspectives?: readonly { slug?: string; facet?: string; title?: string }[]): {
+/** Resolves a Song's musicianism strategy from its explicit field (or legacy Perspectives), defaulting to `band`. */
+export function musicianismOf(
+  perspectives?: readonly { slug?: string; facet?: string; title?: string }[],
+  explicit?: string,
+): {
   strategy: 'band' | 'imaginarium' | 'concrete' | 'direct'
   label: string
 } {
+  if (explicit && explicit in musicianismDescriptions) {
+    const strategy = explicit as 'band' | 'imaginarium' | 'concrete' | 'direct'
+    return { strategy, label: `${strategy}\n${musicianismDescriptions[strategy]}` }
+  }
   for (const p of perspectives ?? []) {
     const slug = p.slug ?? ''
     const title = p.title ?? ''
@@ -402,7 +411,7 @@ export function structureSectionOf(card: Card): {
 
 /** The collapsible musicianism section: strategy, MusicGen prompt, and active tracks. */
 export function musicianismSectionOf(card: Card): { preview: string; rows: [string, string][] } {
-  const { strategy, label } = musicianismOf(card.perspectives)
+  const { strategy, label } = musicianismOf(card.perspectives, card.musicianism)
   const prompt = card.sound || (strategy === 'direct' && card.mood.length ? `${card.mood.join(', ')}, instrumental` : '')
   const tracks = ['bed', 'voice', ...(card.tracks ?? [])].join(', ')
   const rows: [string, string][] = [

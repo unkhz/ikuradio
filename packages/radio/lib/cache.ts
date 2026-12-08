@@ -135,7 +135,7 @@ export const modeName = (mode: string) => modeNames[mode] ?? mode.charAt(0).toUp
 /** Summarizes a Session's tempo variations, musicianism, active tracks, and part kinds into searchable metadata words. */
 function metaOf(session: Session): string {
   const tokens = new Set<string>()
-  tokens.add(musicianismOf(session.perspectives).strategy)
+  tokens.add(musicianismOf(session.perspectives, session.musicianism).strategy)
   const baseTempo = Math.round(session.tempo)
   if (Number.isFinite(baseTempo) && baseTempo > 0) tokens.add(`${baseTempo} bpm`)
   for (const track of session.tracks ?? []) tokens.add(track)

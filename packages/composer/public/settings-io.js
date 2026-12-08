@@ -61,6 +61,7 @@
       mode: String(srcSong.mode ?? 'blues'),
       pattern: String(srcSong.pattern ?? 'free'),
       motif: String(srcSong.motif ?? 'free'),
+      musicianism: String(srcSong.musicianism ?? 'band'),
     }
     for (const key of SLIDER_KEYS) {
       const fallback = key === 'chordPace' ? 0.95 : key === 'wordiness' ? 0.5 : 0
@@ -129,6 +130,7 @@
     const validModes = Array.isArray(bootData.modes) ? new Set(bootData.modes) : null
     const validPatterns = Array.isArray(bootData.patterns) ? new Set(bootData.patterns) : null
     const validMotifs = Array.isArray(bootData.motifs) ? new Set(bootData.motifs) : null
+    const validMusicianisms = Array.isArray(bootData.musicianisms) ? new Set(bootData.musicianisms) : null
     const defaults = bootData.defaults ?? {}
 
     const srcSong = raw.song && typeof raw.song === 'object' && !Array.isArray(raw.song) ? raw.song : raw
@@ -140,6 +142,7 @@
       'mode' in srcSong ||
       'pattern' in srcSong ||
       'motif' in srcSong ||
+      'musicianism' in srcSong ||
       SLIDER_KEYS.some((k) => k in srcSong)
 
     if (!hasRecognizedField) {
@@ -176,6 +179,13 @@
       else warnings.push(`Unknown motif "${srcSong.motif}" ignored`)
     } else if (defaults.motif) {
       song.motif = defaults.motif
+    }
+
+    if (typeof srcSong.musicianism === 'string') {
+      if (!validMusicianisms || validMusicianisms.has(srcSong.musicianism)) song.musicianism = srcSong.musicianism
+      else warnings.push(`Unknown musicianism "${srcSong.musicianism}" ignored`)
+    } else if (defaults.musicianism) {
+      song.musicianism = defaults.musicianism
     }
 
     for (const key of SLIDER_KEYS) {

@@ -14,6 +14,7 @@ import {
   type PatternId,
   type SectionRole,
 } from 'melody'
+import { chooseMusicianism, musicianisms, type Musicianism } from 'mood'
 import { readArrangements, readTracks, type Arrangement, type Part, type PartRecord, type TrackRecord } from 'parts'
 import { defaults, readPerspectives, resolve } from 'perspectives'
 import { applyTides, positionOf, readTides } from 'tides'
@@ -27,6 +28,7 @@ export type SongParams = {
   mode: ModeName
   pattern: PatternId
   motif: MotifId
+  musicianism: Musicianism
   chordPace: number
   departure: number
   voicing: number
@@ -53,6 +55,7 @@ const DEFAULT_SONG_PARAMS: SongParams = {
   mode: 'blues',
   pattern: 'blues-8',
   motif: 'aab',
+  musicianism: 'band',
   chordPace: 0.25,
   departure: 0.1,
   voicing: 0.45,
@@ -77,6 +80,8 @@ const clamp = (value: unknown, fallback: number, min: number, max: number): numb
 const isMode = (value: unknown): value is ModeName => typeof value === 'string' && value in modes
 const isPattern = (value: unknown): value is PatternId => typeof value === 'string' && (patternIds as readonly string[]).includes(value)
 const isMotif = (value: unknown): value is MotifId => typeof value === 'string' && (motifIds as readonly string[]).includes(value)
+const isMusicianism = (value: unknown): value is Musicianism =>
+  typeof value === 'string' && (musicianisms as readonly string[]).includes(value)
 const isEnding = (value: unknown): value is 'half' | 'full' => value === 'half' || value === 'full'
 const isSingers = (value: unknown): value is SingersMode =>
   value === 'solo' || value === 'duet' || value === 'choir' || value === 'none'
@@ -223,6 +228,7 @@ export async function editBootstrapAnswer({
     scaleFamilies,
     patterns: [...patternIds],
     motifs: [...motifIds],
+    musicianisms: [...musicianisms],
     presets: workbenchPresets(loaded.map(({ arrangement }) => ({ id: arrangement.id, declaration: arrangement }))),
     perspectives,
     tidesCount: activeTides.length,
@@ -252,6 +258,7 @@ export async function shapingAtAnswer(input: Record<string, unknown>) {
     song: {
       pattern: isPattern(prog.pattern) ? prog.pattern : 'free',
       motif: isMotif(mel.motif) ? mel.motif : 'free',
+      musicianism: chooseMusicianism(songNumber),
       chordPace: clamp(prog.chordPace, 0.95, 0, 1),
       departure: clamp(prog.departure, 0, 0, 1),
       voicing: clamp(prog.voicing ?? prog.color, 0, 0, 1),
@@ -276,6 +283,7 @@ function normalizeSongParams(raw: Record<string, unknown> | undefined): SongPara
     mode: isMode(src.mode) ? src.mode : DEFAULT_SONG_PARAMS.mode,
     pattern: isPattern(src.pattern) ? src.pattern : DEFAULT_SONG_PARAMS.pattern,
     motif: isMotif(src.motif) ? src.motif : DEFAULT_SONG_PARAMS.motif,
+    musicianism: isMusicianism(src.musicianism) ? src.musicianism : DEFAULT_SONG_PARAMS.musicianism,
     chordPace: clamp(src.chordPace, DEFAULT_SONG_PARAMS.chordPace, 0, 1),
     departure: clamp(src.departure, DEFAULT_SONG_PARAMS.departure, 0, 1),
     voicing: clamp(src.voicing ?? src.color, DEFAULT_SONG_PARAMS.voicing, 0, 1),

@@ -13,13 +13,14 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { modes, motifIds, patternIds, type Breath, type ModeName, type MotifId, type PatternId, type Singer } from 'melody'
-import type { Mood } from 'mood'
+import { musicianisms, type Mood, type Musicianism } from 'mood'
 import { clash, readPerspectives, type PerspectiveRecord, type Settings } from 'perspectives'
 import { chosen } from './arrangement.js'
 
 const validModes = new Set<string>(Object.keys(modes))
 const validPatterns = new Set<string>(patternIds)
 const validMotifs = new Set<string>(motifIds)
+const validMusicianisms = new Set<string>(musicianisms)
 const validSingers = new Set<Singer>(['male', 'female', 'child'])
 const validBreaths = new Set<Breath>(['soft', 'plain', 'pressed'])
 
@@ -42,6 +43,8 @@ export type QueuedSongSpec = {
   tempo?: number
   /** Override MusicGen band sound description. */
   sound?: string
+  /** Override musicianism strategy (`band`, `imaginarium`, `concrete`, `direct`). */
+  musicianism?: Musicianism
   /** Override choir size (1–4 voices). */
   choir?: number
   /** Override lead voice body (`male`, `female`, `child`). */
@@ -128,6 +131,7 @@ const specKeys = new Set<string>([
   'motif',
   'tempo',
   'sound',
+  'musicianism',
   'choir',
   'lead',
   'breath',
@@ -189,6 +193,9 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   }
   if (record.sound !== undefined && (typeof record.sound !== 'string' || !record.sound.trim())) {
     return 'sound must be a non-empty string'
+  }
+  if (record.musicianism !== undefined && (typeof record.musicianism !== 'string' || !validMusicianisms.has(record.musicianism))) {
+    return `musicianism must be one of ${[...validMusicianisms].join(', ')}`
   }
   if (
     record.choir !== undefined &&
@@ -274,6 +281,7 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.motif !== undefined) out.motif = spec.motif
   if (spec.tempo !== undefined) out.tempo = Math.round(spec.tempo)
   if (spec.sound !== undefined) out.sound = spec.sound.trim()
+  if (spec.musicianism !== undefined) out.musicianism = spec.musicianism
   if (spec.choir !== undefined) out.choir = spec.choir
   if (spec.lead !== undefined) out.lead = spec.lead
   if (spec.breath !== undefined) out.breath = spec.breath
@@ -355,6 +363,7 @@ export function describeQueued(entry: QueuedSong): string {
   if (entry.tempo !== undefined) bits.push(`tempo=${entry.tempo}bpm`)
   if (entry.mood?.length) bits.push(`mood="${entry.mood.join(' + ')}"`)
   if (entry.sound) bits.push(`sound="${entry.sound}"`)
+  if (entry.musicianism) bits.push(`musicianism=${entry.musicianism}`)
   if (entry.perspectives !== undefined) {
     bits.push(`perspectives=${entry.perspectives.length ? entry.perspectives.join(',') : 'none'}`)
   }

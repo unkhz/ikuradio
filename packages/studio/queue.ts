@@ -25,6 +25,7 @@
 //       --file <path>                   Queue file path (default memory/queue.jsonl)
 
 import type { Breath, ModeName, MotifId, PatternId, Singer } from 'melody'
+import type { Musicianism } from 'mood'
 import { memoryDirForShow, resolveShowOption } from 'shows'
 import { chooser } from './lib/arrangement.js'
 import { axisKeys, describeQueued, SongQueue, validateQueuedSong, type QueuedSongSpec } from './lib/queue.js'
@@ -45,6 +46,7 @@ const help = () => {
       '  -m, --mode <mode>                   Mode (ionian, dorian, phrygian, lydian, mixolydian, aeolian, harmonic)',
       '      --mood <phrases>                Mood descriptions (repeatable or comma-separated)',
       '  -s, --sound <text>                  MusicGen sound description',
+      '      --musicianism <strategy>        Musicianism strategy (band, imaginarium, concrete, direct)',
       '  -p, --perspectives <slugs|none>     Perspective slugs (comma-separated) or "none"',
       '  -c, --choir <1-4>                   Choir voice count',
       '      --lead <male|female|child>      Lead singer body',
@@ -224,6 +226,10 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
           case '-s':
           case '--sound':
             spec.sound = need(i, flag)
+            i++
+            break
+          case '--musicianism':
+            spec.musicianism = need(i, flag) as Musicianism
             i++
             break
           case '-p':

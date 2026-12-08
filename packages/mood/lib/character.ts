@@ -5,13 +5,39 @@
 // at most a few beats per minute from where it was, the way a walker changes
 // pace, not the way a radio changes station.
 
-import { modes, type Breath, type Character, type ModeName, type Singer } from 'melody'
+import { modes, wrongness, type Breath, type Character, type ModeName, type Singer } from 'melody'
 import { ask, Unshapely } from 'tools'
 import { samplePalette, type MoodWorld } from './palette.js'
 
 /** How a Song's Mood is translated into the sound prompt fed to MusicGen. */
 export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct'] as const
 export type Musicianism = (typeof musicianisms)[number]
+
+/** Default autonomous per-Song weights across musicianism strategies. */
+export const defaultMusicianismWeights: Readonly<Record<Musicianism, number>> = {
+  band: 45,
+  imaginarium: 30,
+  direct: 15,
+  concrete: 10,
+}
+
+/**
+ * Deterministically draws a Song's musicianism strategy by weight from the Song number,
+ * mirroring how Arrangements are chosen per Song.
+ */
+export function chooseMusicianism(
+  song: string | number | bigint,
+  weights: Partial<Record<Musicianism, number>> = defaultMusicianismWeights,
+  random = wrongness(`musicianism:${song}`),
+): Musicianism {
+  const weighted = musicianisms
+    .map((strategy) => ({ strategy, weight: weights[strategy] ?? 0 }))
+    .filter(({ weight }) => Number.isFinite(weight) && weight > 0)
+  if (weighted.length === 0) return 'band'
+  const total = weighted.reduce((sum, item) => sum + item.weight, 0)
+  let left = random() * total
+  return weighted.find((item) => (left -= item.weight) < 0)?.strategy ?? weighted.at(-1)!.strategy
+}
 
 /** The slowest and the fastest tempo a Mood may have, in beats per minute. */
 export const slowest = 56
@@ -85,7 +111,7 @@ ${modeList}
 Choose a tempo in beats per minute, between ${slowest} and ${fastest}.${soundClause}
 
 Choose who leads the singing in that mood: a female, a male or a child voice. And choose how the choir sings: soft (breathy, close, intimate), plain, or pressed (strong, clear, carrying far).`
-  return bandGuidance ? `${base}\n\n${bandGuidance}` : base
+  return bandGuidance && musicianism !== 'concrete' ? `${base}\n\n${bandGuidance}` : base
 }
 
 /** Direct musicianism: hands the raw Mood descriptions straight to MusicGen as an instrumental prompt. */

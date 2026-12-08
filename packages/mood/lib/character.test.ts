@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { band, directSound, echoesMood, instructionFor, musicianisms } from './character.js'
+import { band, chooseMusicianism, defaultMusicianismWeights, directSound, echoesMood, instructionFor, musicianisms } from './character.js'
 
 describe('echoesMood', () => {
   const mood = ['romantic chamber music with violin and cello', 'gregorian chant']
@@ -55,5 +55,30 @@ describe('musicianisms', () => {
     expect(concInst).toContain('Do not name conventional musical instruments')
     expect(dirInst).not.toContain('sound of the band')
     expect(dirInst).not.toContain('musique concrète')
+    // bandGuidance must not override musique concrète's no-conventional-instruments rule
+    const concGuided = instructionFor(['aeolian'], 'favouring bells, celesta, organ', 'concrete')
+    expect(concGuided).not.toContain('bells, celesta, organ')
+  })
+
+  it('deterministically chooses a musicianism strategy per Song according to weights', () => {
+    expect(chooseMusicianism(4775)).toBe(chooseMusicianism('4775'))
+    const counts = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+    for (let song = 1; song <= 1000; song++) {
+      counts[chooseMusicianism(song, defaultMusicianismWeights)]++
+    }
+    expect(counts.band).toBeGreaterThan(380)
+    expect(counts.imaginarium).toBeGreaterThan(230)
+    expect(counts.direct).toBeGreaterThan(100)
+    expect(counts.concrete).toBeGreaterThan(60)
+
+    const jouluCounts = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+    for (let song = 1; song <= 400; song++) {
+      jouluCounts[chooseMusicianism(song, { band: 65, imaginarium: 35, concrete: 0, direct: 0 })]++
+    }
+    expect(jouluCounts.band).toBeGreaterThan(200)
+    expect(jouluCounts.imaginarium).toBeGreaterThan(100)
+    expect(jouluCounts.concrete).toBe(0)
+    expect(jouluCounts.direct).toBe(0)
+    expect(chooseMusicianism(1, { band: 0, imaginarium: 0, concrete: 0, direct: 0 })).toBe('band')
   })
 })
