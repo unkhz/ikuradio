@@ -9,7 +9,7 @@
 
 import { Database } from 'bun:sqlite'
 import { slugOf, type Session } from 'archive'
-import { arrangementName } from './speaks.js'
+import { arrangementName, musicianismOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
@@ -132,9 +132,10 @@ const modeNames: Record<string, string> = {
 /** A mode's name as music says it; one the song learns later is named as it is written, capitalized. */
 export const modeName = (mode: string) => modeNames[mode] ?? mode.charAt(0).toUpperCase() + mode.slice(1)
 
-/** Summarizes a Session's tempo variations, active tracks, and part kinds into searchable metadata words. */
+/** Summarizes a Session's tempo variations, musicianism, active tracks, and part kinds into searchable metadata words. */
 function metaOf(session: Session): string {
   const tokens = new Set<string>()
+  tokens.add(musicianismOf(session.perspectives).strategy)
   const baseTempo = Math.round(session.tempo)
   if (Number.isFinite(baseTempo) && baseTempo > 0) tokens.add(`${baseTempo} bpm`)
   for (const track of session.tracks ?? []) tokens.add(track)

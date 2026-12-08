@@ -31,6 +31,13 @@ export type CardPart = {
   iteration: number
 }
 
+/** One active Tide reading on a Song's card. */
+export type CardTide = {
+  slug: string
+  value: number
+  phase: 'rising' | 'holding' | 'falling' | 'resting'
+}
+
 /** What a Song's page tells of it: the little of its Session the panel shows, kept instead of the Session, which is large. */
 export type Card = {
   song: string
@@ -39,12 +46,15 @@ export type Card = {
   /** The name the mind gave it, punctuation and all: the first line of the panel, and the page's title. */
   name?: string
   mood: string[]
+  lang?: string
   mode: string
   tempo: number
   choir: string
   sound?: string
   tracks?: string[]
-  perspectives: { title: string; variant?: string }[]
+  harmony?: string
+  tides?: CardTide[]
+  perspectives: { slug?: string; facet?: string; title: string; variant?: string }[]
   thought?: string
   seconds: number
   /** Its iterations, first and last, as the page counts them. */
@@ -65,6 +75,24 @@ export function arrangementName(slug?: string, title?: string): string {
     .split('-')
     .map((word) => (word ? `${word[0]!.toUpperCase()}${word.slice(1)}` : word))
     .join(' ')
+}
+
+/** Summarizes the distinct harmonic progression styles recorded on a Session's guides. */
+export function harmonyOf(guides?: Session['guides']): string {
+  if (!guides?.length) return ''
+  const seen: string[] = []
+  for (const g of guides) {
+    const prog = g?.progression
+    if (!prog?.style) continue
+    const label =
+      prog.style === 'chromatic' && prog.chromatic
+        ? `chromatic ${prog.chromatic}`
+        : prog.from
+          ? `${prog.style} (${prog.from})`
+          : prog.style
+    if (!seen.includes(label)) seen.push(label)
+  }
+  return seen.join(', ')
 }
 
 /** A Session's card, with the words of its intro if it has one. */
@@ -98,17 +126,27 @@ export function cardOf(session: Session, intro?: string): Card {
       backstory: profile.backstory,
     }
   })
+  const harmony = harmonyOf(session.guides)
+  const tides = first?.tides?.map(({ slug, value, phase }) => ({ slug, value, phase }))
   return {
     song: session.song,
     arrangement: arrangementName(session.arrangement, session.arrangementTitle),
     ...(session.name ? { name: session.name } : {}),
     mood: session.mood ?? [],
+    ...(session.lang ? { lang: session.lang } : {}),
     mode: session.mode,
     tempo: session.tempo,
     choir: session.choir ?? '',
     ...(session.sound ? { sound: session.sound } : {}),
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
-    perspectives: (session.perspectives ?? []).map(({ title, variant }) => ({ title, ...(variant ? { variant } : {}) })),
+    ...(harmony ? { harmony } : {}),
+    ...(tides?.length ? { tides } : {}),
+    perspectives: (session.perspectives ?? []).map(({ slug, facet, title, variant }) => ({
+      ...(slug ? { slug } : {}),
+      ...(facet ? { facet } : {}),
+      title,
+      ...(variant ? { variant } : {}),
+    })),
     ...(session.thought ? { thought: session.thought } : {}),
     seconds: session.seconds,
     ...(first && last ? { iterations: { first: first.iteration, last: last.iteration, count: session.iterations.length } } : {}),
@@ -196,34 +234,170 @@ export function songLabelOf(song: string, firstIteration?: string, lastIteration
   return `${id} (${number(firstIteration)} - ${number(last)})`
 }
 
-const compactRows = new Set(['name', 'song', 'arrangement', 'key'])
+/** Formats a duration in seconds concisely, e.g. `3m 02s` or `45s`. */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return ''
+  const s = Math.max(1, Math.round(seconds))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`
+}
 
-/** The panel's rows, as the page's tellDetails() writes them: short table fields first, then full-width fields. */
+/** Human language name when a Song is sung in a non-default language. */
+const languageName = (lang?: string): string | undefined => {
+  if (!lang || lang === 'en') return undefined
+  if (lang === 'fi') return 'Finnish'
+  return lang
+}
+
+const musicianismDescriptions: Record<'band' | 'imaginarium' | 'concrete' | 'direct', string> = {
+  band: 'curated instrument ensemble',
+  imaginarium: 'unconstrained sonic translation',
+  concrete: 'physical materials & room textures',
+  direct: 'raw mood straight to MusicGen',
+}
+
+/** Resolves a Song's musicianism strategy from its Perspectives, defaulting to `band`. */
+export function musicianismOf(perspectives?: readonly { slug?: string; facet?: string; title?: string }[]): {
+  strategy: 'band' | 'imaginarium' | 'concrete' | 'direct'
+  label: string
+} {
+  for (const p of perspectives ?? []) {
+    const slug = p.slug ?? ''
+    const title = p.title ?? ''
+    if (p.facet === 'musicianism' || slug.startsWith('musicianism-')) {
+      if (slug.includes('imaginarium') || /imaginarium/i.test(title)) {
+        return { strategy: 'imaginarium', label: `imaginarium — ${musicianismDescriptions.imaginarium}` }
+      }
+      if (slug.includes('concrete') || /concr[eè]te/i.test(title)) {
+        return { strategy: 'concrete', label: `concrete — ${musicianismDescriptions.concrete}` }
+      }
+      if (slug.includes('direct') || /direct/i.test(title)) {
+        return { strategy: 'direct', label: `direct — ${musicianismDescriptions.direct}` }
+      }
+    }
+  }
+  return { strategy: 'band', label: `band — ${musicianismDescriptions.band}` }
+}
+
+const tideLabels: Record<string, string> = {
+  'song-bend': 'bend',
+  'song-bounce': 'bounce',
+  'song-chord-pace': 'chord pace',
+  'song-departure': 'departure',
+  'song-grounding': 'grounding',
+  'song-leap': 'leap',
+  'song-push': 'push',
+  'song-repeat': 'repeat',
+  'song-swing': 'swing',
+  'song-voicing': 'voicing',
+  'harmony-lift': 'harmony lift',
+  'harmony-tension': 'harmony tension',
+  'verse-wordiness': 'verse words',
+  'chorus-wordiness': 'chorus words',
+  'verse-ceiling': 'verse climb',
+  'chorus-ceiling': 'chorus climb',
+}
+
+const tidePhaseGlyph: Record<string, string> = { rising: ' ↗', holding: ' —', falling: ' ↘' }
+
+/** Summarizes the strongest active Tides shaping a Song. */
+export function tidesSummary(tides?: readonly CardTide[]): string {
+  if (!tides?.length) return ''
+  const active: { label: string; strength: number; glyph: string }[] = []
+  for (const t of tides) {
+    if (!t || t.phase === 'resting' || !Number.isFinite(t.value)) continue
+    let strength: number
+    if (t.slug === 'verse-ceiling') strength = Math.max(0, Math.min(1, (5 - t.value) / 3))
+    else if (t.slug === 'chorus-ceiling') strength = Math.max(0, Math.min(1, (3 - t.value) / 3))
+    else if (t.value >= 0 && t.value <= 1) strength = t.value
+    else continue
+    if (strength < 0.35) continue
+    const label = tideLabels[t.slug] ?? t.slug.replace(/^(song|verse|chorus|harmony)-/, '').replace(/-/g, ' ')
+    active.push({ label, strength, glyph: tidePhaseGlyph[t.phase] ?? '' })
+  }
+  active.sort((a, b) => b.strength - a.strength)
+  return active
+    .slice(0, 5)
+    .map(({ label, strength, glyph }) => `${label} ${Math.round(strength * 100)}%${glyph}`)
+    .join(', ')
+}
+
+const compactRows = new Set(['name', 'song', 'arrangement', 'key', 'length', 'language'])
+
+/** The panel's top identity rows, as the page's tellDetails() writes them. */
 export function rowsOf(card: Card): [string, string][] {
   const { iterations } = card
-  const key = [card.mode, paceOf(card)].filter(Boolean).join(', ')
   return [
     ...(card.name ? [['name', card.name] as [string, string]] : []),
     ['song', songLabelOf(card.song, iterations?.first, iterations?.last)],
-    ['arrangement', card.arrangement],
-    ...(key ? [['key', key] as [string, string]] : []),
-    ...(card.mood.length ? [['weather', card.mood.join(' + ')] as [string, string]] : []),
-    ...(card.choir ? [['choir', card.choir] as [string, string]] : []),
-    ...(card.sound ? [['band', card.sound] as [string, string]] : []),
-    ...(card.tracks?.length ? [['tracks', card.tracks.join(', ')] as [string, string]] : []),
-    ...(card.perspectives.length
-      ? [['heard', card.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', ')] as [string, string]]
-      : []),
-    ['length', minutes(card.seconds)],
   ]
 }
 
-/** The collapsible singers drilldown: summary label and resolved singer entries, SSR'd for crawlers while keeping the panel compact. */
-export function singersOf(card: Card): { summary: string; items: CardSinger[] } | undefined {
-  const singers = card.singers
-  if (!singers?.length) return undefined
+/** The collapsible mood section: summary preview and key/weather/language/tides rows. */
+export function moodSectionOf(card: Card): { preview: string; rows: [string, string][] } | undefined {
+  const weather = card.mood.join(' + ')
+  const key = [card.mode, paceOf(card)].filter(Boolean).join(', ')
+  const lang = languageName(card.lang)
+  const tides = tidesSummary(card.tides)
+  const rows: [string, string][] = [
+    ...(weather ? [['weather', weather] as [string, string]] : []),
+    ...(key ? [['key', key] as [string, string]] : []),
+    ...(lang ? [['language', lang] as [string, string]] : []),
+    ...(tides ? [['tides', tides] as [string, string]] : []),
+  ]
+  if (!rows.length) return undefined
+  return { preview: weather || key, rows }
+}
+
+/** The collapsible song section: arrangement, length, harmony, perspectives, and parts list. */
+export function songSectionOf(card: Card): {
+  preview: string
+  rows: [string, string][]
+  structure?: { summary: string; items: { label: string; meta: string }[] }
+} {
+  const dur = formatDuration(card.seconds)
+  const heard = card.perspectives.length
+    ? card.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', ')
+    : ''
+  const rows: [string, string][] = [
+    ['arrangement', card.arrangement],
+    ...(dur ? [['length', dur] as [string, string]] : []),
+    ...(card.harmony ? [['harmony', card.harmony] as [string, string]] : []),
+    ...(heard ? [['heard', heard] as [string, string]] : []),
+  ]
+  const structure = partsOf(card)
   return {
-    summary: `singers · ${singers.length} voice${singers.length === 1 ? '' : 's'}`,
+    preview: [card.arrangement, dur].filter(Boolean).join(' · '),
+    rows,
+    ...(structure ? { structure } : {}),
+  }
+}
+
+/** The collapsible musicianism section: strategy, MusicGen prompt, and active tracks. */
+export function musicianismSectionOf(card: Card): { preview: string; rows: [string, string][] } {
+  const { strategy, label } = musicianismOf(card.perspectives)
+  const prompt = card.sound || (strategy === 'direct' && card.mood.length ? `${card.mood.join(', ')}, instrumental` : '')
+  const tracks = ['bed', 'voice', ...(card.tracks ?? [])].join(', ')
+  const rows: [string, string][] = [
+    ['strategy', label],
+    ...(prompt ? [['prompt', prompt] as [string, string]] : []),
+    ['tracks', tracks],
+  ]
+  return { preview: strategy, rows }
+}
+
+/** The collapsible singers drilldown: preview count, resolved singer entries, or legacy choir text. */
+export function singersOf(card: Card): { preview: string; summary: string; items: CardSinger[]; note?: string } | undefined {
+  const singers = card.singers
+  if (!singers?.length) {
+    if (!card.choir) return undefined
+    return { preview: 'choir', summary: 'singers · choir', items: [], note: card.choir }
+  }
+  const preview = `${singers.length} voice${singers.length === 1 ? '' : 's'}`
+  return {
+    preview,
+    summary: `singers · ${preview}`,
     items: singers,
   }
 }
@@ -278,12 +452,20 @@ export function structured(card: Card, url: string, { site = 'ikuradio', lang = 
 /** What the page says of the Song it offers, above the play button: its number, and its name when it has one. */
 const offeredOf = (card: Card, unit = 'Song') => `${unit} ${number(card.song)}${card.name ? ` · ${card.name}` : ''}`
 
+const renderDlRows = (rows: readonly [string, string][]) =>
+  rows
+    .map(([name, value]) => {
+      const cls = compactRows.has(name) ? '' : ' class="wide"'
+      return `<dt${cls}>${escaped(name)}</dt><dd${cls}>${escaped(value)}</dd>`
+    })
+    .join('')
+
 /**
  * The page, telling what it knows of a Song that has aired: the number and
- * name offered above the play button, the panel's rows, marked as served so
- * the page keeps them until it plays, the mind's thought, and the structured
- * data beside the social tags. A Song not yet aired, `undefined`, is told
- * nothing, and the page is as it was.
+ * name offered above the play button, the panel's identity rows and collapsible
+ * sections marked as served so the page keeps them until it plays, the mind's
+ * thought, and the structured data beside the social tags. A Song not yet aired,
+ * `undefined`, is told nothing, and the page is as it was.
  */
 export function speak(
   page: string,
@@ -293,18 +475,44 @@ export function speak(
   meta: { site?: string; lang?: string } = {},
 ): string {
   if (!card) return page
-  const rows = rowsOf(card)
-    .map(([name, value]) => {
-      const cls = compactRows.has(name) ? '' : ' class="wide"'
-      return `<dt${cls}>${escaped(name)}</dt><dd${cls}>${escaped(value)}</dd>`
-    })
-    .join('')
+  const rows = renderDlRows(rowsOf(card))
   // replaced by functions, so that a `$` in a Song's words is only a `$`
   let told = page
     .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offeredOf(card, unit))}</p>`)
     .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${rows}</dl>`)
+  const moodSection = moodSectionOf(card)
+  if (moodSection) {
+    told = told.replace(
+      /<details id="mood"[^>]*hidden>[\s\S]*?<\/details>/,
+      () =>
+        `<details id="mood" class="panel-section" data-served><summary><span class="section-label">mood</span><span class="section-preview">${escaped(moodSection.preview)}</span></summary><dl class="section-dl">${renderDlRows(moodSection.rows)}</dl></details>`,
+    )
+  }
+  const songSection = songSectionOf(card)
+  {
+    const subhead = songSection.structure
+      ? `<p class="section-subhead">${escaped(songSection.structure.summary)}</p>`
+      : '<p class="section-subhead" hidden></p>'
+    const list = songSection.structure
+      ? songSection.structure.items
+          .map(({ label, meta }) => `<li><span class="part-type">${escaped(label)}</span><span class="part-meta">${escaped(meta)}</span></li>`)
+          .join('')
+      : ''
+    told = told.replace(
+      /<details id="song-info"[^>]*hidden>[\s\S]*?<\/details>/,
+      () =>
+        `<details id="song-info" class="panel-section" data-served><summary><span class="section-label">song</span><span class="section-preview">${escaped(songSection.preview)}</span></summary><dl class="section-dl">${renderDlRows(songSection.rows)}</dl>${subhead}<ol class="parts-list">${list}</ol></details>`,
+    )
+  }
+  const musSection = musicianismSectionOf(card)
+  told = told.replace(
+    /<details id="musicianism"[^>]*hidden>[\s\S]*?<\/details>/,
+    () =>
+      `<details id="musicianism" class="panel-section" data-served><summary><span class="section-label">musicianism</span><span class="section-preview">${escaped(musSection.preview)}</span></summary><dl class="section-dl">${renderDlRows(musSection.rows)}</dl></details>`,
+  )
   const choirList = singersOf(card)
   if (choirList) {
+    const noteHtml = choirList.note ? `<p class="section-note">${escaped(choirList.note)}</p>` : '<p class="section-note" hidden></p>'
     const list = choirList.items
       .map((s) => {
         const meta = `${s.role} · ${s.body}`
@@ -313,18 +521,9 @@ export function speak(
       })
       .join('')
     told = told.replace(
-      /<details id="singers" hidden>[\s\S]*?<\/details>/,
-      () => `<details id="singers" data-served><summary>${escaped(choirList.summary)}</summary><ol>${list}</ol></details>`,
-    )
-  }
-  const structure = partsOf(card)
-  if (structure) {
-    const list = structure.items
-      .map(({ label, meta }) => `<li><span class="part-type">${escaped(label)}</span><span class="part-meta">${escaped(meta)}</span></li>`)
-      .join('')
-    told = told.replace(
-      /<details id="parts" hidden>[\s\S]*?<\/details>/,
-      () => `<details id="parts" data-served><summary>${escaped(structure.summary)}</summary><ol>${list}</ol></details>`,
+      /<details id="singers"[^>]*hidden>[\s\S]*?<\/details>/,
+      () =>
+        `<details id="singers" class="panel-section" data-served><summary><span class="section-label">singers</span><span class="section-preview">${escaped(choirList.preview)}</span></summary>${noteHtml}<ol>${list}</ol></details>`,
     )
   }
   if (card.thought) {

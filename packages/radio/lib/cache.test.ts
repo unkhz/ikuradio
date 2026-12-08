@@ -45,7 +45,7 @@ describe('cachedFrom', () => {
       arrangementTitle: 'The Song as it always was',
       sound: 'oud',
       choir: 'a woman, with a child',
-      meta: '80 bpm',
+      meta: 'band 80 bpm',
       perspectives: [{ ...home, variant: 'x' }],
     })
   })

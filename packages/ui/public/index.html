@@ -453,7 +453,7 @@
         display: grid;
         grid-template-columns: auto 1fr;
         gap: 0.25rem 0.9rem;
-        margin: 0 0 1rem;
+        margin: 0 0 0.85rem;
       }
       #details dt {
         color: var(--edge);
@@ -463,54 +463,95 @@
         color: var(--chorus);
         overflow-wrap: anywhere;
       }
-      /* compact collapsible drilldowns (singers & structure): closed by default, native disclosure on desktop and mobile */
-      #singers,
-      #parts {
-        margin: 0 0 0.75rem;
+      /* compact collapsible sections (mood, song, musicianism, singers): closed by default, native disclosure */
+      .panel-section {
+        margin: 0 0 0.6rem;
         border-top: 2px dotted #1a242d;
         padding-top: 0.5rem;
       }
-      #singers,
-      #singers[hidden] + #parts {
-        margin-top: -0.4rem;
+      .panel-section:last-of-type {
+        margin-bottom: 0.95rem;
       }
-      #parts {
-        margin-bottom: 1rem;
-      }
-      #singers[hidden],
-      #parts[hidden] {
+      .panel-section[hidden] {
         display: none;
       }
-      #singers summary,
-      #parts summary {
+      .panel-section summary {
         color: var(--edge);
         cursor: pointer;
         list-style: none;
         display: flex;
-        align-items: center;
+        align-items: baseline;
         gap: 0.45rem;
         user-select: none;
       }
-      #singers summary::-webkit-details-marker,
-      #parts summary::-webkit-details-marker {
+      .panel-section summary::-webkit-details-marker {
         display: none;
       }
-      #singers summary::before,
-      #parts summary::before {
+      .panel-section summary::before {
         content: '▸';
         color: var(--weather);
+        flex-shrink: 0;
         transition: transform 0.2s;
       }
-      #singers[open] summary::before,
-      #parts[open] summary::before {
+      .panel-section[open] summary::before {
         transform: rotate(90deg);
       }
-      #singers summary:hover,
-      #singers summary:focus-visible,
-      #parts summary:hover,
-      #parts summary:focus-visible {
+      .panel-section summary:hover,
+      .panel-section summary:focus-visible {
         color: var(--chorus);
         outline: none;
+      }
+      .panel-section .section-label {
+        flex-shrink: 0;
+      }
+      .panel-section .section-preview {
+        color: var(--chorus);
+        font-size: 0.88em;
+        margin-left: auto;
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        transition: opacity 0.2s;
+      }
+      .panel-section[open] .section-preview {
+        opacity: 0.55;
+      }
+      .section-dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0.25rem 0.8rem;
+        margin: 0.5rem 0 0;
+        font-size: 0.88em;
+      }
+      .section-dl:empty {
+        display: none;
+      }
+      .section-dl dt {
+        color: var(--edge);
+      }
+      .section-dl dd {
+        margin: 0;
+        color: var(--chorus);
+        overflow-wrap: anywhere;
+      }
+      .section-subhead {
+        margin: 0.65rem 0 0.25rem;
+        padding-top: 0.45rem;
+        border-top: 1px dotted #1a242d;
+        color: var(--edge);
+        font-size: 0.82em;
+      }
+      .section-subhead[hidden],
+      .section-note[hidden] {
+        display: none;
+      }
+      .section-note {
+        margin: 0.45rem 0 0;
+        color: var(--chorus);
+        font-size: 0.88em;
+        overflow-wrap: anywhere;
       }
       #singers ol {
         list-style: none;
@@ -519,6 +560,9 @@
         display: grid;
         gap: 0.4rem;
         font-size: 0.85em;
+      }
+      #singers ol:empty {
+        display: none;
       }
       #singers li {
         display: grid;
@@ -551,31 +595,34 @@
         font-size: 0.92em;
         line-height: 1.4;
       }
-      #parts ol {
+      .parts-list {
         list-style: none;
-        margin: 0.45rem 0 0;
+        margin: 0.25rem 0 0;
         padding: 0;
         display: grid;
         gap: 0.2rem;
         font-size: 0.85em;
       }
-      #parts li {
+      .parts-list:empty {
+        display: none;
+      }
+      .parts-list li {
         display: flex;
         justify-content: space-between;
         gap: 0.6rem;
         padding: 0.15rem 0.25rem;
         border-radius: 0.25rem;
       }
-      #parts li[aria-current='step'] {
+      .parts-list li[aria-current='step'] {
         background: rgba(255, 179, 71, 0.12);
       }
-      #parts li[aria-current='step'] .part-type {
+      .parts-list li[aria-current='step'] .part-type {
         color: var(--glow);
       }
-      #parts .part-type {
+      .parts-list .part-type {
         color: var(--chorus);
       }
-      #parts .part-meta {
+      .parts-list .part-meta {
         color: var(--weather);
         text-align: right;
       }
@@ -1005,16 +1052,21 @@
           border-radius: 0.8rem;
           font-size: 1.08rem;
         }
-        #details {
+        #details,
+        .section-dl {
           grid-template-columns: 1fr;
           gap: 0.1rem;
         }
-        #details dt {
+        #details dt,
+        .section-dl dt {
           font-size: 0.8em;
           margin-top: 0.45rem;
         }
-        #details dt:first-child {
+        #details dt:first-child,
+        .section-dl dt:first-child {
           margin-top: 0;
+        }
+        #details dt:first-child {
           padding-right: 2.8rem;
         }
         #details dd:first-of-type {
@@ -1087,12 +1139,23 @@
     </div>
     <section id="panel" data-nosnippet hidden aria-label="What the receiver knows">
       <dl id="details"></dl>
-      <details id="singers" hidden>
-        <summary>singers</summary>
-        <ol></ol>
+      <details id="mood" class="panel-section" hidden>
+        <summary><span class="section-label">mood</span><span class="section-preview"></span></summary>
+        <dl class="section-dl"></dl>
       </details>
-      <details id="parts" hidden>
-        <summary>structure</summary>
+      <details id="song-info" class="panel-section" hidden>
+        <summary><span class="section-label">song</span><span class="section-preview"></span></summary>
+        <dl class="section-dl"></dl>
+        <p class="section-subhead" hidden></p>
+        <ol class="parts-list"></ol>
+      </details>
+      <details id="musicianism" class="panel-section" hidden>
+        <summary><span class="section-label">musicianism</span><span class="section-preview"></span></summary>
+        <dl class="section-dl"></dl>
+      </details>
+      <details id="singers" class="panel-section" hidden>
+        <summary><span class="section-label">singers</span><span class="section-preview"></span></summary>
+        <p class="section-note" hidden></p>
         <ol></ol>
       </details>
       <figure id="thought" hidden>

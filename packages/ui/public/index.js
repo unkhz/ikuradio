@@ -526,10 +526,9 @@ async function returnToLiveFrontPage({ releaseChanged, pulse } = {}) {
   document.getElementById('output')?.replaceChildren()
   document.getElementById('status')?.replaceChildren()
   // Clear any SSR `data-served` locks from `/s/...` or `/p/...` so `/` renders fresh state
-  document.getElementById('details')?.removeAttribute('data-served')
-  document.getElementById('singers')?.removeAttribute('data-served')
-  document.getElementById('parts')?.removeAttribute('data-served')
-  document.getElementById('offered')?.removeAttribute('data-served')
+  for (const id of ['details', 'mood', 'song-info', 'musicianism', 'singers', 'offered']) {
+    document.getElementById(id)?.removeAttribute('data-served')
+  }
   showing = undefined
   const controls = document.getElementById('controls')
   if (controls) controls.style.display = ''
@@ -2302,7 +2301,7 @@ function tellIntro(song, t) {
   return undefined
 }
 
-const compactRows = new Set(['name', 'song', 'arrangement', 'key'])
+const compactRows = new Set(['name', 'song', 'arrangement', 'key', 'length', 'language'])
 
 function row(name, value) {
   const wide = !compactRows.has(name)
@@ -2312,6 +2311,138 @@ function row(name, value) {
     Object.assign(document.createElement('dd'), { textContent: value, ...(wide ? { className: 'wide' } : {}) }),
   )
   return both
+}
+
+/** Formats a duration in seconds concisely, e.g. `3m 02s` or `45s`. */
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return ''
+  const s = Math.max(1, Math.round(seconds))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`
+}
+
+/** Human language name when a Song is sung in a non-default language. */
+function languageName(lang) {
+  if (!lang || lang === 'en') return undefined
+  if (lang === 'fi') return 'Finnish'
+  return lang
+}
+
+const musicianismDescriptions = {
+  band: 'curated instrument ensemble',
+  imaginarium: 'unconstrained sonic translation',
+  concrete: 'physical materials & room textures',
+  direct: 'raw mood straight to MusicGen',
+}
+
+/** Resolves a Song's musicianism strategy from its perspectives (or explicit field), defaulting to `band`. */
+function musicianismOf(session) {
+  const explicit = session?.musicianism
+  if (explicit && musicianismDescriptions[explicit]) {
+    return { strategy: explicit, label: `${explicit} — ${musicianismDescriptions[explicit]}` }
+  }
+  for (const p of session?.perspectives ?? []) {
+    const slug = p.slug ?? ''
+    const title = p.title ?? ''
+    if (p.facet === 'musicianism' || slug.startsWith('musicianism-')) {
+      if (slug.includes('imaginarium') || /imaginarium/i.test(title)) {
+        return { strategy: 'imaginarium', label: `imaginarium — ${musicianismDescriptions.imaginarium}` }
+      }
+      if (slug.includes('concrete') || /concr[eè]te/i.test(title)) {
+        return { strategy: 'concrete', label: `concrete — ${musicianismDescriptions.concrete}` }
+      }
+      if (slug.includes('direct') || /direct/i.test(title)) {
+        return { strategy: 'direct', label: `direct — ${musicianismDescriptions.direct}` }
+      }
+    }
+  }
+  return { strategy: 'band', label: `band — ${musicianismDescriptions.band}` }
+}
+
+/** Summarizes the distinct harmonic progression styles recorded on a Song's guides. */
+function harmonyOf(guides) {
+  if (!guides?.length) return ''
+  const seen = []
+  for (const g of guides) {
+    const prog = g?.progression
+    if (!prog?.style) continue
+    const label =
+      prog.style === 'chromatic' && prog.chromatic
+        ? `chromatic ${prog.chromatic}`
+        : prog.from
+          ? `${prog.style} (${prog.from})`
+          : prog.style
+    if (!seen.includes(label)) seen.push(label)
+  }
+  return seen.join(', ')
+}
+
+const tideLabels = {
+  'song-bend': 'bend',
+  'song-bounce': 'bounce',
+  'song-chord-pace': 'chord pace',
+  'song-departure': 'departure',
+  'song-grounding': 'grounding',
+  'song-leap': 'leap',
+  'song-push': 'push',
+  'song-repeat': 'repeat',
+  'song-swing': 'swing',
+  'song-voicing': 'voicing',
+  'harmony-lift': 'harmony lift',
+  'harmony-tension': 'harmony tension',
+  'verse-wordiness': 'verse words',
+  'chorus-wordiness': 'chorus words',
+  'verse-ceiling': 'verse climb',
+  'chorus-ceiling': 'chorus climb',
+}
+
+const tidePhaseGlyph = { rising: ' ↗', holding: ' —', falling: ' ↘' }
+
+/** Summarizes the strongest active Tides shaping the current iteration. */
+function tidesSummary(tides) {
+  if (!tides?.length) return ''
+  const active = []
+  for (const t of tides) {
+    if (!t || t.phase === 'resting' || !Number.isFinite(t.value)) continue
+    let strength
+    if (t.slug === 'verse-ceiling') strength = Math.max(0, Math.min(1, (5 - t.value) / 3))
+    else if (t.slug === 'chorus-ceiling') strength = Math.max(0, Math.min(1, (3 - t.value) / 3))
+    else if (t.value >= 0 && t.value <= 1) strength = t.value
+    else continue
+    if (strength < 0.35) continue
+    const label = tideLabels[t.slug] ?? t.slug.replace(/^(song|verse|chorus|harmony)-/, '').replace(/-/g, ' ')
+    active.push({ label, strength, glyph: tidePhaseGlyph[t.phase] ?? '' })
+  }
+  active.sort((a, b) => b.strength - a.strength)
+  return active
+    .slice(0, 5)
+    .map(({ label, strength, glyph }) => `${label} ${Math.round(strength * 100)}%${glyph}`)
+    .join(', ')
+}
+
+/** Lists all audible layers active in the Song (`bed`, `voice`, plus any extra tracks like `spoken`, `drone`, `pulse`, `drums`). */
+function tracksOf(session) {
+  const seen = []
+  const add = (kind) => {
+    if (kind && !seen.includes(kind)) seen.push(kind)
+  }
+  if (session?.recordings?.length) {
+    const kinds = new Set(session.recordings.map((r) => r.kind).filter(Boolean))
+    for (const first of ['bed', 'voice']) if (kinds.has(first)) add(first)
+    for (const kind of kinds) add(kind)
+  } else {
+    add('bed')
+    add('voice')
+    for (const track of session?.tracks ?? []) add(track)
+  }
+  return seen.join(', ')
+}
+
+/** Updates a collapsible section's summary preview span without resetting its open state. */
+function setSectionPreview(box, preview) {
+  const el = box.querySelector('.section-preview')
+  if (el) el.textContent = preview ?? ''
 }
 
 /** Formats a Song's numeric identity: `1,232 (4,532 - 4,553)`, `1,232 (4,532)`, or just `3` when song === iteration. */
@@ -2341,6 +2472,113 @@ function arrangementName(slug, title) {
     .join(' ')
 }
 
+function tellMood(session, iteration, activePart) {
+  const box = document.getElementById('mood')
+  if (!box) return
+  if (!session) {
+    if (box.hasAttribute('data-served')) return
+    box.hidden = true
+    return
+  }
+  const partTempo = activePart?.tempo !== undefined ? activePart.tempo : session.tempo
+  const pace = partTempo === null ? 'free time' : `${partTempo} bpm`
+  const mode = activePart?.mode ?? session.mode
+  const key = [mode, pace].filter(Boolean).join(', ')
+  const weather = session.mood?.length ? session.mood.join(' + ') : ''
+  const lang = languageName(session.lang)
+  const tides = tidesSummary(iteration?.tides ?? session.iterations?.[0]?.tides)
+  setSectionPreview(box, weather || key)
+  box.querySelector('dl').replaceChildren(
+    ...(weather ? [row('weather', weather)] : []),
+    ...(key ? [row('key', key)] : []),
+    ...(lang ? [row('language', lang)] : []),
+    ...(tides ? [row('tides', tides)] : []),
+  )
+  box.removeAttribute('data-served')
+  box.hidden = !weather && !key && !lang && !tides
+}
+
+function tellSongSection(session, activePart) {
+  const box = document.getElementById('song-info')
+  if (!box) return
+  if (!session) {
+    if (box.hasAttribute('data-served')) return
+    box.hidden = true
+    return
+  }
+  const arr = arrangementName(session.arrangement, session.arrangementTitle)
+  const dur = formatDuration(session.seconds)
+  const harmony = harmonyOf(session.guides)
+  const heard = session.perspectives?.length
+    ? session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', ')
+    : ''
+  setSectionPreview(box, [arr, dur].filter(Boolean).join(' · '))
+  box.querySelector('dl').replaceChildren(
+    row('arrangement', arr),
+    ...(dur ? [row('length', dur)] : []),
+    ...(harmony ? [row('harmony', harmony)] : []),
+    ...(heard ? [row('heard', heard)] : []),
+  )
+  const iterations = session.iterations ?? []
+  const items = iterations.flatMap((it) => it.parts ?? [])
+  const subhead = box.querySelector('.section-subhead')
+  const list = box.querySelector('ol')
+  if (items.length) {
+    const passes = iterations.length
+    if (subhead) {
+      subhead.textContent =
+        passes > 1
+          ? `structure · ${passes} iterations, ${items.length} parts`
+          : `structure · ${items.length} part${items.length === 1 ? '' : 's'}`
+      subhead.hidden = false
+    }
+    const variesTempo = items.some((p) => p.tempo !== undefined && p.tempo !== session.tempo)
+    list.replaceChildren(
+      ...items.map((p) => {
+        const li = document.createElement('li')
+        if (p === activePart) li.setAttribute('aria-current', 'step')
+        const tempo = p.tempo !== undefined ? p.tempo : session.tempo
+        const pace = tempo === null ? 'free time' : `${tempo} bpm`
+        const lines = p.lines?.length ?? 0
+        const meta = [
+          `${Math.max(1, Math.round(p.seconds))}s`,
+          ...(variesTempo ? [pace] : []),
+          ...(p.mode && p.mode !== session.mode ? [p.mode] : []),
+          ...(lines > 0 ? [`${lines} line${lines === 1 ? '' : 's'}`] : []),
+        ].join(' · ')
+        li.append(span('part-type', p.type), span('part-meta', meta))
+        return li
+      }),
+    )
+  } else {
+    if (subhead) subhead.hidden = true
+    list.replaceChildren()
+  }
+  box.removeAttribute('data-served')
+  box.hidden = false
+}
+
+function tellMusicianism(session) {
+  const box = document.getElementById('musicianism')
+  if (!box) return
+  if (!session) {
+    if (box.hasAttribute('data-served')) return
+    box.hidden = true
+    return
+  }
+  const { strategy, label } = musicianismOf(session)
+  const tracks = tracksOf(session)
+  const prompt = session.sound || (strategy === 'direct' && session.mood?.length ? `${session.mood.join(', ')}, instrumental` : '')
+  setSectionPreview(box, strategy)
+  box.querySelector('dl').replaceChildren(
+    row('strategy', label),
+    ...(prompt ? [row('prompt', prompt)] : []),
+    ...(tracks ? [row('tracks', tracks)] : []),
+  )
+  box.removeAttribute('data-served')
+  box.hidden = false
+}
+
 function tellSingers(session, activePart) {
   const box = document.getElementById('singers')
   if (!box) return
@@ -2350,10 +2588,24 @@ function tellSingers(session, activePart) {
     return
   }
   const singers = session.singers ?? []
+  const note = box.querySelector('.section-note')
+  const list = box.querySelector('ol')
   if (!singers.length) {
+    if (session.choir) {
+      setSectionPreview(box, 'choir')
+      if (note) {
+        note.textContent = session.choir
+        note.hidden = false
+      }
+      list.replaceChildren()
+      box.removeAttribute('data-served')
+      box.hidden = false
+      return
+    }
     box.hidden = true
     return
   }
+  if (note) note.hidden = true
   const activeVoices = new Set()
   if (activePart) {
     const pStart = activePart.at ?? 0
@@ -2365,9 +2617,7 @@ function tellSingers(session, activePart) {
       if (rStart < pEnd - 0.05 && rEnd > pStart + 0.05) activeVoices.add(rec.voice)
     }
   }
-  const summary = box.querySelector('summary')
-  const list = box.querySelector('ol')
-  summary.textContent = `singers · ${singers.length} voice${singers.length === 1 ? '' : 's'}`
+  setSectionPreview(box, `${singers.length} voice${singers.length === 1 ? '' : 's'}`)
   list.replaceChildren(
     ...singers.map((entry, idx) => {
       const profile = choirApiRef?.resolveSinger ? choirApiRef.resolveSinger(entry) : undefined
@@ -2391,49 +2641,6 @@ function tellSingers(session, activePart) {
   box.hidden = false
 }
 
-function tellParts(session, activePart) {
-  const box = document.getElementById('parts')
-  if (!box) return
-  if (!session) {
-    if (box.hasAttribute('data-served')) return
-    box.hidden = true
-    return
-  }
-  const iterations = session.iterations ?? []
-  const items = iterations.flatMap((it) => it.parts ?? [])
-  if (!items.length) {
-    box.hidden = true
-    return
-  }
-  const passes = iterations.length
-  const summary = box.querySelector('summary')
-  const list = box.querySelector('ol')
-  summary.textContent =
-    passes > 1
-      ? `structure · ${passes} iterations, ${items.length} parts`
-      : `structure · ${items.length} part${items.length === 1 ? '' : 's'}`
-  const variesTempo = items.some((p) => p.tempo !== undefined && p.tempo !== session.tempo)
-  list.replaceChildren(
-    ...items.map((p) => {
-      const li = document.createElement('li')
-      if (p === activePart) li.setAttribute('aria-current', 'step')
-      const tempo = p.tempo !== undefined ? p.tempo : session.tempo
-      const pace = tempo === null ? 'free time' : `${tempo} bpm`
-      const lines = p.lines?.length ?? 0
-      const meta = [
-        `${Math.max(1, Math.round(p.seconds))}s`,
-        ...(variesTempo ? [pace] : []),
-        ...(p.mode && p.mode !== session.mode ? [p.mode] : []),
-        ...(lines > 0 ? [`${lines} line${lines === 1 ? '' : 's'}`] : []),
-      ].join(' · ')
-      li.append(span('part-type', p.type), span('part-meta', meta))
-      return li
-    }),
-  )
-  box.removeAttribute('data-served')
-  box.hidden = false
-}
-
 function tellDetails() {
   const details = document.getElementById('details')
   if (!showing) {
@@ -2449,16 +2656,14 @@ function tellDetails() {
             : 'waiting for midnight'
           : 'nothing yet'
     details.replaceChildren(row('receiving', statusText))
+    tellMood(undefined)
+    tellSongSection(undefined)
+    tellMusicianism(undefined)
     tellSingers(undefined)
-    tellParts(undefined)
     tellThought(undefined)
     return
   }
   const { session, iteration, part } = showing
-  const partTempo = part?.tempo !== undefined ? part.tempo : session.tempo
-  const pace = partTempo === null ? 'free time' : `${partTempo} bpm`
-  const mode = part?.mode ?? session.mode
-  const key = [mode, pace].filter(Boolean).join(', ')
   const firstIteration = session.iterations?.[0]?.iteration ?? iteration?.iteration
   const lastIteration = session.iterations?.at(-1)?.iteration ?? firstIteration
   const baseSong = songLabelOf(session.song, firstIteration, lastIteration)
@@ -2468,31 +2673,14 @@ function tellDetails() {
       : !replay && !calendarMode
         ? `${baseSong} · live`
         : baseSong
-  const choirRow = session.choir ? row('choir', session.choir) : undefined
-  if (choirRow && choirApiRef?.resolveSinger && session.singers?.length) {
-    choirRow.title = session.singers
-      .map((s) => {
-        const p = choirApiRef.resolveSinger(s)
-        return `${p.name} (${p.archetype}): ${p.backstory}`
-      })
-      .join('\n')
-  }
   details.replaceChildren(
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
-    row('arrangement', arrangementName(session.arrangement, session.arrangementTitle)),
-    ...(key ? [row('key', key)] : []),
-    ...(session.mood?.length ? [row('weather', session.mood.join(' + '))] : []),
-    ...(choirRow ? [choirRow] : []),
-    ...(session.sound ? [row('band', session.sound)] : []),
-    ...(session.tracks?.length ? [row('tracks', session.tracks.join(', '))] : []),
-    // the ways this Song is heard differently from the usual, if any
-    ...(session.perspectives?.length
-      ? [row('heard', session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join(', '))]
-      : []),
   )
+  tellMood(session, iteration, part)
+  tellSongSection(session, part)
+  tellMusicianism(session)
   tellSingers(session, part)
-  tellParts(session, part)
   tellThought(session.thought)
   if (mediaPlayer?.isActive()) {
     const title = session.name || `${doorLabel} ${number(session.song)}`
@@ -3244,11 +3432,10 @@ function stopListening({ keep } = {}) {
   // what it would have let go is gone with the Songs
   queued.archive = false
   showing = undefined
-  // the details, structure, and offered line the Radio wrote were of the Song it served for
-  document.getElementById('details').removeAttribute('data-served')
-  document.getElementById('singers')?.removeAttribute('data-served')
-  document.getElementById('parts')?.removeAttribute('data-served')
-  document.getElementById('offered').removeAttribute('data-served')
+  // the details, sections, and offered line the Radio wrote were of the Song it served for
+  for (const id of ['details', 'mood', 'song-info', 'musicianism', 'singers', 'offered']) {
+    document.getElementById(id)?.removeAttribute('data-served')
+  }
   tellDetails()
 }
 
