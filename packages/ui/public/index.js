@@ -837,13 +837,13 @@ function openSpeaking() {
   return speaking.opened
 }
 
-/** Says a request with the speaking throat: its samples, when the speech ends, and each sound it says and when. */
-async function say(request) {
+/** Says a request with the speaking throat: its samples, metrics, when the speech ends, and each sound it says and when. */
+async function say(request, { safe = false } = {}) {
   const worker = await openSpeaking()
   return new Promise((resolve, reject) => {
     const job = speaking.next++
     speaking.jobs.set(job, { resolve, reject })
-    worker.postMessage({ job, say: request })
+    worker.postMessage({ job, say: request, safe })
   })
 }
 
@@ -967,9 +967,10 @@ function prepare(airing) {
     }
     for (const { key, recording, plan } of takes.values()) wantSung(song, recording, key, plan)
     for (const recording of speeches.values()) {
-      say(recording.speech)
-        .then(({ samples }) => {
+      say(recording.speech, { safe: true })
+        .then(({ samples, metrics }) => {
           song.voices.set(recording.id, samples)
+          if (metrics) song.voiceMetrics.set(recording.id, metrics)
           song.fetched++
           song.done()
         })
@@ -1725,7 +1726,7 @@ function placeSounds(audioContext) {
           }
         } else {
           const gain =
-            recording.take && mixApiRef?.voiceMix
+            (recording.take || recording.speech) && mixApiRef?.voiceMix
               ? mixApiRef.voiceMix(voiceMetrics, {
                   gain: recording.gain ?? 1,
                   liveScale: plan?.gainScale ?? 1,
