@@ -61,13 +61,30 @@ const clock = createClock()
 const now = () => clock.now()
 let tactusInFlight
 
-/** Whether a Song is currently mid-performance, during which the clock offset stays locked for continuity. */
+/** How many seconds past `session.seconds` a Song's final bed/synth tails and reverb ring out. */
+function songTailSecondsOf(session) {
+  if (typeof mixApiRef !== 'undefined' && mixApiRef?.songTailSeconds) return mixApiRef.songTailSeconds(session)
+  if (!session) return 0
+  const base = Number.isFinite(session.seconds) ? session.seconds : 0
+  let maxEnd = base
+  let hasSpace = false
+  for (const r of session.recordings ?? []) {
+    if (!r) continue
+    const end = (r.at ?? 0) + (r.seconds ?? 0) + (r.fade ?? 0)
+    if (end > maxEnd) maxEnd = end
+    if ((r.mix?.reverb ?? 0) > 0 || (r.mix?.echo ?? 0) > 0) hasSpace = true
+  }
+  const recordingTail = Math.max(0, maxEnd - base)
+  return Math.min(10, Math.max(recordingTail + (hasSpace ? 1.2 : 0.25), hasSpace ? 2.0 : 0.4))
+}
+
+/** Whether a Song is currently mid-performance (including its outro fade-out tail), during which the clock offset stays locked. */
 function isAudioPlaying() {
   if (typeof songs === 'undefined') return false
   const moment = now()
   for (const song of songs.values()) {
     if (!song.startable || !(song.placed?.size > 0)) continue
-    const ends = song.airing.begins + song.airing.seconds * 1000
+    const ends = song.airing.begins + (song.airing.seconds + songTailSecondsOf(song.session)) * 1000
     if (moment < ends) return true
   }
   return false
@@ -455,8 +472,18 @@ function handleEnterIdle() {
     mediaPlayer?.setSkipHandlers({ next: null, prev: null })
     mediaPlayer?.setPositionState(null)
     mediaPlayer?.deactivate()
-    stopAllSounds(listening.audioContext)
-    listening.audioContext.suspend().catch(() => {})
+    const ctx = listening.audioContext
+    const hadSound = activeSources.size > 0 || Boolean(reverbSpace) || echoSpaces.size > 0
+    stopAllSounds(ctx)
+    const idleGen = generation
+    if (hadSound) {
+      // Wait for the 120ms anti-snap fade-out ramp to complete before suspending hardware audio
+      setTimeout(() => {
+        if (idleGen === generation && idleCtrl?.isIdle()) ctx.suspend().catch(() => {})
+      }, 180)
+    } else {
+      ctx.suspend().catch(() => {})
+    }
     songs.clear()
   }
   if (preloading) {
@@ -1387,7 +1414,8 @@ function music(audioContext) {
   }
   return musicBus
 }
-const letGoOf = 0.6 // seconds a bed takes to fade at its end
+const letGoOf = 2.0 // seconds a bed takes to fade at its end when it carries no explicit tail
+const minFadeOut = 0.12 // minimum de-click fade-out (120ms) so no sound is ever cut mid-wave
 // While a DJ speaks, the music under them is this much lower, and rises again
 // over the last seconds of the speech.
 const ducked = 0.38
@@ -1554,8 +1582,8 @@ function stopAllSounds(audioContext) {
     try {
       entry.level.gain.cancelScheduledValues(t)
       entry.level.gain.setValueAtTime(entry.level.gain.value, t)
-      entry.level.gain.linearRampToValueAtTime(0, t + 0.06)
-      entry.source.stop(t + 0.07)
+      entry.level.gain.linearRampToValueAtTime(0, t + minFadeOut)
+      entry.source.stop(t + minFadeOut + 0.02)
     } catch {}
   }
   // also silence and reset spatial send tails on explicit mode switch so old reverb/echo never bleeds into live
@@ -1565,14 +1593,14 @@ function stopAllSounds(audioContext) {
     try {
       old.wet.gain.cancelScheduledValues(t)
       old.wet.gain.setValueAtTime(old.wet.gain.value, t)
-      old.wet.gain.linearRampToValueAtTime(0, t + 0.06)
+      old.wet.gain.linearRampToValueAtTime(0, t + minFadeOut)
       setTimeout(() => {
         try {
           old.wet.disconnect()
           old.convolver.disconnect()
           old.input.disconnect()
         } catch {}
-      }, 100)
+      }, 180)
     } catch {}
   }
   for (const [key, old] of echoSpaces) {
@@ -1582,14 +1610,14 @@ function stopAllSounds(audioContext) {
       old.fbR.gain.setValueAtTime(0, t)
       old.wet.gain.cancelScheduledValues(t)
       old.wet.gain.setValueAtTime(old.wet.gain.value, t)
-      old.wet.gain.linearRampToValueAtTime(0, t + 0.06)
+      old.wet.gain.linearRampToValueAtTime(0, t + minFadeOut)
       setTimeout(() => {
         for (const node of [old.input, old.delayL, old.delayR, old.toneL, old.toneR, old.fbL, old.fbR, old.panL, old.panR, old.wet]) {
           try {
             node.disconnect()
           } catch {}
         }
-      }, 100)
+      }, 180)
     } catch {}
   }
 }
@@ -1673,16 +1701,36 @@ function placeSounds(audioContext) {
           const gain = levelOf(recording)
           const now = audioContext.currentTime
           // a bed with a tail is held through its place, then fades out under
-          // what follows, which has already begun; one without lets go softly at its end
-          const fade = recording.fade && recording.seconds !== undefined ? recording.fade : letGoOf
-          const fades = recording.fade && recording.seconds !== undefined
-            ? when + recording.seconds
-            : when + buffer.duration - letGoOf
-          const ends = Math.min(when + buffer.duration, fades + fade)
-          if (ends <= now) return
-          const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
-          const risenAt = Math.min(when + fadeIn, fades)
-          const hasFadeIn = fadeIn > 0 && fades > now && risenAt > now
+          // what follows, which has already begun; one without fades smoothly over 2s,
+          // and every buffer always reaches 0 before its last sample (no mid-wave snap)
+          const env = mixApiRef?.bedEnvelope
+            ? mixApiRef.bedEnvelope({
+                when,
+                bufferDuration: buffer.duration,
+                seconds: recording.seconds,
+                fade: recording.fade,
+                fadeIn: recording.fadeIn,
+                now,
+                defaultFade: letGoOf,
+                minFade: minFadeOut,
+              })
+            : (() => {
+                const dur = buffer.duration
+                const bufEnd = when + dur
+                const safeMin = Math.min(minFadeOut, dur * 0.45)
+                const hasExplicit = typeof recording.fade === 'number' && recording.fade > 0 && recording.seconds !== undefined
+                const desiredFade = hasExplicit ? Math.max(recording.fade, safeMin) : Math.min(letGoOf, dur * 0.45)
+                const desiredFades = hasExplicit ? when + recording.seconds : bufEnd - desiredFade
+                const ends = Math.min(bufEnd, desiredFades + desiredFade)
+                if (ends <= now) return null
+                const maxUsable = Math.max(safeMin, Math.min(desiredFade, letGoOf, dur * 0.45))
+                const fades = desiredFades <= ends - safeMin ? Math.max(when, desiredFades) : Math.max(when, ends - Math.min(maxUsable, ends - when))
+                const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
+                const risenAt = Math.min(when + fadeIn, fades)
+                return { hasFadeIn: fadeIn > 0 && fades > now && risenAt > now, fadeIn, risenAt, fades, ends, fade: Math.max(1e-3, ends - fades), stopAt: Math.max(now, ends) + 0.05 }
+              })()
+          if (!env) return
+          const { hasFadeIn, fadeIn, risenAt, fades, ends, fade } = env
           if (hasFadeIn) {
             const startGain = when >= now ? 0 : gain * Math.min(1, Math.max(0, (now - when) / fadeIn))
             level.gain.setValueAtTime(startGain, Math.max(now, when))
@@ -1713,7 +1761,7 @@ function placeSounds(audioContext) {
             level.gain.setValueAtTime(gain, fades)
           }
           level.gain.linearRampToValueAtTime(0, Math.max(now, ends))
-          stopAt = Math.max(now, ends) + 0.05
+          stopAt = env.stopAt
           source.connect(level)
           if (mix?.pan) {
             const panner = audioContext.createStereoPanner()
@@ -1732,15 +1780,38 @@ function placeSounds(audioContext) {
                 }).mult
               : levelOf(recording) * (plan?.gainScale ?? 1)
           const now = audioContext.currentTime
-          const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
-          const risenAt = when + fadeIn
-          if (fadeIn > 0 && risenAt > now) {
-            const startGain = when >= now ? 0 : gain * Math.min(1, Math.max(0, (now - when) / fadeIn))
+          const vEnv = mixApiRef?.voiceEnvelope
+            ? mixApiRef.voiceEnvelope({
+                when,
+                bufferDuration: buffer.duration,
+                fadeIn: recording.fadeIn,
+                now,
+                fadeOut: minFadeOut,
+              })
+            : (() => {
+                const ends = when + buffer.duration
+                if (ends <= now) return null
+                const outDur = Math.min(minFadeOut, buffer.duration * 0.25)
+                const fades = Math.max(when, ends - outDur)
+                const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
+                const risenAt = Math.min(when + fadeIn, fades)
+                return { hasFadeIn: fadeIn > 0 && fades > now && risenAt > now, fadeIn, risenAt, fades, ends, fade: Math.max(1e-3, ends - fades), stopAt: Math.max(now, ends) + 0.05 }
+              })()
+          if (!vEnv) return
+          if (vEnv.hasFadeIn) {
+            const startGain = when >= now ? 0 : gain * Math.min(1, Math.max(0, (now - when) / vEnv.fadeIn))
             level.gain.setValueAtTime(startGain, Math.max(now, when))
-            level.gain.linearRampToValueAtTime(gain, risenAt)
+            level.gain.linearRampToValueAtTime(gain, vEnv.risenAt)
           } else {
             level.gain.value = gain
           }
+          if (vEnv.fades <= now) {
+            level.gain.setValueAtTime(Math.max(0, gain * (1 - (now - vEnv.fades) / vEnv.fade)), now)
+          } else if (!vEnv.hasFadeIn || vEnv.fades > vEnv.risenAt) {
+            level.gain.setValueAtTime(gain, vEnv.fades)
+          }
+          level.gain.linearRampToValueAtTime(0, Math.max(now, vEnv.ends))
+          stopAt = vEnv.stopAt
           source.connect(level)
           if (recording.said) {
             // a DJ speaks to the listener, in the middle, close, and without an echo
@@ -3580,7 +3651,7 @@ function replayCurrentSong(song) {
 }
 
 /** Where a Song heard again has ended: replay, autoplay, or live, in place of the hint. */
-function offerToCarryOn(song) {
+function offerToCarryOn(song, { deferIdle = false } = {}) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
   if (calendarMode) {
     const mainStation = Object.assign(document.createElement('a'), {
@@ -3593,7 +3664,7 @@ function offerToCarryOn(song) {
       button('autoplay from start', () => autoplayFromStart()),
       mainStation,
     )
-    enterIdle('ended')
+    if (!deferIdle) enterIdle('ended')
     return
   }
   document.getElementById('status').replaceChildren(
@@ -3605,11 +3676,11 @@ function offerToCarryOn(song) {
     }),
     button('tune to live', () => tuneLive()),
   )
-  enterIdle('ended')
+  if (!deferIdle) enterIdle('ended')
 }
 
 /** Where a playlist has ended: loop it with autoplay on, or tune to live. */
-function offerToCarryOnPlaylist(slug) {
+function offerToCarryOnPlaylist(slug, { deferIdle = false } = {}) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
   if (calendarMode) {
     const mainStation = Object.assign(document.createElement('a'), {
@@ -3624,7 +3695,7 @@ function offerToCarryOnPlaylist(slug) {
       }),
       mainStation,
     )
-    enterIdle('ended')
+    if (!deferIdle) enterIdle('ended')
     return
   }
   document.getElementById('status').replaceChildren(
@@ -3634,7 +3705,7 @@ function offerToCarryOnPlaylist(slug) {
     }),
     button('tune to live', () => tuneLive()),
   )
-  enterIdle('ended')
+  if (!deferIdle) enterIdle('ended')
 }
 
 // the knob's way back to live is taken up in this page, once it is switched on
@@ -3915,7 +3986,9 @@ async function listenAgain(output, audioContext, handedReady) {
   syncNextPreload()
   // heard again, the page still asks, so it learns when it is out of date
   if (!capturing) every(5000, () => askRadio().catch(() => {}))
+  const tailSeconds = songTailSecondsOf(prepared.session)
   let ended = false
+  let tailSettled = false
   every(50, () => {
     placeSounds(audioContext)
     singSoon()
@@ -3934,22 +4007,29 @@ async function listenAgain(output, audioContext, handedReady) {
       if (prepared.missing && t < 6) waiting('its voices were lost; only its words remain')
       return
     }
-    if (ended) return
-    ended = true
-    announce('finished')
-    if (capturing) return
-    bridgeEnds()
-    weather(output, `Song ${named} has ended`)
+    if (!ended) {
+      ended = true
+      announce('finished')
+      if (capturing) return
+      bridgeEnds()
+      weather(output, `Song ${named} has ended`)
+      if (!autoplayOn && !queued.radio) {
+        releaseNextPrep()
+        // Show carry-on controls right away, but let the final bed/drone/reverb tail finish fading before entering idle
+        offerToCarryOn(song, { deferIdle: tailSeconds > 0 })
+      }
+    }
+    if (capturing || tailSettled) return
+    const settleAfter = queued.radio ? Math.min(tailSeconds, 2.0) : autoplayOn ? Math.min(tailSeconds, 3.0) : tailSeconds
+    if (t < airing.seconds + settleAfter) return
+    tailSettled = true
     // a Radio that has moved on is taken up now; where the page lands is the Song it would have carried on to
     if (queued.radio) {
       releaseNextPrep()
       return updateAfter(song)
     }
     if (autoplayOn) carryOn(song, nextPrep)
-    else {
-      releaseNextPrep()
-      offerToCarryOn(song)
-    }
+    else if (tailSeconds > 0) enterIdle('ended')
   })
 }
 
@@ -4063,14 +4143,23 @@ async function listenPlaylist(output, audioContext) {
     }
   }
 
-  const finishPlaylist = () => {
+  let tailEndAt = 0
+  let playlistIdleEntered = false
+  const finishPlaylist = (lastSlot) => {
     if (ended) return
     ended = true
     announce('finished')
     bridgeEnds()
     weather(output, 'playlist ended')
     if (queued.radio) return reloadForUpdate()
-    offerToCarryOnPlaylist(slug)
+    const tail = lastSlot?.session ? songTailSecondsOf(lastSlot.session) : 0
+    if (tail > 0 && Number.isFinite(lastSlot?.airing?.begins)) {
+      tailEndAt = lastSlot.airing.begins + (lastSlot.airing.seconds + tail) * 1000
+      offerToCarryOnPlaylist(slug, { deferIdle: true })
+    } else {
+      playlistIdleEntered = true
+      offerToCarryOnPlaylist(slug)
+    }
   }
 
   startSlot(current, now() + 1200)
@@ -4153,7 +4242,7 @@ async function listenPlaylist(output, audioContext) {
       // active track ended: advance within pass, loop if autoplayOn, or offer end-of-playlist CTAs
       if (isLastInPass(current)) {
         if (!autoplayOn) {
-          finishPlaylist()
+          finishPlaylist(active)
           break
         }
         if (queued.radio && !document.hidden) {
@@ -4194,7 +4283,13 @@ async function listenPlaylist(output, audioContext) {
     placeSounds(audioContext)
     singSoon()
     forgetPastSlots(moment)
-    if (ended) return
+    if (ended) {
+      if (!playlistIdleEntered && tailEndAt > 0 && moment >= tailEndAt) {
+        playlistIdleEntered = true
+        enterIdle('ended')
+      }
+      return
+    }
     const active = slots.get(current)
     if (!active?.session) return
     const t = (now() - active.airing.begins) / 1000

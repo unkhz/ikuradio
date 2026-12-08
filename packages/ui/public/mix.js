@@ -242,3 +242,109 @@ export function voiceMix(metrics, { gain = 1, liveScale = 1 } = {}) {
     gainDb: round1(totalDb),
   }
 }
+
+/** Minimum end-of-buffer fade-out (seconds) so no sound is ever cut mid-wave. */
+export const MIN_FADE_OUT = 0.12
+
+/** Default smooth fade-out (seconds) for music beds and synths without an explicit tail. */
+export const DEFAULT_BED_FADE_OUT = 2.0
+
+/**
+ * Computes a guaranteed snap-free fade-in / fade-out schedule for a bed or synth
+ * buffer (`bed`, `drone`, `pulse`, `drums`, `bass`).
+ *
+ * Always guarantees `fades < ends <= when + bufferDuration` with at least
+ * `minFade` (clamped for very short buffers) before the buffer finishes — even
+ * when `bufferDuration` is shorter than `recording.seconds + recording.fade`.
+ */
+export function bedEnvelope({
+  when,
+  bufferDuration,
+  seconds,
+  fade,
+  fadeIn = 0,
+  now,
+  defaultFade = DEFAULT_BED_FADE_OUT,
+  minFade = MIN_FADE_OUT,
+}) {
+  const dur = Math.max(0, bufferDuration ?? 0)
+  const bufEnd = when + dur
+  if (dur <= 0 || bufEnd <= now) return null
+
+  const safeMinFade = Math.min(minFade, dur * 0.45)
+  const hasExplicit = typeof fade === 'number' && fade > 0 && seconds !== undefined
+  const desiredFade = hasExplicit ? Math.max(fade, safeMinFade) : Math.min(defaultFade, dur * 0.45)
+  const desiredFades = hasExplicit ? when + seconds : bufEnd - desiredFade
+  const ends = Math.min(bufEnd, desiredFades + desiredFade)
+  if (ends <= now) return null
+
+  // If the decoded file ends sooner than `seconds + fade` (or even before `seconds`),
+  // pull the fade-out start back so the buffer smoothly reaches 0 before ending.
+  const maxUsableFade = Math.max(safeMinFade, Math.min(desiredFade, defaultFade, dur * 0.45))
+  const fades =
+    desiredFades <= ends - safeMinFade
+      ? Math.max(when, desiredFades)
+      : Math.max(when, ends - Math.min(maxUsableFade, ends - when))
+  const effectiveFade = Math.max(1e-3, ends - fades)
+
+  const reqFadeIn = fadeIn > 0 ? fadeIn : 0
+  const risenAt = Math.min(when + reqFadeIn, fades)
+  const hasFadeIn = reqFadeIn > 0 && fades > now && risenAt > now
+
+  return {
+    hasFadeIn,
+    fadeIn: reqFadeIn,
+    risenAt,
+    fades,
+    ends,
+    fade: effectiveFade,
+    stopAt: Math.max(now, ends) + 0.05,
+  }
+}
+
+/**
+ * Computes a guaranteed snap-free fade-in and end-of-buffer de-click fade-out
+ * for a voice, spoken, or DJ buffer (`voice`, `spoken`, `said`).
+ */
+export function voiceEnvelope({ when, bufferDuration, fadeIn = 0, now, fadeOut = MIN_FADE_OUT }) {
+  const dur = Math.max(0, bufferDuration ?? 0)
+  const ends = when + dur
+  if (dur <= 0 || ends <= now) return null
+
+  const outDur = Math.min(fadeOut, dur * 0.25)
+  const fades = Math.max(when, ends - outDur)
+  const reqFadeIn = fadeIn > 0 ? fadeIn : 0
+  const risenAt = Math.min(when + reqFadeIn, fades)
+  const hasFadeIn = reqFadeIn > 0 && fades > now && risenAt > now
+
+  return {
+    hasFadeIn,
+    fadeIn: reqFadeIn,
+    risenAt,
+    fades,
+    ends,
+    fade: Math.max(1e-3, ends - fades),
+    stopAt: Math.max(now, ends) + 0.05,
+  }
+}
+
+/**
+ * How many seconds past `session.seconds` a Song's final bed/synth fade-outs
+ * and reverb/echo tails ring out naturally before silence.
+ */
+export function songTailSeconds(session) {
+  if (!session) return 0
+  const base = Number.isFinite(session.seconds) ? session.seconds : 0
+  let maxEnd = base
+  let hasSpace = false
+  for (const r of session.recordings ?? []) {
+    if (!r) continue
+    const end = (r.at ?? 0) + (r.seconds ?? 0) + (r.fade ?? 0)
+    if (end > maxEnd) maxEnd = end
+    if ((r.mix?.reverb ?? 0) > 0 || (r.mix?.echo ?? 0) > 0) hasSpace = true
+  }
+  const recordingTail = Math.max(0, maxEnd - base)
+  const extraSpace = hasSpace ? 1.2 : 0.25
+  const minTail = hasSpace ? 2.0 : 0.4
+  return round3(clamp(Math.max(recordingTail + extraSpace, minTail), 0, 10))
+}

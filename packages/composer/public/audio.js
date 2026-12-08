@@ -355,7 +355,12 @@ const songPlayer = (() => {
     src.buffer = buf
 
     const gain = audio.createGain()
-    gain.gain.value = volume
+    const ends = when + buf.duration
+    const fadeOut = Math.min(0.1, buf.duration * 0.25)
+    const fades = Math.max(when, ends - fadeOut)
+    gain.gain.setValueAtTime(volume, when)
+    gain.gain.setValueAtTime(volume, fades)
+    gain.gain.linearRampToValueAtTime(0, ends)
     src.connect(gain)
     if (audio.createStereoPanner) {
       const pan = audio.createStereoPanner()
@@ -420,13 +425,13 @@ const songPlayer = (() => {
         const now = ctx.currentTime
         cur.master.gain.cancelScheduledValues(now)
         cur.master.gain.setValueAtTime(cur.master.gain.value, now)
-        cur.master.gain.linearRampToValueAtTime(0.0001, now + 0.04)
+        cur.master.gain.linearRampToValueAtTime(0.0001, now + 0.1)
         setTimeout(() => {
           for (const n of cur.nodes) {
             try { n.stop() } catch {}
           }
           try { cur.master.disconnect() } catch {}
-        }, 55)
+        }, 120)
       }
     } catch {}
     if (!silent) {

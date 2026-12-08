@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { levelOf, measureVoice, voiceMix } from './public/mix.js'
+import { bedEnvelope, DEFAULT_BED_FADE_OUT, levelOf, measureVoice, MIN_FADE_OUT, songTailSeconds, voiceEnvelope, voiceMix } from './public/mix.js'
 
 const SR = 48000
 
@@ -67,5 +67,48 @@ describe('browser vocal mixer (mix.js)', () => {
     const bedGain = levelOf({ kind: 'bed', gain: 0.45, loudness: { lufs: -12, peak: -1 } })
     const bedDb = 20 * Math.log10(bedGain)
     expect(bedDb).toBeCloseTo(-6.5, 1) // -12 -> -18.5 LUFS
+  })
+
+  it('fades beds cleanly to 0 before buffer end even when buffer is shorter than seconds or has no explicit fade', () => {
+    // Normal bed with explicit 5s tail
+    const normal = bedEnvelope({ when: 10, bufferDuration: 30.1, seconds: 25.1, fade: 5, now: 10 })!
+    expect(normal.fades).toBeCloseTo(35.1, 3)
+    expect(normal.ends).toBeCloseTo(40.1, 3)
+    expect(normal.fade).toBeCloseTo(5.0, 3)
+
+    // Truncated bed where file ends BEFORE recording.seconds (previously snapped at full gain!)
+    const truncated = bedEnvelope({ when: 10, bufferDuration: 25.0, seconds: 25.116, fade: 5, now: 10 })!
+    expect(truncated.ends).toBeCloseTo(35.0, 3)
+    expect(truncated.fades).toBeLessThan(truncated.ends - MIN_FADE_OUT)
+    expect(truncated.fade).toBeCloseTo(DEFAULT_BED_FADE_OUT, 2)
+
+    // Bed with no explicit fade gets a lush 2.0s release
+    const plain = bedEnvelope({ when: 0, bufferDuration: 24, seconds: 24, fade: 0, now: 0 })!
+    expect(plain.ends).toBeCloseTo(24, 3)
+    expect(plain.fades).toBeCloseTo(24 - DEFAULT_BED_FADE_OUT, 3)
+  })
+
+  it('adds a >= 100ms end-of-buffer de-click fade to voices and speech', () => {
+    const env = voiceEnvelope({ when: 5, bufferDuration: 4.0, fadeIn: 0, now: 5 })!
+    expect(env.ends).toBeCloseTo(9.0, 3)
+    expect(env.ends - env.fades).toBeGreaterThanOrEqual(0.1)
+    expect(env.stopAt).toBeGreaterThan(env.ends)
+  })
+
+  it('computes natural Song outro tail duration including bed fade-outs and reverb decay', () => {
+    const withTail = songTailSeconds({
+      seconds: 181.7,
+      recordings: [
+        { at: 156.6, seconds: 25.1, fade: 5.0, mix: { reverb: 0.4 } },
+      ],
+    })
+    expect(withTail).toBeGreaterThanOrEqual(6.0)
+    expect(withTail).toBeLessThanOrEqual(10.0)
+
+    const dryNoTail = songTailSeconds({
+      seconds: 180,
+      recordings: [{ at: 150, seconds: 30 }],
+    })
+    expect(dryNoTail).toBeGreaterThanOrEqual(0.4)
   })
 })
