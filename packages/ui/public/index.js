@@ -1109,7 +1109,7 @@ function createDelay(audioContext, delayValue, gainValue) {
 // `mix.js` (`measureVoice` + `voiceMix`), preserving quiet-vs-loud dynamics while
 // keeping bright/ringy singers seated comfortably on the music.
 const voiceLoudness = -16.5
-const bedsUnder = 2.5
+const bedsUnder = 2.0
 const mostRaised = 12
 const ceiling = -1
 function levelOf(recording) {
@@ -1156,9 +1156,9 @@ function voices(audioContext) {
   if (!voiceBus) {
     voiceBus = audioContext.createGain()
     const glue = audioContext.createDynamicsCompressor()
-    glue.threshold.value = -14
+    glue.threshold.value = -17
     glue.knee.value = 12
-    glue.ratio.value = 3
+    glue.ratio.value = 3.5
     glue.attack.value = 0.012
     glue.release.value = 0.16
 

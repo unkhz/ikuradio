@@ -22,7 +22,7 @@ const round3 = (x) => Math.round(x * 1000) / 1000
 
 /** Browser Receiver loudness targets for beds, synths, spoken lines, and legacy pre-take audio. */
 export const voiceLoudness = -16.5
-export const bedsUnder = 2.5
+export const bedsUnder = 2.0
 export const mostRaised = 12
 export const ceiling = -1
 
@@ -96,9 +96,10 @@ export function measureVoice(samples, sampleRate = 48000) {
 
   const sr = Number.isFinite(sampleRate) && sampleRate > 8000 ? sampleRate : 48000
   const hp = biquadCoeffs('highpass', 150, 0.707, 0, sr)
-  const earPk = biquadCoeffs('peaking', 3200, 0.8, 8.0, sr)
-  const bodyBp = biquadCoeffs('bandpass', 550, 0.7, 0, sr)
-  const ringBp = biquadCoeffs('bandpass', 3300, 1.1, 0, sr)
+  // Broad ISO 226 presence weighting spanning 1.2–5.0 kHz (catches both 2 kHz shout & 3.3 kHz ring)
+  const earPk = biquadCoeffs('peaking', 2500, 0.55, 7.5, sr)
+  const bodyBp = biquadCoeffs('bandpass', 500, 0.7, 0, sr)
+  const ringBp = biquadCoeffs('bandpass', 2800, 0.85, 0, sr)
 
   const hop = Math.max(1, Math.round(sr * 0.05)) // 50 ms sub-blocks; 2 adjacent = 100 ms window
   const blocks = Math.floor(n / hop)
@@ -193,14 +194,18 @@ export function measureVoice(samples, sampleRate = 48000) {
 }
 
 /**
- * Calibrated reference points for Chimera vocal takes against -19.0 LUFS beds:
- * - Nominal full-voice Chimera render measures ~ -9.5 dB active ear-weighted RMS.
- * - Target in-mix lead active ear-weighted RMS is -13.5 dB (~ -17.0 LUFS integrated,
- *   sitting +1.5 to +2.0 LU cleanly on top of the -19.0 LUFS music bed).
+ * Calibrated directly against real music beds measured through `measureVoice`:
+ * - Music beds at -18.5 LUFS (`voiceLoudness - bedsUnder`) consistently measure
+ *   `earDb ≈ -17.3 dB` across ambient and pop genres.
+ * - Nominal full-voice Chimera takes measure `earDb ≈ -8.5 dB` under the broad
+ *   2.5 kHz presence weighting.
+ * - Targeting `-15.7 dB` ear-active seats a normal lead ~+1.5 dB cleanly on the
+ *   bed while keeping loud/ringy voices from overpowering it and letting soft
+ *   lines stay 2–3.5 dB more intimate.
  */
-export const NOMINAL_EAR_DB = -9.5
-export const TARGET_EAR_DB = -13.5
-export const RING_THRESHOLD_DB = -8.0
+export const NOMINAL_EAR_DB = -8.5
+export const TARGET_EAR_DB = -15.7
+export const RING_THRESHOLD_DB = -6.5
 
 /**
  * Computes browser playback gain and optional adaptive de-ringing EQ for one
@@ -209,41 +214,41 @@ export const RING_THRESHOLD_DB = -8.0
  */
 export function voiceMix(metrics, { gain = 1, liveScale = 1, voice = 0, body = 'female' } = {}) {
   if (!metrics || !Number.isFinite(metrics.earDb) || metrics.earDb <= -58) {
-    const fallback = clamp((gain ?? 1) * (liveScale ?? 1) * 0.65, 0, 2)
-    return { mult: round3(fallback), gainDb: round1(20 * Math.log10(Math.max(1e-4, fallback))), ringCutDb: 0, ringFreq: 3250, ringQ: 1.35 }
+    const fallback = clamp((gain ?? 1) * (liveScale ?? 1) * 0.5, 0, 1.5)
+    return { mult: round3(fallback), gainDb: round1(20 * Math.log10(Math.max(1e-4, fallback))), ringCutDb: 0, ringFreq: 2900, ringQ: 1.15 }
   }
 
-  const baseDb = TARGET_EAR_DB - NOMINAL_EAR_DB // -4.0 dB
+  const baseDb = TARGET_EAR_DB - NOMINAL_EAR_DB // -7.2 dB
   const excess = metrics.earDb - NOMINAL_EAR_DB
   // Asymmetric soft-knee leveling:
-  // - Hotter/ringier takes are tamed 85% back toward target so a singer can swell
-  //   by ~0.5–1.2 dB dynamically without ever jumping out on top of the band.
-  // - Softer/intimate lines get 55% gentle support (capped at +6 dB) so quiet
-  //   verses remain audibly intimate (~2–3 dB softer) while never disappearing.
+  // - Hotter/ringier takes are tamed 90% back toward target so a singer can swell
+  //   by ~0.4–1.0 dB dynamically without ever jumping out on top of the band.
+  // - Softer/intimate lines get 60% gentle support (capped at +7.5 dB) so quiet
+  //   verses stay audibly intimate (~2.5–3.5 dB softer) without disappearing.
   const levelDb = excess >= 0
-    ? baseDb - 0.85 * excess
-    : baseDb + Math.min(6.0, -0.55 * excess)
+    ? baseDb - 0.9 * excess
+    : baseDb + Math.min(7.5, -0.6 * excess)
 
   const roleDb = 20 * Math.log10(Math.max(0.05, gain ?? 1))
-  // Keep live phrase breathing subtle and musical
-  const liveDb = clamp(20 * Math.log10(Math.max(0.5, liveScale ?? 1)), -1.6, 1.4)
-  // Keep individual voice peaks under -2.5 dBFS so stacked choir + bed stays clean
-  const maxForPeak = -2.5 - (Number.isFinite(metrics.peakDb) ? metrics.peakDb : -2.5)
+  // Keep live phrase breathing subtle and musical (never pushing a hot singer too far up)
+  const liveDb = clamp(20 * Math.log10(Math.max(0.5, liveScale ?? 1)), -1.4, 0.9)
+  // Keep individual voice peaks under -3.0 dBFS so stacked choir + bed stays clean
+  const maxForPeak = -3.0 - (Number.isFinite(metrics.peakDb) ? metrics.peakDb : -2.5)
   const totalDb = Math.min(maxForPeak, levelDb + roleDb + liveDb)
 
-  // Adaptive de-ringing: warm/neutral voices (<= -8.0 dB) pass 100% untouched.
-  // Bright/ringy singers get a smooth peaking cut proportional to measured 3.3 kHz excess.
-  // Backing harmonies get a subtle -1.4 dB presence tuck so they sit silkily behind the lead.
+  // Adaptive de-ringing: warm/neutral voices (<= -6.5 dB) pass 100% untouched.
+  // Bright/ringy/shouting singers (1.8–4.5 kHz excess) get a smooth peaking trim.
+  // Backing harmonies get a subtle -1.5 dB presence tuck so they sit silkily behind the lead.
   const ringOver = Math.max(0, (metrics.ringDb ?? -10) - RING_THRESHOLD_DB)
-  let cutDb = -Math.min(4.5, ringOver * 0.7)
-  if (voice > 0) cutDb = Math.max(-5.0, cutDb - 1.4)
+  let cutDb = -Math.min(5.0, ringOver * 0.75)
+  if (voice > 0) cutDb = Math.max(-5.5, cutDb - 1.5)
   if (cutDb > -0.35) cutDb = 0
 
   return {
     mult: round3(10 ** (totalDb / 20)),
     gainDb: round1(totalDb),
     ringCutDb: round1(cutDb),
-    ringFreq: body === 'child' ? 3550 : 3250,
-    ringQ: 1.35,
+    ringFreq: body === 'child' ? 3300 : 2900,
+    ringQ: 1.15,
   }
 }
