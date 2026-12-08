@@ -19,10 +19,12 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getEnv } from 'tools'
 import { archiveAddress, paths, type ArchiveIndex } from 'archive'
-import { liveReached, nextWork, waitingAfter, type Told } from './lib/beat.js'
+import { defaultShow, memoryDirForShow, shows } from 'shows'
+import { liveReached, nextTask, queuedCount, waitingAfter, type Told } from './lib/beat.js'
 
 const { RADIO_URL, SONGS_AHEAD } = getEnv()
 /** The Studio beside the Heart, where it is called in. */
@@ -75,10 +77,10 @@ function keep(child: ChildProcess, file = studioLog, who = 'the Studio') {
 
 /** The Studio at work, or the run that makes intros: one of them at a time, so the GPU and the mind are never asked for twice. */
 let studio: ChildProcess | undefined
-/** Consecutive failed Studio exits, used to back off retries without hammering the GPU in a crashloop. */
-let studioFailures = 0
-/** Until when the Heart pauses before calling the Studio again after repeated failures. */
-let studioRestUntil = 0
+/** Per-Show consecutive failed Studio exits and backoff deadlines so one broken Show never blocks another. */
+const showBackoff = new Map<string, { failures: number; restUntil: number }>()
+/** Which Show the Studio ran most recently, so queued Shows alternate cleanly with main `ikuradio`. */
+let lastStudioShow: string | undefined
 /** Until when the Heart asks for no more intros, because none was needed or the last run fell. */
 let introsRestUntil = 0
 /** When the run that makes intros was last called in. */
@@ -107,29 +109,25 @@ async function beat() {
   }
 }
 
-async function listen() {
-  const [index, radio] = await Promise.all([
-    read<ArchiveIndex>(new URL(paths.index, archive)),
-    reached(),
-  ])
-  if (resting || studio) return
-  if (radio === undefined) {
-    if (!deaf) console.warn(`the Radio cannot be heard at ${RADIO_URL}; the Heart waits for it`)
-    deaf = true
-    return
-  }
-  if (deaf) console.log('the Radio can be heard again')
-  deaf = false
-  const waiting = waitingAfter(index?.songs ?? [], radio)
-  const work = nextWork({ waiting, ahead: SONGS_AHEAD, since: introsAt, every: introsEvery, restUntil: introsRestUntil, now: Date.now() })
-  if (work !== 'studio') {
-    // enough Songs wait: the slack is for the intros of Songs that have aired; or intros are owed a share of the time
-    if (work === 'intros') makeIntros(waiting < SONGS_AHEAD)
-    return
-  }
-  if (Date.now() < studioRestUntil) return
-  console.log(`${waiting} Songs waiting, ${SONGS_AHEAD} wanted: the Studio is called in`)
-  const called = spawn('bun', [`${studioHome}index.ts`], { cwd: studioHome, stdio: ['ignore', 'pipe', 'pipe'] })
+async function queuedByShow(): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  await Promise.all(
+    shows.map(async (show) => {
+      const file = join(studioHome, memoryDirForShow(show), 'queue.jsonl')
+      const count = await queuedCount(file)
+      if (count > 0) counts.set(show.id, count)
+    }),
+  )
+  return counts
+}
+
+function callStudio(showId: string, summary: string) {
+  console.log(`[${showId}] ${summary}: the Studio is called in`)
+  lastStudioShow = showId
+  const env = { ...process.env }
+  if (showId === defaultShow.id) delete env.SHOW
+  else env.SHOW = showId
+  const called = spawn('bun', [`${studioHome}index.ts`], { cwd: studioHome, env, stdio: ['ignore', 'pipe', 'pipe'] })
   studio = called
   // what the Studio says is heard here, and kept: the last Studio's words in
   // studio.log, the one before it in studio.log.1
@@ -138,18 +136,73 @@ async function listen() {
     // only the Studio at work frees the Heart to call another
     if (studio === called) studio = undefined
     if (code) {
-      studioFailures++
-      const waitMs = Math.min(5 * 60_000, 30_000 * 2 ** Math.min(4, studioFailures - 1))
-      studioRestUntil = Date.now() + waitMs
-      console.warn(`the Studio stopped (${code}); next attempt in ${Math.round(waitMs / 1000)}s (failure #${studioFailures})`)
-      if (!resting) setTimeout(beat, waitMs)
+      const prev = showBackoff.get(showId) ?? { failures: 0, restUntil: 0 }
+      const failures = prev.failures + 1
+      const waitMs = Math.min(5 * 60_000, 30_000 * 2 ** Math.min(4, failures - 1))
+      showBackoff.set(showId, { failures, restUntil: Date.now() + waitMs })
+      console.warn(`[${showId}] the Studio stopped (${code}); next attempt in ${Math.round(waitMs / 1000)}s (failure #${failures})`)
+      if (!resting) setTimeout(beat, 0)
     } else {
-      studioFailures = 0
-      studioRestUntil = 0
+      showBackoff.delete(showId)
       // a Studio that made its Song may not be the last one needed
       if (!resting) setTimeout(beat, 0)
     }
   })
+}
+
+async function listen() {
+  const [index, radio, queues] = await Promise.all([
+    read<ArchiveIndex>(new URL(paths.index, archive)),
+    reached(),
+    queuedByShow(),
+  ])
+  if (resting || studio) return
+  const now = Date.now()
+  const isResting = (showId: string) => (showBackoff.get(showId)?.restUntil ?? 0) > now
+  const readyQueuedShows = shows
+    .filter((s) => s.id !== defaultShow.id && (queues.get(s.id) ?? 0) > 0 && !isResting(s.id))
+    .map((s) => s.id)
+
+  if (radio === undefined) {
+    if (!deaf) console.warn(`the Radio cannot be heard at ${RADIO_URL}; the Heart waits for it`)
+    deaf = true
+    // Non-main Show queues (e.g. Joulu) do not depend on main Radio's Tactus and can still drain cleanly.
+    if (readyQueuedShows.length > 0) {
+      const target = readyQueuedShows[0]!
+      const count = queues.get(target) ?? 1
+      callStudio(target, `${count} queued Song${count === 1 ? '' : 's'} waiting`)
+    }
+    return
+  }
+  if (deaf) console.log('the Radio can be heard again')
+  deaf = false
+  const waiting = waitingAfter(index?.songs ?? [], radio)
+  const mainQueued = (queues.get(defaultShow.id) ?? 0) > 0
+  const task = nextTask({
+    waiting,
+    ahead: SONGS_AHEAD,
+    mainQueued,
+    queuedShows: readyQueuedShows,
+    lastStudioShow,
+    mainResting: isResting(defaultShow.id),
+    since: introsAt,
+    every: introsEvery,
+    restUntil: introsRestUntil,
+    now,
+  })
+  if (task.kind === 'intros') {
+    makeIntros(task.owed)
+    return
+  }
+  if (task.kind === 'rest') return
+  const qCount = queues.get(task.show) ?? 0
+  const summary =
+    task.show === defaultShow.id
+      ? task.reason === 'queue' && waiting >= SONGS_AHEAD
+        ? `${qCount} queued Song${qCount === 1 ? '' : 's'} waiting (${waiting} buffered)`
+        : `${waiting} Songs waiting, ${SONGS_AHEAD} wanted${qCount > 0 ? ` (${qCount} queued)` : ''}`
+      : `${qCount} queued Song${qCount === 1 ? '' : 's'} waiting (${waiting} main buffered)`
+  callStudio(task.show, summary)
 }
 
 /**

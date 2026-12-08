@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
-import { liveReached, nextWork, waitingAfter } from './beat.js'
+import { liveReached, nextTask, nextWork, queuedCount, waitingAfter } from './beat.js'
 
 describe('waitingAfter', () => {
   it('counts the Songs after the one the Radio has reached', () => {
@@ -54,5 +57,84 @@ describe('nextWork', () => {
 
   it('calls a Studio rather than make intros that are rested', () => {
     expect(nextWork({ ...base, waiting: 1, since: long, restUntil: base.now + 1000 })).toBe('studio')
+  })
+})
+
+describe('nextTask (multi-show queue scheduling)', () => {
+  const base = { ahead: 2, every: 12 * 60_000, restUntil: 0, now: 1_000_000_000 }
+  const lately = base.now - 60_000
+
+  it('protects main first at waiting=0, then strictly alternates main and queued shows', () => {
+    // waiting=0, no prior turn -> main goes first
+    expect(nextTask({ ...base, waiting: 0, since: lately, queuedShows: ['joulu'] })).toEqual({
+      kind: 'studio',
+      show: 'main',
+      reason: 'buffer',
+    })
+    // after main ran, joulu gets the alternating turn even if waiting is still 0
+    expect(nextTask({ ...base, waiting: 0, since: lately, queuedShows: ['joulu'], lastStudioShow: 'main' })).toEqual({
+      kind: 'studio',
+      show: 'joulu',
+      reason: 'queue',
+    })
+    // after joulu ran, main gets the next turn while waiting < ahead
+    expect(nextTask({ ...base, waiting: 1, since: lately, queuedShows: ['joulu'], lastStudioShow: 'joulu' })).toEqual({
+      kind: 'studio',
+      show: 'main',
+      reason: 'buffer',
+    })
+  })
+
+  it('serves a queued show immediately when main already has buffer or is full (ahead of intros)', () => {
+    expect(nextTask({ ...base, waiting: 1, since: lately, queuedShows: ['joulu'] })).toEqual({
+      kind: 'studio',
+      show: 'joulu',
+      reason: 'queue',
+    })
+    expect(nextTask({ ...base, waiting: 2, since: lately, queuedShows: ['joulu'], lastStudioShow: 'joulu' })).toEqual({
+      kind: 'studio',
+      show: 'joulu',
+      reason: 'queue',
+    })
+  })
+
+  it('rotates fairly across multiple queued shows and falls back when main is resting', () => {
+    expect(nextTask({ ...base, waiting: 2, since: lately, queuedShows: ['joulu', 'night'], lastStudioShow: 'joulu' })).toEqual({
+      kind: 'studio',
+      show: 'night',
+      reason: 'queue',
+    })
+    expect(nextTask({ ...base, waiting: 0, since: lately, queuedShows: ['joulu'], mainResting: true })).toEqual({
+      kind: 'studio',
+      show: 'joulu',
+      reason: 'queue',
+    })
+  })
+
+  it('gives a manually queued main Song one extra slot above ahead so it builds promptly', () => {
+    expect(nextTask({ ...base, waiting: 2, since: lately, mainQueued: true })).toEqual({
+      kind: 'studio',
+      show: 'main',
+      reason: 'queue',
+    })
+    // still capped at ahead + 1 so main never runs away
+    expect(nextTask({ ...base, waiting: 3, since: lately, mainQueued: true })).toEqual({
+      kind: 'intros',
+      owed: false,
+    })
+  })
+})
+
+describe('queuedCount', () => {
+  it('counts valid JSONL entries and ignores missing files or blank/torn lines', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ikuradio-heart-q-'))
+    try {
+      expect(await queuedCount(join(dir, 'missing.jsonl'))).toBe(0)
+      const file = join(dir, 'queue.jsonl')
+      writeFileSync(file, `{"id":"a1"}\n\n{torn\n{"id":"b2","tempo":100}\n`)
+      expect(await queuedCount(file)).toBe(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
