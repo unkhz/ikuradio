@@ -9,6 +9,10 @@ import { modes, type Breath, type Character, type ModeName, type Singer } from '
 import { ask, Unshapely } from 'tools'
 import { samplePalette, type MoodWorld } from './palette.js'
 
+/** How a Song's Mood is translated into the sound prompt fed to MusicGen. */
+export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct'] as const
+export type Musicianism = (typeof musicianisms)[number]
+
 /** The slowest and the fastest tempo a Mood may have, in beats per minute. */
 export const slowest = 56
 export const fastest = 132
@@ -37,37 +41,57 @@ const modeDescriptions: Record<ModeName, string> = {
   chromatic: 'chromatic: all twelve semitones open, restless, avant-garde, angular',
 }
 
-function schemaFor(allowedModes: readonly ModeName[]) {
+function schemaFor(allowedModes: readonly ModeName[], needSound: boolean) {
   return {
     type: 'object',
     properties: {
       mode: { type: 'string', enum: [...allowedModes] },
       tempo: { type: 'integer', minimum: slowest, maximum: fastest },
-      // room enough that the mind is never cut off mid-word; the band is trimmed after
-      sound: { type: 'string', minLength: 8, maxLength: 240 },
+      ...(needSound
+        ? {
+            // room enough that the mind is never cut off mid-word; the band is trimmed after
+            sound: { type: 'string', minLength: 8, maxLength: 240 },
+          }
+        : {}),
       lead: { type: 'string', enum: ['female', 'male', 'child'] },
       breath: { type: 'string', enum: ['soft', 'plain', 'pressed'] },
     },
-    required: ['mode', 'tempo', 'sound', 'lead', 'breath'],
+    required: needSound ? ['mode', 'tempo', 'sound', 'lead', 'breath'] : ['mode', 'tempo', 'lead', 'breath'],
   }
 }
 
-function instructionFor(allowedModes: readonly ModeName[], bandGuidance?: string) {
+export function instructionFor(
+  allowedModes: readonly ModeName[],
+  bandGuidance?: string,
+  musicianism: Musicianism = 'band',
+) {
   const modeList = allowedModes.map((m) => `- ${modeDescriptions[m]}`).join('\n')
   const role = bandGuidance
     ? 'You are the musical director of a themed radio show.'
     : 'You are the ear of a song that never ends.'
+  const soundClause =
+    musicianism === 'direct'
+      ? ''
+      : musicianism === 'imaginarium'
+        ? '\n\nTranslate the mood freely into a vivid, specific instrumental music description for a music generator, in English, in at most fourteen words. There are no limits on genre, era, synths, chips, acoustic instruments, foley, or production textures — honor every part of the mood faithfully and invent whatever sonic world it truly calls for. Do not mention singing, a voice, or words.'
+        : musicianism === 'concrete'
+          ? '\n\nTranslate the mood into musique concrète in English, in at most fourteen words: describe only physical materials, natural and mechanical soundscapes, foley, resonant objects, room acoustics, and tape textures (for example: crackling dry cedar, bowed sheet metal, wind through stone pipes, rain on glass, distant rumble, tape hiss). Do not name conventional musical instruments (no piano, guitar, strings, drums, synths, brass, or woodwinds) and do not mention singing, a voice, or words.'
+          : '\n\nDescribe the sound of the band that plays under the voice in that mood, in English, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.'
   const base = `${role} You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
 
 Choose a mode:
 ${modeList}
 
-Choose a tempo in beats per minute, between ${slowest} and ${fastest}.
-
-Describe the sound of the band that plays under the voice in that mood, in English, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.
+Choose a tempo in beats per minute, between ${slowest} and ${fastest}.${soundClause}
 
 Choose who leads the singing in that mood: a female, a male or a child voice. And choose how the choir sings: soft (breathy, close, intimate), plain, or pressed (strong, clear, carrying far).`
   return bandGuidance ? `${base}\n\n${bandGuidance}` : base
+}
+
+/** Direct musicianism: hands the raw Mood descriptions straight to MusicGen as an instrumental prompt. */
+export function directSound(descriptions: readonly string[]): string {
+  const clean = descriptions.map((d) => d.trim()).filter(Boolean)
+  return clean.length ? `${clean.join(', ')}, instrumental` : 'instrumental'
 }
 
 /** Keeps a tempo within reach of the previous one, and within what a throat can sing. */
@@ -88,11 +112,11 @@ const meaningful = (text: string) =>
  * "chamber music + gregorian chant" sounds, a mind will sometimes just say
  * "chamber music + gregorian chant".
  */
-export function echoesMood(sound: string, descriptions: readonly string[]) {
+export function echoesMood(sound: string, descriptions: readonly string[], threshold = 0.6) {
   const ours = meaningful(sound)
   if (ours.length === 0) return true
   const theirs = new Set(descriptions.flatMap(meaningful))
-  return ours.filter((w) => theirs.has(w)).length / ours.length >= 0.6
+  return ours.filter((w) => theirs.has(w)).length / ours.length >= threshold
 }
 
 /** The voice the mind heard, if it named one the song has. */
@@ -141,21 +165,28 @@ export async function hear(
   descriptions: readonly string[],
   previous: Character,
   world?: MoodWorld,
+  { musicianism = 'band' }: { musicianism?: Musicianism } = {},
 ): Promise<Character> {
   let heard: Character | undefined
   const allowedModes: readonly ModeName[] =
     world?.modes?.length ? world.modes.filter((m): m is ModeName => m in modes) : (Object.keys(modes) as ModeName[])
   const activeModes = allowedModes.length ? allowedModes : (Object.keys(modes) as ModeName[])
-  const activeInstruction = instructionFor(activeModes, world?.bandGuidance)
-  const activeSchema = schemaFor(activeModes)
+  const needSound = musicianism !== 'direct'
+  const activeInstruction = instructionFor(activeModes, world?.bandGuidance, musicianism)
+  const activeSchema = schemaFor(activeModes, needSound)
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
-      const palette = samplePalette(Math.random, { world })
-      const input = [
-        `Mood: ${descriptions.join(' + ')}`,
-        `Instruments at hand (use any that fit, or pick others): ${palette.instruments.join(', ')}`,
-        `Styles & textures at hand: ${[...palette.styles, ...palette.textures].join(', ')}`,
-      ].join('\n')
+      const input =
+        musicianism === 'band'
+          ? (() => {
+              const palette = samplePalette(Math.random, { world })
+              return [
+                `Mood: ${descriptions.join(' + ')}`,
+                `Instruments at hand (use any that fit, or pick others): ${palette.instruments.join(', ')}`,
+                `Styles & textures at hand: ${[...palette.styles, ...palette.textures].join(', ')}`,
+              ].join('\n')
+            })()
+          : `Mood: ${descriptions.join(' + ')}`
       const answer = await ask<{
         mode?: string
         tempo?: number
@@ -172,11 +203,14 @@ export async function hear(
       const tempo = Number.isFinite(answer.tempo)
         ? settle(answer.tempo as number, previous.tempo)
         : previous.tempo
-      const sound = typeof answer.sound === 'string' ? band(answer.sound) : ''
-''
       const voice = voiceOf(answer.lead, answer.breath)
       heard = { mode: answer.mode as ModeName, tempo, ...(voice ? { voice } : {}) }
-      if (sound && !echoesMood(sound, descriptions)) return { ...heard, sound }
+      if (musicianism === 'direct') {
+        return { ...heard, sound: directSound(descriptions) }
+      }
+      const sound = typeof answer.sound === 'string' ? band(answer.sound) : ''
+      const echoLimit = musicianism === 'imaginarium' ? 0.85 : musicianism === 'concrete' ? 0.75 : 0.6
+      if (sound && !echoesMood(sound, descriptions, echoLimit)) return { ...heard, sound }
     } catch (error) {
       // an answer out of shape is asked for again; a mind out of reach is not
       if (error instanceof Unshapely) continue

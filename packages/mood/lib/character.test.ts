@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { band, echoesMood } from './character.js'
+import { band, directSound, echoesMood, instructionFor, musicianisms } from './character.js'
 
 describe('echoesMood', () => {
   const mood = ['romantic chamber music with violin and cello', 'gregorian chant']
@@ -31,5 +31,29 @@ describe('band', () => {
 
   it('says no more than a musician would', () => {
     expect(band('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen').split(' ')).toHaveLength(14)
+  })
+})
+
+describe('musicianisms', () => {
+  it('supports band, imaginarium, concrete, and direct strategies', () => {
+    expect([...musicianisms]).toEqual(['band', 'imaginarium', 'concrete', 'direct'])
+  })
+
+  it('builds direct MusicGen prompts directly from Mood descriptions', () => {
+    expect(directSound(['8-bit chiptune', 'solstice bonfire'])).toBe('8-bit chiptune, solstice bonfire, instrumental')
+    expect(directSound([])).toBe('instrumental')
+  })
+
+  it('tailors LLM instructions per musicianism without leaking band instructions into concrete or direct', () => {
+    const bandInst = instructionFor(['aeolian'], undefined, 'band')
+    const imagInst = instructionFor(['aeolian'], undefined, 'imaginarium')
+    const concInst = instructionFor(['aeolian'], undefined, 'concrete')
+    const dirInst = instructionFor(['aeolian'], undefined, 'direct')
+    expect(bandInst).toContain('sound of the band')
+    expect(imagInst).toContain('no limits')
+    expect(concInst).toContain('musique concrète')
+    expect(concInst).toContain('Do not name conventional musical instruments')
+    expect(dirInst).not.toContain('sound of the band')
+    expect(dirInst).not.toContain('musique concrète')
   })
 })

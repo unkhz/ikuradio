@@ -23,7 +23,10 @@ export const facets = [
   'lyrics',
   'language',
   'voice',
+  'musicianism',
 ] as const
+
+export type Musicianism = 'band' | 'imaginarium' | 'concrete' | 'direct'
 
 export type Facet = (typeof facets)[number]
 
@@ -113,6 +116,15 @@ export type Settings = {
    * chimeric hybrids). Hooked where the choir is gathered and where each take is performed.
    */
   voice: { lead: VoiceTone; harmony: VoiceTone }
+  /**
+   * How the Mood is translated into the sound prompt fed to MusicGen:
+   * - `band`: curated ensemble from the rotating instrument palette (default)
+   * - `imaginarium`: unconstrained LLM translation of the Mood into vivid sonic specifics
+   * - `concrete`: musique concrète — pure physical materials, spaces, and foley with no conventional instruments
+   * - `direct`: raw Mood descriptions passed straight to MusicGen as an instrumental prompt
+   * Hooked where a Song's Mood is heard (`hear` / `nextMood`).
+   */
+  musicianism: { strategy: Musicianism }
 }
 
 /** Chimera vocal timbre and tract shaping for one choir role (`lead` or `harmony`). */
@@ -217,6 +229,7 @@ export function defaults(choirSize: number): Settings {
     lyrics: { verse: { ...usualLyrics }, chorus: { ...usualLyrics } },
     language: { code: 'en' },
     voice: { lead: { ...usualVoice }, harmony: { ...usualVoice } },
+    musicianism: { strategy: 'band' },
   }
 }
 

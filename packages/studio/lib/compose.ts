@@ -497,6 +497,7 @@ export async function composer(
       // the last words sung shape the weather of the next Song (or a queued Song may pin weather/character explicitly)
       const words = [last.lyrics.thirdVerse, last.lyrics.finalChorus].join('\n')
       if (beginsSong) {
+        const musicianism = settings.musicianism?.strategy ?? 'band'
         if (queued?.mood?.length) {
           const allCharacterPinned =
             queued.mode !== undefined &&
@@ -504,10 +505,12 @@ export async function composer(
             queued.sound !== undefined &&
             queued.lead !== undefined &&
             queued.breath !== undefined
-          const character = allCharacterPinned ? last.mood.character : await hear(queued.mood, last.mood.character, world)
+          const character = allCharacterPinned
+            ? last.mood.character
+            : await hear(queued.mood, last.mood.character, world, { musicianism })
           mood = applyQueuedMood({ descriptions: [...queued.mood], character, remembered: last.mood.remembered }, queued)
         } else {
-          const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo, world })
+          const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo, world, musicianism })
           mood = queued ? applyQueuedMood(drifted, queued) : drifted
         }
       } else {

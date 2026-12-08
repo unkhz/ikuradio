@@ -1,19 +1,22 @@
 import { firstCharacter, type Character } from 'melody'
-import { fastest, hear, settle, slowest, stride } from './lib/character.js'
+import { directSound, fastest, hear, instructionFor, musicianisms, settle, slowest, stride, type Musicianism } from './lib/character.js'
 import { firstWeather, moodScenes, musicalStyles, weather } from './lib/weather.js'
 import { forecast, isWeather } from './lib/forecast.js'
 import { allInstruments, instruments, samplePalette, sampleSparks, textures, type MoodWorld, type SampledPalette } from './lib/palette.js'
 
 export {
   allInstruments,
+  directSound,
   fastest,
   firstWeather,
   forecast,
   hear,
+  instructionFor,
   instruments,
   isWeather,
   moodScenes,
   musicalStyles,
+  musicianisms,
   samplePalette,
   sampleSparks,
   settle,
@@ -22,6 +25,7 @@ export {
   textures,
   weather,
   type MoodWorld,
+  type Musicianism,
   type SampledPalette,
 }
 
@@ -67,6 +71,8 @@ export type NextMoodOptions = {
   letGo?: number
   /** Optional themed Show world (seasonal scenes, bands, instruments, textures). */
   world?: MoodWorld
+  /** How the Mood is translated into a sound prompt for MusicGen (`band`, `imaginarium`, `concrete`, or `direct`). */
+  musicianism?: Musicianism
 }
 
 /**
@@ -78,7 +84,7 @@ export type NextMoodOptions = {
 export async function nextMood(
   previous: Mood,
   count: number,
-  { words = '', random = Math.random, mind = true, letGo = 1, world }: NextMoodOptions = {},
+  { words = '', random = Math.random, mind = true, letGo = 1, world, musicianism = 'band' }: NextMoodOptions = {},
 ): Promise<Mood> {
   const staying = previous.descriptions.slice(
     Math.max(0, previous.descriptions.length - count + Math.max(1, letGo)),
@@ -110,8 +116,10 @@ export async function nextMood(
   }
 
   const character = mind
-    ? await hear(descriptions, previous.character, world)
-    : previous.character
+    ? await hear(descriptions, previous.character, world, { musicianism })
+    : musicianism === 'direct'
+      ? { ...previous.character, sound: directSound(descriptions) }
+      : previous.character
   return { descriptions, character, remembered }
 }
 

@@ -17,6 +17,7 @@ export {
   type Facet,
   type Lyrics,
   type Melody,
+  type Musicianism,
   type Part,
   type Settings,
   type Turn,

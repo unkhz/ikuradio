@@ -234,6 +234,8 @@ export const jouluWorld: ShowWorld = {
       'voice-gravel',
       'voice-chimera',
       'bridge-scat',
+      'musicianism-concrete',
+      'musicianism-direct',
     ],
   },
   lyricGuidance:
