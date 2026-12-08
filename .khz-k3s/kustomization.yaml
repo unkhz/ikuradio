@@ -14,4 +14,4 @@ images:
   - name: ghcr.io/unkhz/ikuradio/throat
     newTag: "aece67f03bf4218f65664a10a126447968aa1578"
   - name: ghcr.io/unkhz/ikuradio/composer
-    newTag: "4688bb1571ed260381a8f78d14b74dfde55f24a5"
+    newTag: "1c478c30cd5df43fa92a4735a662f840efdf1e98"
