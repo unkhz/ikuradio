@@ -1,7 +1,8 @@
-// Dedicated Chimera WASM Web Worker for the Composer Beds harmony bench.
-// Uses Chimera's built-in rule G2P with static vowel hums (no dictionary download).
+// Dedicated Chimera WASM Web Worker for the Composer audio benches.
+// Uses Chimera's vocal tract directly with the production `safeThroat` acoustic bounds.
 
 import { openThroat } from '/throat/throat.js'
+import { safeThroat } from '/throat/choir.js'
 
 let throat
 
@@ -17,7 +18,7 @@ onmessage = async ({ data }) => {
   }
   const { job, take, body } = data
   try {
-    const samples = throat.sing(take, body)
+    const samples = throat.sing(safeThroat(take), body)
     postMessage({ job, samples }, [samples.buffer])
   } catch (error) {
     postMessage({ job, error: String(error?.message ?? error) })

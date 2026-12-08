@@ -6,15 +6,17 @@
 import {
   RHYTHM_PROFILES,
   bluePitchClasses,
+  breatheSparse,
   bridgeBeats,
   chordBassMidi,
   chordUpperMidi,
   chorusHook,
   chordsHeard,
-  composeGuide,
+  compass,
   degreeToMidi,
   evolve,
   firstTune,
+  fitPhrase,
   fitToCount,
   growOnReciting,
   harmonizeChoir,
@@ -24,32 +26,32 @@ import {
   journey,
   keyFor,
   modes,
-  motifAnchorForLine,
   motifIds,
-  nearestDegree,
   parameterizeBridge,
   patternIds,
   placementOf,
   profileForBounce,
+  realizeLine,
   roaming,
   scaleFamilies,
   shapePhrases,
+  shortestBeats,
   spacing,
-  swingScore,
-  timedLine,
   traditional,
   variations,
   vocalRange,
-  writeOverGuide,
-  writeOverGuideChromatic,
+  writeSections,
   wrongness,
   type GuideChord,
   type ModeName,
   type MotifId,
   type NoteInflection,
   type PatternId,
+  type PhonemeSyllable,
   type Phrase,
+  type Progression,
   type Score,
+  type SectionMelody,
   type SectionRole,
   type Singer,
   type Tune,
@@ -623,6 +625,10 @@ export type ChoirSampleOptions = {
   seed?: number
   /** Optional vocal ceiling in scale steps below compass top (0 = full height, 6 = low). */
   ceiling?: number
+  /** Optional span cost per step from lowest to highest note (0 = free). */
+  span?: number
+  /** Optional travel cost per step of all intervals (0 = free). */
+  travel?: number
   /** Optional lyric density (0 = sparse, 0.5 = medium, 1 = dense) using deterministic sample pools. */
   wordiness?: number
   /** Vocal ensemble size for this section: solo (lead only), duet (2 voices), choir (3 voices), or none (guide only). */
@@ -691,118 +697,40 @@ function chordLabel(chord: GuideChord, mode: readonly number[]): { roman: string
   return { roman: `${romanUpper[r]!}+${suffix}`, quality: 'aug' }
 }
 
-function leadCompass(mode: ModeName, body: Singer): [number, number] {
-  const key = keyFor(body, mode)
-  const [lowest, highest] = vocalRange[body]
-  if (key.mode.length === 7) {
-    const inRange = Array.from({ length: 15 }, (_, k) => k - 5).filter((d) => {
-      const midi = degreeToMidi(d, key)
-      return midi >= lowest && midi <= highest
-    })
-    return [inRange[0] ?? -5, inRange.at(-1) ?? 9]
+/** Builds neutral wordless IPA vowel syllables matching a fitted line's stresses so `decorateMelismas` runs identically to Studio. */
+function wordlessSyllablesFor(score: Score, words: readonly Word[]): PhonemeSyllable[] {
+  const marks = words.flatMap((word) =>
+    word.stresses.map((stress, i) => ({
+      stress,
+      wordEnd: i === word.stresses.length - 1,
+      comma: i === word.stresses.length - 1 && word.comma,
+    })),
+  )
+  const soundingIndices: number[] = []
+  for (let i = 0; i < score.notes.length; i++) {
+    if (score.notes[i]![0] > 0) soundingIndices.push(i)
   }
-  const loBound = Math.max(lowest, key.tonic - 9)
-  const hiBound = Math.min(highest, key.tonic + 15)
-  const loDeg = -Math.ceil((10 * key.mode.length) / 12)
-  const hiDeg = Math.ceil((16 * key.mode.length) / 12)
-  const inRange = Array.from({ length: hiDeg - loDeg + 1 }, (_, k) => loDeg + k).filter((d) => {
-    const midi = degreeToMidi(d, key)
-    return midi >= loBound && midi <= hiBound
+  return soundingIndices.map((ni, si) => {
+    const meta = marks[si] ?? { stress: 0, wordEnd: true, comma: false }
+    const nextNote = score.notes[ni + 1]
+    const phraseEnd = si === soundingIndices.length - 1 || Boolean(meta.comma) || !nextNote || nextNote[0] <= 0
+    return {
+      text: 'aa',
+      onset: [],
+      nucleus: { ipa: 'ɑ', stress: meta.stress },
+      coda: [],
+      wordEnd: meta.wordEnd,
+      phraseEnd,
+    }
   })
-  return [inRange[0] ?? loDeg, inRange.at(-1) ?? hiDeg]
-}
-
-type BaseDemoSong = {
-  guide: ReturnType<typeof composeGuide>
-  leadLines: number[][]
-}
-const baseDemoCache = new Map<string, BaseDemoSong>()
-const MAX_BASE_CACHE = 48
-
-async function buildBaseDemoSong({
-  partId,
-  phrases,
-  tempo,
-  mode,
-  ending,
-  seed,
-}: {
-  partId: string
-  phrases: readonly Phrase[]
-  tempo: number
-  mode: ModeName
-  ending: 'half' | 'full'
-  seed: number
-}): Promise<BaseDemoSong | undefined> {
-  const key = `${partId}|${mode}|${ending}|${tempo}|${seed}`
-  const hit = baseDemoCache.get(key)
-  if (hit) {
-    baseDemoCache.delete(key)
-    baseDemoCache.set(key, hit)
-    return hit
-  }
-  const sampleLines = ending === 'full' ? sampleRefrain : sampleVerse
-  const lineEntries: { offset: number; beats: number; rest: number; notes: [number, number][]; timed: ReturnType<typeof timedLine> }[] = []
-  let at = 0
-  for (const [i, line] of sampleLines.entries()) {
-    const phrase = phrases[i]
-    if (!phrase) break
-    const fitted = await fittedLine(phrase, line, tempo, 6, 0)
-    const notes = fitted.fitted?.notes ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
-    const rest = fitted.fitted?.rest ?? phrase.rest
-    const lineTimed = timedLine(fitted.words.map(({ stresses, comma }) => ({ stresses, comma })), notes, at)
-    const lineBeats = notes.reduce((s, [, b]) => s + b, 0) + rest
-    lineEntries.push({ offset: at, beats: lineBeats, rest, notes, timed: lineTimed })
-    at += lineBeats
-  }
-  const allSyllables = lineEntries.flatMap((l) => l.timed)
-  if (!allSyllables.length) return undefined
-
-  const seedTag = seed ? `:${seed}` : ''
-  const guide = composeGuide({
-    syllables: allSyllables,
-    beats: at,
-    bpm: tempo,
-    mode: modes[mode],
-    ending,
-    random: wrongness(`composer:guide${seedTag}`),
-    progression: roaming,
-  })
-  const leadKey = keyFor('female', mode)
-  const [low, high] = leadCompass(mode, 'female')
-  const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
-  const leadLines: number[][] = []
-  let fromMidi: number | undefined
-  for (const [i, entry] of lineEntries.entries()) {
-    const midiPitches = writeOverGuideChromatic({
-      syllables: entry.timed,
-      guide,
-      mode: modes[mode],
-      tonic: leadKey.tonic,
-      lowMidi,
-      highMidi,
-      random: wrongness(`composer:melody${seedTag}:${i}`),
-      fromMidi,
-      closes: i === lineEntries.length - 1,
-    })
-    fromMidi = midiPitches.at(-1)
-    leadLines.push(midiPitches)
-  }
-  const made = { guide, leadLines }
-  baseDemoCache.set(key, made)
-  while (baseDemoCache.size > MAX_BASE_CACHE) {
-    const oldest = baseDemoCache.keys().next().value
-    if (oldest !== undefined) baseDemoCache.delete(oldest)
-  }
-  return made
 }
 
 /**
- * Runs the real harmony/counterpoint/melody/choir pipeline (`shapePhrases` -> `composeGuide` ->
- * `writeOverGuideChromatic` -> `harmonizeChoir`) for a section, anchored to a seeded base demo
- * song for `(partId, mode, ending, tempo, seed)` so moving any slider deterministically modifies
- * that base song in-place rather than rerolling a new song from scratch.
+ * Runs the exact shared Studio melody & choir pipeline (`shapePhrases` -> `fitToCount` ->
+ * `breatheSparse` -> `writeSections` -> `realizeLine`: `sungMidi`/`sungAs` -> `decorateMelismas` ->
+ * `swingScore` -> `harmonizeChoir`) for a section. Smooth in-place parameter comparisons come
+ * directly from `melody`'s core coupled Gumbel-Max sampling and stage-isolated PRNGs rather than
+ * any Composer-only anchor hack.
  */
 export async function buildSectionSample({
   partId,
@@ -829,6 +757,8 @@ export async function buildSectionSample({
   push = 0,
   seed = 0,
   ceiling,
+  span = 0,
+  travel = 0,
   wordiness,
   singers = 'choir',
   sectionRole,
@@ -853,69 +783,103 @@ export async function buildSectionSample({
   const psh = clamp01(push)
   const activePattern: PatternId = pattern ?? 'free'
   const activeMotif: MotifId = motif ?? 'free'
-  const hasNewHarmonic =
-    activePattern !== 'free' ||
-    (chordPace !== undefined && chordPace < 0.85) ||
-    (departure !== undefined && departure > 0) ||
-    (voicing !== undefined && voicing > 0)
-
-  const baseDemo = await buildBaseDemoSong({ partId, phrases, tempo, mode, ending, seed })
-  if (!baseDemo) return undefined
+  const effectiveCeiling = ceiling !== undefined && Number.isFinite(ceiling) ? Math.max(0, Math.min(6, ceiling)) : 2
+  const effSpan = Number.isFinite(span) ? Math.max(0, span) : 0
+  const effTravel = Number.isFinite(travel) ? Math.max(0, travel) : 0
+  const rate = 6
 
   const sampleLines = sampleLinesFor(ending, wordiness)
   const shaped = bo > 0 || psh > 0 ? shapePhrases(phrases, bo, psh) : phrases
-  const lineEntries: { offset: number; beats: number; rest: number; notes: [number, number][]; timed: ReturnType<typeof timedLine> }[] = []
+  const leadKey = keyFor('female', mode)
+  const frame = keyFor('female', mode)
+  const lineEntries: {
+    key: string
+    index: number
+    offset: number
+    beats: number
+    words: Word[]
+    fitWords: Syllables[]
+    score: Score
+  }[] = []
   let at = 0
   const lineCount = wordiness !== undefined ? shaped.length : Math.min(sampleLines.length, shaped.length)
   for (let i = 0; i < lineCount; i++) {
     const phrase = shaped[i]
     const line = sampleLines[i % sampleLines.length]!
     if (!phrase) break
-    const fitted = await fittedLine(phrase, line, tempo, 6, psh)
-    const notes = fitted.fitted?.notes ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
-    const rest = fitted.fitted?.rest ?? phrase.rest
-    const lineTimed = timedLine(fitted.words.map(({ stresses, comma }) => ({ stresses, comma })), notes, at)
-    const lineBeats = notes.reduce((s, [, b]) => s + b, 0) + rest
-    lineEntries.push({ offset: at, beats: lineBeats, rest, notes, timed: lineTimed })
+    const fitted = await fittedLine(phrase, line, tempo, rate, psh)
+    const fallback = !fitted.fitted ? fitPhrase(phrase, fitted.syllables, shortestBeats(tempo, rate)) : undefined
+    const rawNotes = fitted.fitted?.notes ?? fallback?.notes.map(([d, b]): [number, number] => [d, b]) ?? phrase.notes.map(([d, b]): [number, number] => [d, b])
+    const rest = fitted.fitted?.rest ?? fallback?.rest ?? phrase.rest
+    const scoreNotes: [number, number][] = rawNotes.map(([d, b]): [number, number] => [degreeToMidi(d, leadKey), b])
+    if (rest > 0) scoreNotes.push([0, rest])
+    const fitWords = forFit(fitted.words)
+    const breathed = breatheSparse({ bpm: tempo, lyrics: line, notes: scoreNotes }, fitWords)
+    const lineBeats = breathed.notes.reduce((s, [, b]) => s + b, 0)
+    lineEntries.push({
+      key: `${partId}:${i}:${line}`,
+      index: i,
+      offset: at,
+      beats: lineBeats,
+      words: fitted.words,
+      fitWords,
+      score: breathed,
+    })
     at += lineBeats
   }
-  const allSyllables = lineEntries.flatMap((l) => l.timed)
-  if (!allSyllables.length) return undefined
+  const totalSyllables = lineEntries.reduce((sum, l) => sum + l.score.notes.filter(([m]) => m > 0).length, 0)
+  if (!totalSyllables) return undefined
 
-  const seedTag = seed ? `:${seed}` : ''
-  const guideUnchanged = !hasNewHarmonic && wordiness === undefined && !sectionRole && cl === 0 && gr === 0 && col === 0 && bo === 0 && psh === 0
-  const guide = guideUnchanged
-    ? baseDemo.guide
-    : composeGuide({
-        syllables: allSyllables,
-        beats: at,
-        bpm: tempo,
-        mode: modes[mode],
+  const progression: Progression = {
+    ...roaming,
+    clarity: cl,
+    grounding: gr,
+    color: col,
+    ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
+    ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
+    ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
+    ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
+  }
+  const melody: SectionMelody = {
+    ceiling: effectiveCeiling,
+    span: effSpan,
+    travel: effTravel,
+    bounce: bo,
+    leap: lp,
+    repeat: rep,
+    blue: bl,
+    bend: bnd,
+    swing: sw,
+    push: psh,
+    motif: activeMotif,
+  }
+  const iteration = BigInt(Math.max(1, seed + 1))
+  const writtenMap = writeSections({
+    sections: [
+      {
+        name: partId,
         ending,
-        ...(sectionRole ? { sectionRole } : {}),
-        previous: baseDemo.guide,
-        random: wrongness(`composer:g${seedTag}`),
-        progression: {
-          ...roaming,
-          clarity: cl,
-          grounding: gr,
-          color: col,
-          ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
-          ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
-          ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
-          ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
-          // Keep chord path anchored to the base demo song's roots while letting clarity/color modify it monotonically
-          pull: 1.8 * (1 - 0.55 * cl),
-          temperature: 0.12,
-        },
-      })
+        ...(sectionRole ? { role: sectionRole } : {}),
+        progression,
+        melody,
+        lines: lineEntries.map((entry) => ({
+          key: entry.key,
+          index: entry.index,
+          fitted: { score: entry.score, words: entry.fitWords },
+        })),
+      },
+    ],
+    iteration,
+    mode,
+    bpm: tempo,
+    lead: { key: leadKey, body: 'female' },
+    sprinkle: 1,
+    pull: 1,
+  })
+  const firstWritten = writtenMap.get(lineEntries[0]!.key)
+  if (!firstWritten) return undefined
+  const guide = firstWritten.guide
 
-  const leadKey = keyFor('female', mode)
-  const frame = keyFor('female', mode)
-  const [low, high] = leadCompass(mode, 'female')
-  const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
-  const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
-  const effectiveCeiling = ceiling !== undefined && Number.isFinite(ceiling) ? Math.max(0, Math.min(6, ceiling)) : 2
   const placement = placementOf({ placement: 'below', lift: li })
   const harmony = { ...traditional, lift: li, tension: ten }
   const fullChoirBodies: { name: string; body: Singer; harmony: number }[] =
@@ -937,14 +901,16 @@ export async function buildSectionSample({
 
   const leadNotes: [number, number][] = []
   const harmNotes: [number, number][][] = choirBodies.map(() => [])
-  const choirLines: { offset: number; beats: number; tracks: [number, number][][]; inflections?: (NoteInflection | null)[] }[] = []
+  const choirLines: {
+    offset: number
+    beats: number
+    tracks: [number, number][][]
+    inflections?: (NoteInflection | null)[]
+    melisma?: boolean[]
+  }[] = []
   const modePitchSet = new Set(modes[mode].map((s) => (((leadKey.tonic + s) % 12) + 12) % 12))
   // Count genuine blue-note inflections outside the active mode's scale (b5 in Aeolian/Dorian; b3/b5/b7 in Ionian)
   const blueSet = new Set(bluePitchClasses(leadKey.tonic).filter((pc) => !modePitchSet.has(pc)))
-  const melodyUnchanged =
-    !hasNewHarmonic && ceiling === undefined && wordiness === undefined && activeMotif === 'free' && rep === 0 && cl === 0 && col === 0 && lp === 0 && effBlue === 0 && bo === 0 && psh === 0
-  let fromMidi: number | undefined
-  const writtenSectionLines: number[][] = []
   let repeatMoves = 0
   let triadLeapMoves = 0
   let totalMoves = 0
@@ -955,93 +921,58 @@ export async function buildSectionSample({
   let pushedTies = 0
   let totalStraightNotes = 0
 
-  for (const [i, entry] of lineEntries.entries()) {
+  for (const entry of lineEntries) {
     let cursor = 0
-    for (const [, beats] of entry.notes) {
-      totalStraightNotes++
-      if (Math.abs((cursor % 1) - 0.5) < 1e-6 && beats >= 1.0 - 1e-6) pushedTies++
+    for (const [m, beats] of entry.score.notes) {
+      if (m > 0) {
+        totalStraightNotes++
+        if (Math.abs((cursor % 1) - 0.5) < 1e-6 && beats >= 1.0 - 1e-6) pushedTies++
+      }
       cursor += beats
     }
 
-    const baseLine = baseDemo.leadLines[i]
-    let midiPitches: number[]
-    if (melodyUnchanged && baseLine && baseLine.length === entry.timed.length) {
-      midiPitches = [...baseLine]
-    } else {
-      const motifAnchor =
-        activeMotif !== 'free'
-          ? motifAnchorForLine({
-              motif: activeMotif,
-              lineIndex: i,
-              writtenLines: writtenSectionLines,
-              targetCount: entry.timed.length,
-              repeat: rep || 0.75,
-              departure: departure ?? 0,
-            })
-          : { anchorWeight: 0 }
-      const useBaseAnchor = !hasNewHarmonic && activeMotif === 'free' && rep === 0 && baseLine?.length === entry.timed.length
-      const hasMotifAnchor = Boolean(motifAnchor.anchorMidi)
-      const useLivelySprinkle = !useBaseAnchor
-      midiPitches = writeOverGuideChromatic({
-        syllables: entry.timed,
-        guide,
-        mode: modes[mode],
-        tonic: leadKey.tonic,
-        lowMidi,
-        highMidi,
-        random: useLivelySprinkle ? wrongness(`composer:mel${seedTag}:${partId}:${i}`) : () => 0.5,
-        fromMidi,
-        closes: i === lineEntries.length - 1,
-        anchorMidi: hasMotifAnchor ? motifAnchor.anchorMidi : useBaseAnchor ? baseLine : undefined,
-        anchorWeight: hasMotifAnchor ? motifAnchor.anchorWeight : useBaseAnchor ? 1.25 : 0,
-        sprinkle: useLivelySprinkle ? 0.75 : 0,
-        ceiling: effectiveCeiling,
-        leap: lp,
-        repeat: rep,
-        blue: effBlue,
-        push: psh,
-        departure: departure ?? 0,
-      })
-    }
-    writtenSectionLines.push(midiPitches)
-    fromMidi = midiPitches.at(-1)
-    for (let j = 1; j < midiPitches.length; j++) {
+    const written = writtenMap.get(entry.key)
+    const baseSyls = wordlessSyllablesFor(entry.score, entry.words)
+    const { lead: lineScore, scores } = realizeLine({
+      tuned: entry.score,
+      written,
+      mode,
+      sectionBpm: tempo,
+      leadBody: 'female',
+      harmonyVoices: choirBodies,
+      harmony,
+      harmonyRandom: wrongness(`harmony:${iteration}:${entry.key}`),
+      swing: sw,
+      rate,
+      melisma: {
+        syllables: baseSyls,
+        appetite: 0.28 * 0.9,
+        style: effBlue > 0.35 ? 'blue_climb' : 'warm_swell',
+        random: wrongness(`melisma:${iteration}:${entry.key}`),
+      },
+    })
+    const harmonized = scores.slice(1)
+
+    const linePitches = lineScore.notes.filter(([m]) => m > 0).map(([m]) => m)
+    for (let j = 1; j < linePitches.length; j++) {
       totalMoves++
-      const diff = Math.abs(midiPitches[j]! - midiPitches[j - 1]!)
+      const diff = Math.abs(linePitches[j]! - linePitches[j - 1]!)
       if (diff === 0) repeatMoves++
       if (diff >= 3 && diff <= 7) triadLeapMoves++
     }
-
-    for (const m of midiPitches) {
+    for (const m of linePitches) {
       soundingLead++
-      if (blueSet.has(((m % 12) + 12) % 12)) blueCount++
+      if (blueSet.has(((Math.round(m) % 12) + 12) % 12)) blueCount++
     }
 
-    const lineInflections =
-      bnd > 0.08
-        ? inflectMelody({ midi: midiPitches, syllables: entry.timed, guide, tonic: leadKey.tonic, bend: bnd })
-        : undefined
-    const alignedInflections: (NoteInflection | null)[] | undefined = lineInflections?.some(Boolean)
-      ? [...lineInflections, ...(entry.rest > 0 ? [null] : [])]
+    const alignedInflections = lineScore.inflections?.some(Boolean) ? lineScore.inflections : undefined
+    const alignedMelisma: boolean[] | undefined = lineScore.syllables?.some((s) => s.melisma)
+      ? (() => {
+          let si = 0
+          return lineScore.notes.map(([m]) => (m > 0 ? Boolean(lineScore.syllables![si++]?.melisma) : false))
+        })()
       : undefined
-    const lineScoreNotes: [number, number][] = entry.notes.map(([, beats], idx): [number, number] => [midiPitches[idx] ?? leadKey.tonic, beats])
-    if (entry.rest > 0) lineScoreNotes.push([0, entry.rest])
-    let lineScore: Score = { bpm: tempo, notes: lineScoreNotes, lyrics: '' }
-    if (sw > 0) lineScore = swingScore(lineScore, sw, ((tempo / 60) / 6) * 1.15)
-    const chords = chordsHeard(guide, modes[mode], { offset: entry.offset, bpm: tempo, lineBpm: tempo })
-    const harmonized = choirBodies.length
-      ? harmonizeChoir({
-          lead: lineScore,
-          leadKey,
-          frame,
-          keyOf: (body) => keyFor(body, mode),
-          voices: choirBodies,
-          harmony,
-          // Deterministic choir voicing so moving lift/tension/swing never introduces random jitter
-          random: () => 0.5,
-          chords,
-        })
-      : []
+
     leadNotes.push(...lineScore.notes)
     const lineHarmTracks: [number, number][][] = []
     harmonized.forEach((score, v) => {
@@ -1063,6 +994,7 @@ export async function buildSectionSample({
       beats: entry.beats,
       tracks: [lineScore.notes.map(([m, b]): [number, number] => [m, b]), ...lineHarmTracks],
       ...(alignedInflections ? { inflections: alignedInflections } : {}),
+      ...(alignedMelisma ? { melisma: alignedMelisma } : {}),
     })
   }
 
@@ -1118,7 +1050,7 @@ export async function buildSectionSample({
       furthest: guide.furthest,
       lower: guide.lower,
       upper: guide.upper,
-      syllables: allSyllables.length,
+      syllables: totalSyllables,
     },
     choir: {
       tempo,
@@ -1186,12 +1118,9 @@ export async function buildSectionSample({
   }
 }
 
-const wordlessBaseCache = new Map<string, ReturnType<typeof composeGuide>>()
-
 /**
  * Builds a playable, parameterized harmony/melody/choir preview for a wordless or spoken part
- * (e.g. a 4-bar transitional journey or an 8-bar instrumental section), anchored to a seeded base
- * journey so all 10 continuous sliders modify it monotonically in-place.
+ * using Studio's exact `parameterizeBridge` + `harmonizeChoir` pipeline (no Composer-only anchor distortion).
  */
 export function buildWordlessSample({
   partId,
@@ -1217,7 +1146,6 @@ export function buildWordlessSample({
   swing = 0,
   push = 0,
   seed = 0,
-  ceiling,
   singers = 'choir',
 }: {
   partId: string
@@ -1239,18 +1167,12 @@ export function buildWordlessSample({
   const psh = clamp01(push)
   const activePattern: PatternId = pattern ?? 'free'
   const activeMotif: MotifId = motif ?? 'free'
-  const hasNewHarmonic =
-    activePattern !== 'free' ||
-    (chordPace !== undefined && chordPace < 0.85) ||
-    (departure !== undefined && departure > 0) ||
-    (voicing !== undefined && voicing > 0)
 
   const leadKey = keyFor('female', mode)
   const frame = keyFor('female', mode)
-  const [low, high] = leadCompass(mode, 'female')
+  const [low, high] = compass(leadKey, 'female')
   const lowMidi = Math.max(vocalRange.female[0], degreeToMidi(low, leadKey))
   const highMidi = Math.min(vocalRange.female[1], degreeToMidi(high, leadKey))
-  const effectiveCeiling = ceiling !== undefined && Number.isFinite(ceiling) ? Math.max(0, Math.min(6, ceiling)) : 2
 
   const form = seed % 2 === 1 ? 'walk' : 'foreshadow'
   const baseNotes = journey({
@@ -1262,56 +1184,29 @@ export function buildWordlessSample({
     form,
   })
 
-  const baseKey = `${partId}|${beats}|${mode}|${ending}|${tempo}|${seed}`
-  const seedTag = seed ? `:${seed}` : ''
-  let baseGuide = wordlessBaseCache.get(baseKey)
-  if (!baseGuide) {
-    baseGuide = parameterizeBridge({
-      baseNotes,
-      bpm: tempo,
-      mode: modes[mode],
-      tonic: leadKey.tonic,
-      lowMidi,
-      highMidi,
-      ending,
-      progression: roaming,
-      random: wrongness(`composer:wordless${seedTag}`),
-    }).guide
-    wordlessBaseCache.set(baseKey, baseGuide)
-    while (wordlessBaseCache.size > MAX_BASE_CACHE) {
-      const oldest = wordlessBaseCache.keys().next().value
-      if (oldest !== undefined) wordlessBaseCache.delete(oldest)
-    }
-  }
-
-  const allZero = !hasNewHarmonic && rep === 0 && bnd === 0 && cl === 0 && gr === 0 && col === 0 && bo === 0 && lp === 0 && bl === 0 && sw === 0 && psh === 0
-  const parameterized = allZero
-    ? { notes: baseNotes.map(([m, b]): [number, number] => [m, b]), straightNotes: baseNotes.map(([m, b]): [number, number] => [m, b]), guide: baseGuide, timed: [] }
-    : parameterizeBridge({
-        baseNotes,
-        bpm: tempo,
-        mode: modes[mode],
-        tonic: leadKey.tonic,
-        lowMidi,
-        highMidi,
-        ending,
-        previousGuide: baseGuide,
-        progression: {
-          ...roaming,
-          clarity: cl,
-          grounding: gr,
-          color: col,
-          ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
-          ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
-          ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
-          ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
-          pull: 1.8 * (1 - 0.55 * cl),
-          temperature: 0.12,
-        },
-        melody: { bounce: bo, leap: lp, blue: Math.max(bl, bnd), swing: sw, push: psh },
-        random: wrongness(`composer:wordless${seedTag}`),
-        minSwingBeats: ((tempo / 60) / 6) * 1.15,
-      })
+  const iteration = BigInt(Math.max(1, seed + 1))
+  const parameterized = parameterizeBridge({
+    baseNotes,
+    bpm: tempo,
+    mode: modes[mode],
+    tonic: leadKey.tonic,
+    lowMidi,
+    highMidi,
+    ending,
+    progression: {
+      ...roaming,
+      clarity: cl,
+      grounding: gr,
+      color: col,
+      ...(activePattern !== 'free' ? { pattern: activePattern } : {}),
+      ...(chordPace !== undefined ? { chordPace: clamp01(chordPace) } : {}),
+      ...(departure !== undefined ? { departure: clamp01(departure) } : {}),
+      ...(voicing !== undefined ? { voicing: clamp01(voicing) } : {}),
+    },
+    melody: { bounce: bo, leap: lp, repeat: rep, blue: Math.max(bl, bnd), swing: sw, push: psh },
+    random: wrongness(`wordless:${iteration}:${partId}`),
+    minSwingBeats: ((tempo / 60) / 6) * 1.02,
+  })
 
   const guide = parameterized.guide
   const leadNotes = parameterized.notes
@@ -1345,7 +1240,7 @@ export function buildWordlessSample({
         keyOf: (body) => keyFor(body, mode),
         voices: choirBodies,
         harmony,
-        random: () => 0.5,
+        random: wrongness(`harmony:${iteration}:wordless:${partId}`),
         chords,
       })
     : []

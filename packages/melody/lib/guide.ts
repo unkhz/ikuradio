@@ -31,6 +31,7 @@ import {
   type PatternId,
   type SectionRole,
 } from './patterns.js'
+import { coupledGumbel, coupledUniform, forkWrongness, seedOf } from './wrongness.js'
 
 /** How often the guide moves, at most, in beats. */
 export const guideStep = 2
@@ -438,16 +439,31 @@ export function chordPath(
       }),
     )
   }
-  // backward: sample the path from the end
-  const pick = (weights: number[]) => {
+  // backward: sample the path from the end (exact-distribution Gumbel-Max when seeded via wrongness)
+  const baseSeed = seedOf(random)
+  const pick = (step: number, weights: number[]) => {
+    if (baseSeed !== undefined) {
+      let bestR = -1
+      let bestScore = -Infinity
+      for (let r = 0; r < weights.length; r++) {
+        const w = weights[r]!
+        if (w <= 0) continue
+        const score = Math.log(w) + coupledGumbel(baseSeed, step, r)
+        if (score > bestScore) {
+          bestScore = score
+          bestR = r
+        }
+      }
+      if (bestR >= 0) return bestR
+    }
     const total = weights.reduce((a, b) => a + b, 0)
     let left = random() * total
     for (const [r, w] of weights.entries()) if ((left -= w) <= 0 && w > 0) return r
     return weights.findLastIndex((w) => w > 0)
   }
   const roots = new Array<number>(count)
-  roots[count - 1] = pick(forward[count - 1]!)
-  for (let i = count - 2; i >= 0; i--) roots[i] = pick(forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity, color, mode))))
+  roots[count - 1] = pick(count - 1, forward[count - 1]!)
+  for (let i = count - 2; i >= 0; i--) roots[i] = pick(i, forward[i]!.map((f, q) => f * weight(moveCost(q, roots[i + 1]!, clarity, color, mode))))
   return roots
 }
 
@@ -477,6 +493,7 @@ export function counterpoint(
   grounding = 0,
 ): { bass: number[]; upper: number[] } {
   const g = clamp01(grounding)
+  const baseSeed = seedOf(random)
   const key: Key = { tonic: frameTonic, mode }
   const midi = (d: number) => degreeToMidi(d, key)
   const last = roots.length - 1
@@ -504,7 +521,8 @@ export function counterpoint(
         if (i === last && inversion !== 0) cost += 5
         if (i === last && ending === 'full' && classOf(upper) !== 0) cost += 5
         if (ending === 'full' && i === last - 1 && inversion !== 0) cost += 2
-        found.push({ bass, upper, cost: cost + random() * 0.05 })
+        const jitter = baseSeed !== undefined ? coupledUniform(baseSeed, i, `${bass},${upper}`) : random()
+        found.push({ bass, upper, cost: cost + jitter * 0.05 })
       }
     }
     return found
@@ -674,6 +692,11 @@ export function composeGuide({
     mode.length !== 7
 
   const grounding = clamp01(progression?.grounding)
+  const chordsRandom = forkWrongness(random, 'chords')
+  const departureRandom = forkWrongness(random, 'departure')
+  const voicingRandom = forkWrongness(random, 'voicing')
+  const pivotRandom = forkWrongness(random, 'pivot')
+  const counterpointRandom = forkWrongness(random, 'counterpoint')
   if (isChromatic) {
     let specs
     let counterpointColor = color
@@ -702,16 +725,16 @@ export function composeGuide({
           voicing: effectiveVoicing,
           role,
           chromaticFlavor: progression?.chromatic ?? 'approach',
-          random,
+          random: chordsRandom,
         })
       } else {
         specs =
           progression?.style === 'chromatic'
-            ? chromaticSteps(spans.length, ending, mode, random, progression.chromatic ?? 'approach')
+            ? chromaticSteps(spans.length, ending, mode, chordsRandom, progression.chromatic ?? 'approach')
             : progression?.style === 'tonicize'
-              ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
+              ? tonicizedSteps(spans.length, ending, mode, chordsRandom, progression.target)
               : diatonicToChromaticSpecs(
-                  chordPath(spans.length, ending, random, {
+                  chordPath(spans.length, ending, chordsRandom, {
                     departure,
                     previous: previous?.chords.map(({ root }) => root),
                     mode: hMode,
@@ -728,27 +751,27 @@ export function composeGuide({
           mode,
           departure: effectiveDeparture,
           ending: needsPivot ? 'half' : ending,
-          random,
+          random: departureRandom,
         })
-        specs = applyVoicing(specs, { mode, voicing: effectiveVoicing, pattern: 'free', random })
+        specs = applyVoicing(specs, { mode, voicing: effectiveVoicing, pattern: 'free', random: voicingRandom })
       }
       if (shift !== 0) specs = shiftChords(specs, shift)
-      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
+      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, pivotRandom)
     } else {
       specs =
         progression?.style === 'chromatic'
-          ? chromaticSteps(spans.length, ending, mode, random, progression.chromatic ?? 'approach')
+          ? chromaticSteps(spans.length, ending, mode, chordsRandom, progression.chromatic ?? 'approach')
           : progression?.style === 'tonicize'
-            ? tonicizedSteps(spans.length, ending, mode, random, progression.target)
+            ? tonicizedSteps(spans.length, ending, mode, chordsRandom, progression.target)
             : diatonicToChromaticSpecs(
-                chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode: hMode, progression }),
+                chordPath(spans.length, ending, chordsRandom, { departure, previous: previous?.chords.map(({ root }) => root), mode: hMode, progression }),
                 mode,
               )
       if (shift !== 0) specs = shiftChords(specs, shift)
-      if (color > 0) specs = colorizeSpecs(specs, { mode, color, clarity, ending: needsPivot ? 'half' : ending, random })
-      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, random)
+      if (color > 0) specs = colorizeSpecs(specs, { mode, color, clarity, ending: needsPivot ? 'half' : ending, random: voicingRandom })
+      if (needsPivot) specs = applyModulationPivot(specs, shift, nextShift!, pivotRandom)
     }
-    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, random, grounding, counterpointColor)
+    const { bass, upper, lead } = chromaticCounterpoint(specs, needsPivot ? 'half' : ending, counterpointRandom, grounding, counterpointColor)
     const chords: GuideChord[] = spans.map((span, i) => {
       const spec = specs[i]!
       const root = nearestScaleDegree(spec.semitone, hMode)
@@ -776,8 +799,8 @@ export function composeGuide({
     return { beats, chords, lower, upper: upperNotes, furthest }
   }
 
-  const roots = chordPath(spans.length, ending, random, { departure, previous: previous?.chords.map(({ root }) => root), mode, progression })
-  const { bass, upper } = counterpoint(roots, ending, mode, random, grounding)
+  const roots = chordPath(spans.length, ending, chordsRandom, { departure, previous: previous?.chords.map(({ root }) => root), mode, progression })
+  const { bass, upper } = counterpoint(roots, ending, mode, counterpointRandom, grounding)
   const chords: GuideChord[] = spans.map((span, i) => ({
     ...span,
     root: roots[i]!,

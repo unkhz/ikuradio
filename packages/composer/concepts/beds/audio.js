@@ -15,28 +15,28 @@ const choirPlayer = (() => {
       label: 'Soprano (female)',
       body: 'female',
       vowel: 'aa',
-      throat: { body: { female: 1.0, child: 0.0 }, pressure: 8.9, tension: 0.54, brightness: 0.56, epilarynx: 0.16, breathiness: 0.14, vibrato: 22, vibratoRate: 5.7, drift: 1.8, glide: 0.022 },
+      throat: { body: { female: 1.0, child: 0.0 }, pressure: 7.8, tension: 0.48, brightness: 0.28, epilarynx: 0.14, breathiness: 0.16, vibrato: 22, vibratoRate: 5.7, drift: 2.2, glide: 0.022 },
     },
     {
       id: 'alto',
       label: 'Warm alto',
       body: 'female',
       vowel: 'oo',
-      throat: { body: { female: 0.78, child: 0.0 }, pressure: 8.7, tension: 0.50, brightness: 0.42, epilarynx: 0.12, breathiness: 0.16, vibrato: 20, vibratoRate: 5.4, drift: 1.8, glide: 0.024 },
+      throat: { body: { female: 0.78, child: 0.0 }, pressure: 7.7, tension: 0.46, brightness: 0.24, epilarynx: 0.12, breathiness: 0.18, vibrato: 20, vibratoRate: 5.4, drift: 2.2, glide: 0.024 },
     },
     {
       id: 'baritone',
       label: 'Baritone (male)',
       body: 'male',
       vowel: 'oo',
-      throat: { body: { female: 0.0, child: 0.0 }, pressure: 9.0, tension: 0.54, brightness: 0.48, epilarynx: 0.14, breathiness: 0.14, vibrato: 22, vibratoRate: 5.5, drift: 1.8, glide: 0.024 },
+      throat: { body: { female: 0.0, child: 0.0 }, pressure: 7.9, tension: 0.48, brightness: 0.26, epilarynx: 0.12, breathiness: 0.16, vibrato: 22, vibratoRate: 5.5, drift: 2.2, glide: 0.024 },
     },
     {
       id: 'treble',
       label: 'Treble (child)',
       body: 'child',
       vowel: 'aa',
-      throat: { body: { female: 0.0, child: 1.0 }, pressure: 8.6, tension: 0.50, brightness: 0.60, epilarynx: 0.14, breathiness: 0.14, vibrato: 18, vibratoRate: 5.9, drift: 1.6, glide: 0.020 },
+      throat: { body: { female: 0.0, child: 1.0 }, pressure: 7.6, tension: 0.46, brightness: 0.30, epilarynx: 0.12, breathiness: 0.16, vibrato: 18, vibratoRate: 5.9, drift: 2.0, glide: 0.020 },
     },
   ]
 
@@ -65,6 +65,8 @@ const choirPlayer = (() => {
   let ctx = null
   let reverb = null
   let poolPromise = null
+  let choirEnginePromise = null
+  let choirEngine = null
   let workers = []
   let idleWorkers = []
   const queue = []
@@ -74,7 +76,16 @@ const choirPlayer = (() => {
   let active = null
 
   const midiToHz = (midi) => 440 * Math.pow(2, (midi - 69) / 12)
-  const humText = (vowel, count) => Array.from({ length: count }, () => vowel).join(' ')
+
+  function ensureChoirEngine() {
+    if (!choirEnginePromise) {
+      choirEnginePromise = import('/throat/choir.js').then((mod) => {
+        choirEngine = mod
+        return mod
+      })
+    }
+    return choirEnginePromise
+  }
 
   function ensureAudio() {
     if (!ctx) {
@@ -212,106 +223,109 @@ const choirPlayer = (() => {
   }
 
   function throatForVoice(baseThroat, { purePitch, forceSteady = false }) {
+    const safe = choirEngine ? choirEngine.safeThroat : (x) => x
     if (forceSteady || purePitch) {
-      return {
+      return safe({
         ...baseThroat,
         vibrato: 0,
         drift: 0,
         roughness: 0,
-        breathiness: Math.min(baseThroat.breathiness ?? 0.08, 0.06),
+        breathiness: Math.min(baseThroat.breathiness ?? 0.14, 0.14),
         glide: 0.012,
-      }
+      })
     }
-    return { ...baseThroat }
+    return safe({ ...baseThroat })
   }
 
   function baseThroatOfBody(body) {
     if (body === 'male') {
-      return { body: { female: 0.0, child: 0.0 }, pressure: 8.8, tension: 0.52, brightness: 0.46, epilarynx: 0.12, breathiness: 0.14, vibrato: 18, vibratoRate: 5.5, drift: 1.6, glide: 0.022 }
+      return { body: { female: 0.0, child: 0.0 }, pressure: 7.8, tension: 0.48, brightness: 0.25, epilarynx: 0.12, breathiness: 0.16, vibrato: 18, vibratoRate: 5.5, drift: 2.0, glide: 0.022 }
     }
     if (body === 'child') {
-      return { body: { female: 0.0, child: 1.0 }, pressure: 8.5, tension: 0.50, brightness: 0.56, epilarynx: 0.12, breathiness: 0.14, vibrato: 16, vibratoRate: 5.8, drift: 1.5, glide: 0.020 }
+      return { body: { female: 0.0, child: 1.0 }, pressure: 7.5, tension: 0.46, brightness: 0.29, epilarynx: 0.12, breathiness: 0.16, vibrato: 16, vibratoRate: 5.8, drift: 1.9, glide: 0.020 }
     }
-    return { body: { female: 1.0, child: 0.0 }, pressure: 8.6, tension: 0.52, brightness: 0.52, epilarynx: 0.14, breathiness: 0.14, vibrato: 18, vibratoRate: 5.6, drift: 1.6, glide: 0.022 }
+    return { body: { female: 1.0, child: 0.0 }, pressure: 7.6, tension: 0.48, brightness: 0.27, epilarynx: 0.14, breathiness: 0.16, vibrato: 18, vibratoRate: 5.6, drift: 2.0, glide: 0.022 }
   }
 
   const VOWEL_IPA = { aa: 'ɑ', oo: 'o', uu: 'u' }
 
-  function inflectionBendsFor(tag, bend, durSec) {
-    const b = Math.max(0, Math.min(1, Number.isFinite(bend) ? bend : 0))
-    if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
-    const scale = 0.35 + 0.65 * b
-    const r2 = (x) => Math.round(x * 100) / 100
-    if (tag === 'scoop-3') {
-      const lift = Math.round(0.45 * scale * 1000) / 1000
-      return { midiDelta: lift, pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -r2(0.55 + 1.05 * b) }] }
-    }
-    if (tag === 'cry-b5') {
-      return {
-        midiDelta: Math.round(0.12 * scale * 1000) / 1000,
-        pitch:
-          durSec >= 0.3
-            ? [
-                { at: 'start', len: 0.3, max: 0.16, st: r2(0.35 + 0.55 * b) },
-                { at: 'end', len: 0.44, max: 0.32, st: -r2(0.6 + 1.05 * b) },
-              ]
-            : [{ at: 'end', len: 0.48, max: 0.2, st: -r2(0.45 + 0.85 * b) }],
-      }
-    }
-    if (tag === 'fall-b7') {
-      return { midiDelta: 0, pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -r2(0.55 + 1.35 * b) }] }
-    }
-    if (tag === 'slide-home') {
-      return { midiDelta: 0, pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -r2(0.55 + 1.15 * b) }] }
-    }
-    return { midiDelta: 0, pitch: [] }
-  }
-
-  function makeTake(notes, bpm, vowel, throat, { inflections = null, bend = 0, purePitch = false } = {}) {
-    const sounding = notes.filter(([m]) => m > 0).length
-    if (!sounding) return null
-    const useInflections = !purePitch && Array.isArray(inflections) && inflections.some(Boolean) && bend > 0.08
-    if (!useInflections) {
-      return {
-        bpm,
-        lang: 'fi',
-        lyrics: humText(vowel, sounding),
-        notes,
-        t0: T0,
-        ...throat,
-      }
-    }
-    const secPerBeat = 60 / (bpm || 90)
+  function buildWordlessSyllables(notes, vowel, melisma = null) {
     const ipa = VOWEL_IPA[vowel] ?? 'ɑ'
-    const outNotes = []
     const syllables = []
     for (let i = 0; i < notes.length; i++) {
-      const [m, b] = notes[i]
-      if (m <= 0) {
-        outNotes.push([0, b])
-        continue
-      }
+      const [m] = notes[i]
+      if (m <= 0) continue
+      const isMel = Boolean(melisma?.[i])
       const nextIsRest = i + 1 >= notes.length || notes[i + 1][0] <= 0
-      const inf = inflectionBendsFor(inflections[i], bend, b * secPerBeat)
-      outNotes.push([Math.round((m + inf.midiDelta) * 1000) / 1000, b])
+      const nextIsMel = !nextIsRest && Boolean(melisma?.[i + 1])
       syllables.push({
-        text: vowel,
+        text: isMel ? '~' : vowel,
         onset: [],
-        nucleus: { ipa, stress: 1 },
+        nucleus: { ipa, stress: isMel ? 0 : 1 },
         coda: [],
-        wordEnd: true,
-        phraseEnd: nextIsRest,
-        ...(inf.pitch.length ? { pitch: inf.pitch } : {}),
+        ...(isMel ? { melisma: true } : {}),
+        wordEnd: !nextIsMel,
+        phraseEnd: nextIsRest && !nextIsMel,
       })
     }
+    return syllables
+  }
+
+  function livePlanFor(body, voiceIndex, seed, phraseSeed, bend) {
+    if (!choirEngine) return null
+    const profile = choirEngine.defaultSingerFor(body)
+    const st = profile.style ?? {}
+    const bluesiness = Math.max(0.25, Math.min(1, Number.isFinite(bend) ? bend : 0))
     return {
+      seed,
+      phraseSeed,
+      voice: voiceIndex,
+      intensity: 0.9,
+      bluesiness,
+      centerCents: st.tuningBias ?? 0,
+      pitchScatter: st.pitchScatter ?? 2.8,
+      leapBias: st.leapBias ?? 0,
+      overtoneBias: st.overtoneBias ?? 0,
+      rubato: st.rubato ?? 0.65,
+      lean: st.lean ?? 0.65,
+      scoopRate: st.scoopRate ?? 0.4,
+      scoopDepth: st.scoopDepth ?? 0.85,
+      scoopFromAbove: st.scoopFromAbove ?? 0.15,
+      falloffRate: st.falloffRate ?? 0.35,
+      falloffDepth: st.falloffDepth ?? 0.8,
+      upwardTurnRate: st.upwardTurnRate ?? 0.2,
+      midDipRate: st.midDipRate ?? 0.2,
+      melismaRate: st.melismaRate ?? 0.28,
+      melismaStyle: st.melismaStyle ?? (bluesiness >= 0.48 ? 'blue_climb' : 'warm_swell'),
+      liveVariance: st.liveVariance ?? 0.85,
+      effort: {},
+    }
+  }
+
+  function makeTake(
+    notes,
+    bpm,
+    vowel,
+    throat,
+    { body = 'female', voiceIndex = 0, inflections = null, melisma = null, bend = 0, purePitch = false, forceSteady = false, seed = 'live', phraseSeed = 'phrase' } = {},
+  ) {
+    const sounding = notes.filter(([m]) => m > 0).length
+    if (!sounding) return null
+    const syllables = buildWordlessSyllables(notes, vowel, melisma)
+    const baseTake = {
       bpm,
       lyrics: '',
       syllables,
-      notes: outNotes,
+      notes: notes.map(([m, b]) => [m, b]),
       t0: T0,
+      ...(Array.isArray(inflections) && inflections.some(Boolean) && bend > 0.08 ? { inflections, bend } : {}),
       ...throat,
     }
+    if (purePitch || forceSteady || !choirEngine) {
+      return choirEngine ? choirEngine.safeThroat(baseTake) : baseTake
+    }
+    const plan = livePlanFor(body, voiceIndex, seed, phraseSeed, bend)
+    return choirEngine.performTake(baseTake, plan, syllables)
   }
 
   /** Slices a [midi, beats][] track cleanly onto [fromBeat, toBeat], preserving leading silence. */
@@ -548,18 +562,26 @@ const choirPlayer = (() => {
 
     const needsChimera = settings.leadOn || settings.choirOn || (settings.guideOn && guidePreset.kind === 'chimera')
     try {
+      await ensureChoirEngine()
+      if (session.cancelled) return
       if (needsChimera) {
         await ensurePool(callbacks.onStatus)
         if (session.cancelled) return
       }
 
-      const buildLineJobs = (line) => {
+      const buildLineJobs = (line, lineIdx) => {
         const jobs = []
+        const phraseSeed = `${choir.params?.seed ?? 0}:${choir.part ?? 'part'}:${lineIdx}`
         if (settings.leadOn && line.tracks[0]) {
           const take = makeTake(line.tracks[0], bpm, leadPreset.vowel, throatForVoice(leadPreset.throat, { purePitch: settings.purePitch }), {
+            body: leadPreset.body,
+            voiceIndex: 0,
             inflections: line.inflections ?? null,
+            melisma: line.melisma ?? null,
             bend: choir.bend ?? 0,
             purePitch: settings.purePitch,
+            seed: `${phraseSeed}:lead`,
+            phraseSeed,
           })
           if (take) jobs.push({ stem: 'lead', body: leadPreset.body, pan: 0, vol: 0.72, take })
         }
@@ -567,15 +589,29 @@ const choirPlayer = (() => {
           for (let h = 1; h < line.tracks.length; h++) {
             const composedBody = choir.voices[h]?.body ?? (h === 1 ? 'child' : 'male')
             const body = choirPreset.bodies ? choirPreset.bodies[h - 1] ?? composedBody : composedBody
-            const take = makeTake(line.tracks[h], bpm, choirPreset.vowel, throatForVoice(baseThroatOfBody(body), { purePitch: settings.purePitch }))
+            const take = makeTake(line.tracks[h], bpm, choirPreset.vowel, throatForVoice(baseThroatOfBody(body), { purePitch: settings.purePitch }), {
+              body,
+              voiceIndex: h,
+              melisma: line.melisma ?? null,
+              bend: choir.bend ?? 0,
+              purePitch: settings.purePitch,
+              seed: `${phraseSeed}:h${h}`,
+              phraseSeed,
+            })
             if (take) jobs.push({ stem: 'choir', body, pan: h === 1 ? -0.42 : 0.42, vol: 0.46, take })
           }
         }
         if (settings.guideOn && guidePreset.kind === 'chimera' && choir.guideVoices) {
           const lowerSlice = sliceNotes(choir.guideVoices.lower, line.offset, line.offset + line.beats)
           const upperSlice = sliceNotes(choir.guideVoices.upper, line.offset, line.offset + line.beats)
-          const lowTake = makeTake(lowerSlice, bpm, guidePreset.vowel, throatForVoice(baseThroatOfBody('male'), { purePitch: true, forceSteady: true }))
-          const upTake = makeTake(upperSlice, bpm, guidePreset.vowel, throatForVoice(baseThroatOfBody('female'), { purePitch: true, forceSteady: true }))
+          const lowTake = makeTake(lowerSlice, bpm, guidePreset.vowel, throatForVoice(baseThroatOfBody('male'), { purePitch: true, forceSteady: true }), {
+            body: 'male',
+            forceSteady: true,
+          })
+          const upTake = makeTake(upperSlice, bpm, guidePreset.vowel, throatForVoice(baseThroatOfBody('female'), { purePitch: true, forceSteady: true }), {
+            body: 'female',
+            forceSteady: true,
+          })
           if (lowTake) jobs.push({ stem: 'guide', body: 'male', pan: -0.18, vol: 0.34, take: lowTake })
           if (upTake) jobs.push({ stem: 'guide', body: 'female', pan: 0.18, vol: 0.28, take: upTake })
         }
@@ -584,7 +620,7 @@ const choirPlayer = (() => {
 
       const renderLine = async (lineIdx, playingAlready) => {
         const line = lines[lineIdx]
-        const jobs = buildLineJobs(line)
+        const jobs = buildLineJobs(line, lineIdx)
         let done = 0
         const prefix = playingAlready ? 'Playing · rendering' : 'Singing'
         if (jobs.length) {

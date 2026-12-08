@@ -187,6 +187,8 @@ export function decorateMelismas({
 
   const outNotes: [number, number][] = []
   const outSyls: PhonemeSyllable[] = []
+  const hasInflections = Array.isArray(score.inflections) && score.inflections.length === score.notes.length
+  const outInflections = hasInflections ? ([] as (NonNullable<Score['inflections']>[number])[]) : undefined
   let melismasUsed = 0
   let prevWasMelisma = false
   let atBeats = 0
@@ -196,6 +198,7 @@ export function decorateMelismas({
     const [midi, beats] = score.notes[i]!
     if (midi <= 0) {
       outNotes.push([midi, beats])
+      if (outInflections) outInflections.push(score.inflections![i] ?? null)
       atBeats += beats
       continue
     }
@@ -231,6 +234,7 @@ export function decorateMelismas({
     if (!eligible || rPick >= clamp(effectiveAppetite * weight, 0, 0.9)) {
       outNotes.push([midi, beats])
       outSyls.push(syl)
+      if (outInflections) outInflections.push(score.inflections![i] ?? null)
       prevWasMelisma = false
       atBeats += beats
       continue
@@ -322,6 +326,7 @@ export function decorateMelismas({
     if (!chosen || !slices) {
       outNotes.push([midi, beats])
       outSyls.push(syl)
+      if (outInflections) outInflections.push(score.inflections![i] ?? null)
       prevWasMelisma = false
       atBeats += beats
       continue
@@ -330,6 +335,7 @@ export function decorateMelismas({
     // Emit parent syllable (retaining onset, nucleus, and coda for Chimera) + melisma continuations
     for (let m = 0; m < chosen.length; m++) {
       outNotes.push([chosen[m]!, slices[m]!])
+      if (outInflections) outInflections.push(null)
       if (m === 0) {
         outSyls.push({
           ...syl,
@@ -358,5 +364,6 @@ export function decorateMelismas({
     ...score,
     notes: outNotes,
     syllables: outSyls,
+    ...(outInflections ? { inflections: outInflections } : {}),
   }
 }

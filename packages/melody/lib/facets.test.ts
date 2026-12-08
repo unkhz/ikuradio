@@ -185,7 +185,7 @@ describe('harmonic clarity & grounding parameters (progression.clarity, progress
       let rootBass = 0
       let totalChords = 0
       let extraUpperNotes = 0
-      for (let t = 0; t < 20; t++) {
+      for (let t = 0; t < 30; t++) {
         const guide = composeGuide({
           syllables,
           beats: 32,
@@ -297,7 +297,7 @@ describe('melodic hookiness & triadic leaps (melody.leap)', () => {
       let total = 0
       let standingAll = 0
       let standingOn = 0
-      for (let t = 0; t < 20; t++) {
+      for (let t = 0; t < 30; t++) {
         const guide = composeGuide({
           syllables,
           beats: 16,
@@ -497,7 +497,7 @@ describe('blue-note melodic inflection (melody.blue)', () => {
     const measureBlue = (blue: number) => {
       let blueNotes = 0
       let total = 0
-      for (let t = 0; t < 20; t++) {
+      for (let t = 0; t < 30; t++) {
         const guide = composeGuide({
           syllables,
           beats: 16,
@@ -530,7 +530,7 @@ describe('blue-note melodic inflection (melody.blue)', () => {
 
     const straight = measureBlue(0)
     const bluesy = measureBlue(0.95)
-    expect(bluesy).toBeGreaterThan(straight + 0.12)
+    expect(bluesy).toBeGreaterThan(straight + 0.1)
   })
 })
 

@@ -14,6 +14,7 @@
 
 import type { ChordExtension, ChordFunction, ChordQuality, Ending, GuideChord, Progression, TwoVoiceGuide } from './guide.js'
 import { degreeToMidi, harmonyModeOf, modeHomeQuality, type Key } from './scale.js'
+import { coupledUniform, seedOf } from './wrongness.js'
 
 /** The shared frame tonic used by guides and harmonizers (A3 = MIDI 57). */
 export const frameTonic = 57
@@ -666,6 +667,7 @@ export function chromaticCounterpoint(
 ): { bass: number[]; upper: number[]; lead: (number | undefined)[] } {
   const g = Math.max(0, Math.min(1, Number.isFinite(grounding) ? grounding : 0))
   const col = Math.max(0, Math.min(1, Number.isFinite(color) ? color : 0))
+  const baseSeed = seedOf(random)
   const last = specs.length - 1
   type Pair = { bass: number; upper: number; cost: number }
   const pairs = (i: number): Pair[] => {
@@ -712,7 +714,8 @@ export function chromaticCounterpoint(
         if (col > 0 && (uIdx === 1 || uIdx === 3)) cost -= 0.35 * col
         // On a key-arrival chord, reward the characteristic third (index 1) or tonic in the upper voice
         if (spec.grounded && i > 0 && uClass === tones[1]) cost -= 0.4
-        found.push({ bass, upper, cost: cost + random() * 0.05 })
+        const jitter = baseSeed !== undefined ? coupledUniform(baseSeed, i, `${bass},${upper}`) : random()
+        found.push({ bass, upper, cost: cost + jitter * 0.05 })
       }
     }
     if (!found.length) {

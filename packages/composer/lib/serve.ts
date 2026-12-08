@@ -185,6 +185,12 @@ export function composer({ partsHome, arrangementsDir = arrangementsHome, concep
     if (url.pathname === '/throat/throat.js') {
       return file(join(uiPublicHome, 'throat.js'))
     }
+    if (url.pathname === '/throat/choir.js') {
+      return file(join(uiPublicHome, 'choir.js'))
+    }
+    if (url.pathname === '/throat/roster.js') {
+      return file(join(uiPublicHome, 'roster.js'))
+    }
 
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
     if (/^[a-z0-9.-]+$/.test(name) && typeOf(name)) return file(join(publicHome, name))

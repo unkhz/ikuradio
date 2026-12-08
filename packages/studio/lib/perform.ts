@@ -14,19 +14,19 @@ import {
   breatheSparse,
   buildHypeScore,
   chordsHeard,
-  decorateMelismas,
   flowVariantOf,
   harmonizeChoir,
+  hasMelismaCandidate,
   keyFor,
   modes,
   nearestDegree,
   parameterizeBridge,
+  realizeLine,
   scoreFlowLine,
   scoreSeconds,
   setBridge,
   setLine,
   shapePhrases,
-  swingScore,
   vocalRange,
   wrongness,
   type ChordSource,
@@ -470,7 +470,7 @@ export async function perform(
     if (hasBridgeParams) {
       const leadKey = keyFor(lead.body, bridgeMode)
       const [lowMidi, highMidi] = vocalRange[lead.body]
-      const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.15 : 0
+      const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.02 : 0
       const parameterized = parameterizeBridge({
         baseNotes: led.notes,
         bpm: bridgeBpm,
@@ -659,42 +659,45 @@ export async function perform(
     const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
     const sectionMode: ModeName = written?.mode ?? mood.character.mode
     const leadKey = keyFor(voices[0]!.body, sectionMode)
-    // written over its guide, the lead sings the writer's pitches (exact MIDI + inflections when chromatic/bent) to the tune's rhythm
-    let led = written
+    const preLed = written
       ? written.midi
         ? sungMidi(tuned, written.midi, written.inflections, written.bend)
         : sungAs(tuned, written.degrees, leadKey)
       : tuned
-    // written over its guide, the choir hears the guide's chords too, and leans on them
-    const chords = written
-      ? chordsHeard(written.guide, modes[sectionMode], { offset: written.offset, bpm, lineBpm: led.bpm })
-      : undefined
-    // on lines with long held vowels, let the lead carry single syllables across multi-note melodic melismas
-    if (!hummed && led.notes.some(([m, b]) => m > 0 && b >= 1.25 && (b * 60) / led.bpm >= 0.72)) {
+    let melismaOpt:
+      | {
+          syllables: NonNullable<Score['syllables']>
+          appetite: number
+          style?: string
+          random: () => number
+        }
+      | undefined
+    if (!hummed && hasMelismaCandidate(preLed)) {
       const leadProfile = resolveSinger(voices[0])
-      const baseSyls = led.syllables ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
-      if (baseSyls && baseSyls.length === led.notes.filter(([m]) => m > 0).length) {
-        led = decorateMelismas({
-          score: led,
+      const baseSyls = preLed.syllables ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
+      if (baseSyls && baseSyls.length === preLed.notes.filter(([m]) => m > 0).length) {
+        melismaOpt = {
           syllables: baseSyls,
-          key: leadKey,
-          chords,
-          rate,
           appetite: leadProfile.style.melismaRate * 0.9,
           style: leadProfile.style.melismaStyle,
-          range: vocalRange[voices[0]!.body],
           random: wrongness(`melisma:${iteration}:${key}`),
-        })
+        }
       }
     }
-    // Apply continuous eighth-note swing before choir harmonization so lead and choir share the exact swing pocket
-    const effectiveSwing = melody?.swing ?? 0
-    if (effectiveSwing > 0) {
-      const minSwingBeats = rate > 0 ? ((led.bpm / 60) / rate) * 1.02 : 0
-      led = swingScore(led, effectiveSwing, minSwingBeats)
-    }
+    const { scores } = realizeLine({
+      tuned,
+      written,
+      mode: mood.character.mode,
+      sectionBpm: bpm,
+      leadBody: voices[0]!.body,
+      harmonyVoices: voices.slice(1),
+      harmony: settings.harmony,
+      harmonyRandom: wrongness(`harmony:${song.number}:${key}`),
+      swing: melody?.swing ?? 0,
+      rate,
+      melisma: melismaOpt,
+    })
     const effectiveBlue = Math.max(melody?.blue ?? 0, melody?.bend ?? 0)
-    const scores = choirOf(led, voices, key, chords, sectionMode)
     const takes = voices.map((singer, v) => {
       const score = scores[v]!
       const roleTone = v === 0 ? settings.voice?.lead : settings.voice?.harmony

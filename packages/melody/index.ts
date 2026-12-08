@@ -38,7 +38,7 @@ export {
 }
 export { firstTune, evolve, step, variations, type Development } from './lib/variation.js'
 export type { Tune } from './lib/variation.js'
-export { wrongness } from './lib/wrongness.js'
+export { coupledGumbel, coupledUniform, forkWrongness, seedOf, wrongness } from './lib/wrongness.js'
 export { guideStep, slowPhrase, slowSection } from './lib/guide.js'
 export { bridgeForm, journey, opening, parameterizeBridge, walkingDistance, type BridgeForm, type Pitches } from './lib/bridge.js'
 export { atonal, pitchNames, rowName, toneRow } from './lib/atonal.js'
@@ -109,6 +109,22 @@ export {
   type NoteInflection,
   type PitchBend,
 } from './lib/motifs.js'
+export {
+  compass,
+  hasMelismaCandidate,
+  longestRun,
+  realizeLine,
+  standingOnChord,
+  sungAs,
+  sungMidi,
+  timedScoreLine,
+  writeSections,
+  type Fitted,
+  type SectionMelody,
+  type SectionProgression,
+  type Unwritten,
+  type Written,
+} from './lib/sections.js'
 export { bluePitchClasses, standing, unfamiliarVerse, writeOverGuide, writeOverGuideChromatic, writerCosts } from './lib/writer.js'
 export {
   harmonizeChoir,

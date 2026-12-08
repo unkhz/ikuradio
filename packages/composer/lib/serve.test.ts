@@ -182,6 +182,14 @@ describe('Chimera throat assets for the audio bench', () => {
     expect(loader.status).toBe(200)
     expect(loader.headers.get('content-type')).toContain('text/javascript')
 
+    const choir = await get(answer, '/throat/choir.js')
+    expect(choir.status).toBe(200)
+    expect(choir.headers.get('content-type')).toContain('text/javascript')
+
+    const roster = await get(answer, '/throat/roster.js')
+    expect(roster.status).toBe(200)
+    expect(roster.headers.get('content-type')).toContain('text/javascript')
+
     const worker = await get(answer, '/throat-worker.js')
     expect(worker.status).toBe(200)
     expect(worker.headers.get('content-type')).toContain('text/javascript')

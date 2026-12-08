@@ -42,7 +42,7 @@ describe('Studio support for new parts, voice controls, drone, and pulse', () =>
   })
 
   it('adjusts singer throat cleanly for soft and pressed breath presets', () => {
-    const base = { pressure: 9, tension: 0.45, breathiness: 0.25 }
+    const base = { pressure: 7.6, tension: 0.45, breathiness: 0.25 }
     expect(throatForBreath(base, 'plain')).toEqual(base)
     const soft = throatForBreath(base, 'soft')!
     expect(soft.breathiness).toBeGreaterThan(base.breathiness)
@@ -50,22 +50,26 @@ describe('Studio support for new parts, voice controls, drone, and pulse', () =>
     const pressed = throatForBreath(base, 'pressed')!
     expect(pressed.tension).toBeGreaterThan(base.tension)
     expect(pressed.pressure).toBeGreaterThan(base.pressure)
+    expect(pressed.pressure).toBeLessThanOrEqual(8.5)
   })
 
   it('blends voice Facet perspectives cleanly onto a singer throat without clobbering neutral defaults', async () => {
     const { perspectivesFor, usualVoice } = await import('perspectives')
-    const base = { pressure: 9, tension: 0.55, breathiness: 0.15, brightness: 0.55, vibratoRate: 5.8 }
+    const base = { pressure: 7.6, tension: 0.5, breathiness: 0.16, brightness: 0.25, vibratoRate: 5.8 }
     expect(applyVoiceTone(base, usualVoice)).toEqual(base)
 
     const operatic = await perspectivesFor('9001', { choirSize: 3, only: ['voice-operatic'] })
     const opLead = applyVoiceTone(base, operatic.settings.voice.lead)!
-    expect(opLead.epilarynx).toBeGreaterThanOrEqual(0.8)
+    expect(opLead.epilarynx).toBeGreaterThan(0.2)
+    expect(opLead.epilarynx).toBeLessThanOrEqual(0.26)
     expect(opLead.brightness).toBeGreaterThan(base.brightness)
+    expect(opLead.brightness).toBeLessThanOrEqual(0.35)
     expect(opLead.breathiness).toBeLessThan(base.breathiness)
 
     const gravel = await perspectivesFor('9002', { choirSize: 3, only: ['voice-gravel'] })
     const grLead = applyVoiceTone(base, gravel.settings.voice.lead)!
-    expect(grLead.roughness).toBeGreaterThanOrEqual(0.7)
+    expect(grLead.roughness).toBeGreaterThan(0.05)
+    expect(grLead.roughness).toBeLessThanOrEqual(0.08)
     expect(grLead.ventricular).toBeGreaterThanOrEqual(0.6)
     expect(grLead.fry ?? 0).toBe(0)
 

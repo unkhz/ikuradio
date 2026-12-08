@@ -20,6 +20,7 @@ import type { Phrase } from './fit.js'
 import type { TimedSyllable, TwoVoiceGuide } from './guide.js'
 import { chordBassMidi, chordPitchClasses, chordUpperMidi, mod12 } from './chromatic.js'
 import { degreeToMidi, harmonyModeOf, modeHomeQuality, scaleOf, type Key } from './scale.js'
+import { coupledGumbel, seedOf } from './wrongness.js'
 
 /** What a line of the verse is asked to do: where it begins, how high it climbs, where it may end. */
 type Shape = { start?: readonly number[]; peak: readonly number[]; ends: readonly number[] }
@@ -183,7 +184,7 @@ export const writerCosts = {
   /** A breath off the chord. */
   breathOff: 4,
   /** A section's last syllable on anything but the guide's cadence note. */
-  cadence: 6,
+  cadence: 9,
   /** Motion by scale steps: a repeat, a step, a third, a fourth, a fifth, a sixth, an octave. */
   motion: [0.3, 0, 0.7, 1.3, 1.9, 2.6, 3] as readonly number[],
   /** A tritone leap. */
@@ -257,6 +258,7 @@ export function writeOverGuide({
   travel = 0,
   leap = 0,
   repeat = 0,
+  pitchKey,
 }: {
   syllables: readonly TimedSyllable[]
   guide: TwoVoiceGuide
@@ -279,6 +281,8 @@ export function writeOverGuide({
   leap?: number
   /** 0..1 melodic recitation & pitch repetition freedom (0 = anti-repetitive classical, 1 = blues hollers & nursery hooks). */
   repeat?: number
+  /** Optional mapper from scale degree to MIDI pitch so coupled Gumbel keys match `writeOverGuideChromatic` seamlessly. */
+  pitchKey?: (degree: number) => number
 }): number[] {
   const n = syllables.length
   if (n === 0) return []
@@ -385,29 +389,62 @@ export function writeOverGuide({
     }
     layers.push(next)
   }
-  // backward: the cheapest, or a sample, the cheaper the likelier
-  const choose = (options: [string, number][]) => {
+  // backward: the cheapest, or a sample, the cheaper the likelier (exact-distribution Gumbel-Max when seeded via wrongness)
+  const baseSeed = seedOf(random)
+  const gumbelKeyOf = (stateKey: string) => {
+    if (!pitchKey) return stateKey
+    const parts = stateKey.split(',')
+    const a = parts[0] === 'undefined' ? 'undefined' : String(pitchKey(Number(parts[0])))
+    const b = String(pitchKey(Number(parts[1])))
+    return `${a},${b},${parts[2]}`
+  }
+  const choose = (drawSeed: string | undefined, step: number, options: [string, number][]) => {
     if (temperature <= 0) return options.reduce((x, y) => (y[1] < x[1] ? y : x))[0]
+    if (drawSeed !== undefined) {
+      let bestKey = options[0]![0]
+      let bestScore = Infinity
+      for (const [key, cost] of options) {
+        const score = cost - temperature * coupledGumbel(drawSeed, step, gumbelKeyOf(key))
+        if (score < bestScore) {
+          bestScore = score
+          bestKey = key
+        }
+      }
+      return bestKey
+    }
     const least = Math.min(...options.map(([, v]) => v))
     const weights = options.map(([, v]) => Math.exp(-(v - least) / temperature))
     let left = random() * weights.reduce((x, y) => x + y, 0)
     for (const [j, w] of weights.entries()) if ((left -= w) <= 0) return options[j]![0]
     return options.at(-1)![0]
   }
-  const draw = () => {
-    let k = choose([...layers[n - 1]!].map(([key, { cost }]) => [key, cost]))
+  const draw = (drawIndex = 0) => {
+    const drawSeed = baseSeed !== undefined ? (drawIndex === 0 ? baseSeed : `${baseSeed}:span:${drawIndex}`) : undefined
+    let k = choose(drawSeed, n, [...layers[n - 1]!].map(([key, { cost }]) => [key, cost]))
     const path: number[] = []
     for (let i = n - 1; i >= 0; i--) {
       const here = layers[i]!.get(k)!
       path.unshift(here.state.b)
-      if (i > 0) k = choose([...here.from])
+      if (i > 0) k = choose(drawSeed, i - 1, [...here.from])
     }
     return path
   }
   // a line asked to keep narrow: several are drawn, and the narrower is the likelier
-  if (span <= 0 || temperature <= 0) return draw()
-  const drawn = Array.from({ length: c.spanDraws }, draw)
+  if (span <= 0 || temperature <= 0) return draw(0)
+  const drawn = Array.from({ length: c.spanDraws }, (_, idx) => draw(idx))
   const width = (path: number[]) => Math.max(...path) - Math.min(...path)
+  if (baseSeed !== undefined) {
+    let bestIdx = 0
+    let bestScore = Infinity
+    for (let j = 0; j < drawn.length; j++) {
+      const score = span * width(drawn[j]!) - temperature * coupledGumbel(baseSeed, 'span-pick', j)
+      if (score < bestScore) {
+        bestScore = score
+        bestIdx = j
+      }
+    }
+    return drawn[bestIdx]!
+  }
   const narrowest = Math.min(...drawn.map(width))
   const weights = drawn.map((path) => Math.exp(-(span * (width(path) - narrowest)) / temperature))
   let left = random() * weights.reduce((x, y) => x + y, 0)
@@ -783,27 +820,53 @@ export function writeOverGuideChromatic({
     }
     layers.push(next)
   }
-  const choose = (options: [string, number][]) => {
+  const baseSeed = seedOf(random)
+  const choose = (drawSeed: string | undefined, step: number, options: [string, number][]) => {
     if (temperature <= 0) return options.reduce((x, y) => (y[1] < x[1] ? y : x))[0]
+    if (drawSeed !== undefined) {
+      let bestKey = options[0]![0]
+      let bestScore = Infinity
+      for (const [key, cost] of options) {
+        const score = cost - temperature * coupledGumbel(drawSeed, step, key)
+        if (score < bestScore) {
+          bestScore = score
+          bestKey = key
+        }
+      }
+      return bestKey
+    }
     const least = Math.min(...options.map(([, v]) => v))
     const weights = options.map(([, v]) => Math.exp(-(v - least) / temperature))
     let left = random() * weights.reduce((x, y) => x + y, 0)
     for (const [j, w] of weights.entries()) if ((left -= w) <= 0) return options[j]![0]
     return options.at(-1)![0]
   }
-  const draw = () => {
-    let k = choose([...layers[n - 1]!].map(([key, { cost }]) => [key, cost]))
+  const draw = (drawIndex = 0) => {
+    const drawSeed = baseSeed !== undefined ? (drawIndex === 0 ? baseSeed : `${baseSeed}:span:${drawIndex}`) : undefined
+    let k = choose(drawSeed, n, [...layers[n - 1]!].map(([key, { cost }]) => [key, cost]))
     const path: number[] = []
     for (let i = n - 1; i >= 0; i--) {
       const here = layers[i]!.get(k)!
       path.unshift(here.state.b)
-      if (i > 0) k = choose([...here.from])
+      if (i > 0) k = choose(drawSeed, i - 1, [...here.from])
     }
     return path
   }
-  if (span <= 0 || temperature <= 0) return draw()
-  const drawn = Array.from({ length: c.spanDraws }, draw)
+  if (span <= 0 || temperature <= 0) return draw(0)
+  const drawn = Array.from({ length: c.spanDraws }, (_, idx) => draw(idx))
   const width = (path: number[]) => (Math.max(...path) - Math.min(...path)) / 1.7
+  if (baseSeed !== undefined) {
+    let bestIdx = 0
+    let bestScore = Infinity
+    for (let j = 0; j < drawn.length; j++) {
+      const score = span * width(drawn[j]!) - temperature * coupledGumbel(baseSeed, 'span-pick', j)
+      if (score < bestScore) {
+        bestScore = score
+        bestIdx = j
+      }
+    }
+    return drawn[bestIdx]!
+  }
   const narrowest = Math.min(...drawn.map(width))
   const weights = drawn.map((path) => Math.exp(-(span * (width(path) - narrowest)) / temperature))
   let left = random() * weights.reduce((x, y) => x + y, 0)

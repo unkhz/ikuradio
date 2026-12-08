@@ -33,6 +33,7 @@ import { composeGuide, guideStep, roaming, slowPhrase, type Ending, type Progres
 import type { Note, Phrase } from './fit.js'
 import { writeOverGuideChromatic } from './writer.js'
 import { swingNotes } from './rhythm.js'
+import { forkWrongness } from './wrongness.js'
 
 export type BridgeForm = 'foreshadow' | 'walk'
 
@@ -332,13 +333,14 @@ export function parameterizeBridge({
   progression?: Progression
   previousGuide?: TwoVoiceGuide
   anchorWeight?: number
-  melody?: { bounce?: number; leap?: number; blue?: number; swing?: number; push?: number }
+  melody?: { bounce?: number; leap?: number; blue?: number; repeat?: number; swing?: number; push?: number }
   random: () => number
   minSwingBeats?: number
 }): { notes: [number, number][]; straightNotes: [number, number][]; guide: TwoVoiceGuide; timed: TimedSyllable[] } {
   const bo = clamp01(melody.bounce)
   const lp = clamp01(melody.leap)
   const bl = clamp01(melody.blue)
+  const rep = clamp01(melody.repeat)
   const sw = clamp01(melody.swing)
   const psh = clamp01(melody.push)
   const cl = clamp01(progression.clarity)
@@ -376,7 +378,7 @@ export function parameterizeBridge({
     mode,
     ending,
     previous: previousGuide,
-    random,
+    random: forkWrongness(random, 'guide'),
     progression,
   })
 
@@ -386,7 +388,7 @@ export function parameterizeBridge({
     (progression.voicing ?? 0) > 0,
   )
   const needsPitchRewrite =
-    hasNewPattern || cl > 0 || col > 0 || lp > 0 || bl > 0 || psh > 0 || bo > 0 || progression.style !== 'roaming' || (progression.shift ?? 0) !== 0
+    hasNewPattern || cl > 0 || col > 0 || lp > 0 || rep > 0 || bl > 0 || psh > 0 || bo > 0 || progression.style !== 'roaming' || (progression.shift ?? 0) !== 0
 
   let straightNotes: [number, number][]
   if (!needsPitchRewrite || timed.length === 0) {
@@ -399,12 +401,13 @@ export function parameterizeBridge({
       tonic,
       lowMidi,
       highMidi,
-      random: hasNewPattern ? random : () => 0.5,
+      random: forkWrongness(random, 'melody'),
       closes: ending === 'full',
       anchorMidi,
       anchorWeight: hasNewPattern ? Math.min(anchorWeight, 0.45) : anchorWeight,
-      sprinkle: hasNewPattern ? 0.4 : 0,
+      sprinkle: hasNewPattern ? 0.8 : 0.45,
       leap: lp,
+      repeat: rep,
       blue: bl,
       push: psh,
       departure: progression.departure ?? 0,
