@@ -324,16 +324,25 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
       expect(signalLayout.centerPosition).toBe('fixed')
       expect(signalLayout.statusDisplayAfter).not.toBe('none')
 
-      // Open knob panel and verify metadata, singers, parts, and thought populated cleanly
+      // Open knob panel and verify identity, five collapsible sections (mood, composition, structure, musicianism, choir), and thought populated cleanly
       await page.locator('#knob').click()
       await page.locator('#panel').waitFor({ state: 'visible', timeout: 5_000 })
       const detailsText = await page.locator('#details').innerText()
       expect(detailsText).toContain('Lantern Drift')
-      expect(detailsText).toContain('The Cypher')
-      expect(detailsText).toContain('aeolian')
-      expect(detailsText).toContain('solo lead over midnight pulse')
-      await page.locator('#singers summary').click()
-      expect(await page.locator('#singers').innerText()).toContain('lead · male')
+      await page.locator('#mood summary').click()
+      const moodText = await page.locator('#mood').innerText()
+      expect(moodText).toContain('warm\nnocturnal')
+      expect(moodText).toContain('aeolian')
+      await page.locator('#composition summary').click()
+      expect(await page.locator('#composition').innerText()).toContain('The Cypher')
+      await page.locator('#structure summary').click()
+      expect(await page.locator('#structure').innerText()).toContain('1 part')
+      await page.locator('#musicianism summary').click()
+      const musText = await page.locator('#musicianism').innerText()
+      expect(musText).toContain('band')
+      expect(musText).toContain('deep bass and distant lantern chime')
+      await page.locator('#choir summary').click()
+      expect(await page.locator('#choir').innerText()).toContain('lead · male')
       expect(await page.locator('#thought').innerText()).toContain('Lanterns drifting over still dark water.')
 
       // Open Songs dialog and confirm all three songs are listed
