@@ -9,7 +9,7 @@
 
 import { Database } from 'bun:sqlite'
 import { slugOf, type Session } from 'archive'
-import { arrangementName, musicianismOf } from './speaks.js'
+import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
@@ -136,8 +136,10 @@ export const modeName = (mode: string) => modeNames[mode] ?? mode.charAt(0).toUp
 function metaOf(session: Session): string {
   const tokens = new Set<string>()
   tokens.add(musicianismOf(session.perspectives, session.musicianism).strategy)
-  if (session.pattern && session.pattern !== 'free') tokens.add(session.pattern)
-  if (session.motif && session.motif !== 'free') tokens.add(session.motif)
+  const resolvedPattern = patternOf(session.perspectives, session.pattern).pattern
+  const resolvedMotif = motifOf(session.perspectives, session.motif).motif
+  if (resolvedPattern !== 'free') tokens.add(resolvedPattern)
+  if (resolvedMotif !== 'free') tokens.add(resolvedMotif)
   const baseTempo = Math.round(session.tempo)
   if (Number.isFinite(baseTempo) && baseTempo > 0) tokens.add(`${baseTempo} bpm`)
   for (const track of session.tracks ?? []) tokens.add(track)

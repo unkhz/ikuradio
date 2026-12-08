@@ -143,8 +143,8 @@ export function cardOf(session: Session, intro?: string): Card {
     ...(session.musicianism ? { musicianism: session.musicianism } : {}),
     ...(session.sound ? { sound: session.sound } : {}),
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
-    ...(session.pattern && session.pattern !== 'free' ? { pattern: session.pattern } : {}),
-    ...(session.motif && session.motif !== 'free' ? { motif: session.motif } : {}),
+    ...(session.pattern ? { pattern: session.pattern } : {}),
+    ...(session.motif ? { motif: session.motif } : {}),
     ...(harmony ? { harmony } : {}),
     ...(tides?.length ? { tides } : {}),
     perspectives: (session.perspectives ?? []).map(({ slug, facet, title, variant }) => ({
@@ -263,6 +263,63 @@ const musicianismDescriptions: Record<'band' | 'imaginarium' | 'concrete' | 'dir
   direct: 'raw mood straight to MusicGen',
 }
 
+const patternDescriptions: Record<string, string> = {
+  free: 'roaming diatonic harmony',
+  'pop-4': 'four-chord cyclic loop',
+  folk: 'three-chord folk cycle',
+  shuttle: 'two-chord rhythmic shuttle',
+  drone: 'held modal pedal',
+  'blues-8': 'eight-bar blues cycle',
+  'blues-12': 'twelve-bar blues cycle',
+  jazz: 'extended ii–V–I & turnarounds',
+  chromatic: 'coloristic chromatic motion',
+}
+
+const motifDescriptions: Record<string, string> = {
+  free: 'through-composed melody',
+  abab: 'alternating melodic hook',
+  aab: 'call and answer bar form',
+  aabb: 'paired melodic couplets',
+  riff: 'recurring melodic riff',
+}
+
+/** Resolves a Song's harmonic pattern from its explicit field (or legacy Perspectives), defaulting to `free`. */
+export function patternOf(
+  perspectives?: readonly { slug?: string; variant?: string }[],
+  explicit?: string,
+): { pattern: string; label: string } {
+  const format = (id: string) => ({
+    pattern: id,
+    label: patternDescriptions[id] ? `${id}\n${patternDescriptions[id]}` : id,
+  })
+  if (explicit && explicit in patternDescriptions) return format(explicit)
+  for (const p of perspectives ?? []) {
+    if (p.variant && p.variant in patternDescriptions) return format(p.variant)
+    if (p.slug === 'progression-pop-loop') return format('pop-4')
+    if (p.slug === 'progression-jazz-changes') return format('jazz')
+    if (p.slug === 'progression-modal-drone') return format('drone')
+    if (p.slug === 'progression-folk-shuttle') return format('folk')
+    if (p.slug === 'progression-blues-cycle') return format('blues-12')
+  }
+  return format('free')
+}
+
+/** Resolves a Song's melodic motif from its explicit field (or legacy Perspectives), defaulting to `free`. */
+export function motifOf(
+  perspectives?: readonly { slug?: string; variant?: string }[],
+  explicit?: string,
+): { motif: string; label: string } {
+  const format = (id: string) => ({
+    motif: id,
+    label: motifDescriptions[id] ? `${id}\n${motifDescriptions[id]}` : id,
+  })
+  if (explicit && explicit in motifDescriptions) return format(explicit)
+  for (const p of perspectives ?? []) {
+    if (p.slug === 'melody-motif-hook' && p.variant && p.variant in motifDescriptions) return format(p.variant)
+  }
+  return format('free')
+}
+
 /** Resolves a Song's musicianism strategy from its explicit field (or legacy Perspectives), defaulting to `band`. */
 export function musicianismOf(
   perspectives?: readonly { slug?: string; facet?: string; title?: string }[],
@@ -374,16 +431,18 @@ export function moodSectionOf(card: Card): { preview: string; rows: [string, str
   return { preview: preview || key, rows }
 }
 
-/** The collapsible composition section (the plan): arrangement, harmony, perspectives, and human-readable tides. */
+/** The collapsible composition section (the plan): arrangement, pattern, motif, harmony, perspectives, and human-readable tides. */
 export function compositionSectionOf(card: Card): { preview: string; rows: [string, string][] } {
+  const { label: patternLabel } = patternOf(card.perspectives, card.pattern)
+  const { label: motifLabel } = motifOf(card.perspectives, card.motif)
   const heard = card.perspectives.length
     ? card.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join('\n')
     : ''
   const tides = tidesSummary(card.tides)
   const rows: [string, string][] = [
     ['arrangement', card.arrangement],
-    ...(card.pattern && card.pattern !== 'free' ? [['pattern', card.pattern] as [string, string]] : []),
-    ...(card.motif && card.motif !== 'free' ? [['motif', card.motif] as [string, string]] : []),
+    ['pattern', patternLabel],
+    ['motif', motifLabel],
     ...(card.harmony ? [['harmony', card.harmony] as [string, string]] : []),
     ...(heard ? [['heard', heard] as [string, string]] : []),
     ...(tides ? [['tides', tides] as [string, string]] : []),

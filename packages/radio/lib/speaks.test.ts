@@ -144,7 +144,11 @@ describe('a Song page that speaks', () => {
   it('leaves out what a Session does not have', () => {
     const plain = cardOf({ ...session, sound: undefined, perspectives: undefined, thought: undefined, name: undefined, choir: '', iterations: [{ iteration: '7' }] } as unknown as Session)
     expect(rowsOf(plain)).toEqual([['song', '1,234 (7)']])
-    expect(compositionSectionOf(plain).rows).toEqual([['arrangement', 'The Song as it always was']])
+    expect(compositionSectionOf(plain).rows).toEqual([
+      ['arrangement', 'The Song as it always was'],
+      ['pattern', 'free\nroaming diatonic harmony'],
+      ['motif', 'free\nthrough-composed melody'],
+    ])
     expect(structureSectionOf(plain)!.rows).toEqual([['length', '8m 12s']])
     expect(musicianismSectionOf(plain).rows).toEqual([
       ['strategy', 'band\ncurated instrument ensemble'],
@@ -216,8 +220,8 @@ describe('a Song page that speaks', () => {
     expect(moodSectionOf(varied)!.rows).toContainEqual(['key', 'dorian, 65–96 bpm, free time'])
     expect(moodSectionOf(varied)!.rows).toContainEqual(['language', 'Finnish'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['arrangement', 'The Long Breath'])
-    expect(compositionSectionOf(varied).rows).toContainEqual(['pattern', 'pop-4'])
-    expect(compositionSectionOf(varied).rows).toContainEqual(['motif', 'abab'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['pattern', 'pop-4\nfour-chord cyclic loop'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['motif', 'abab\nalternating melodic hook'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['harmony', 'chromatic climb\nroaming'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['tides', 'blue-note bends\u00a0—\nlight swing\u00a0↗'])
     expect(structureSectionOf(varied)!.preview).toBe('3 parts · 8m 12s')

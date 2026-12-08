@@ -2401,6 +2401,59 @@ function languageName(lang) {
   return lang
 }
 
+const patternDescriptions = {
+  free: 'roaming diatonic harmony',
+  'pop-4': 'four-chord cyclic loop',
+  folk: 'three-chord folk cycle',
+  shuttle: 'two-chord rhythmic shuttle',
+  drone: 'held modal pedal',
+  'blues-8': 'eight-bar blues cycle',
+  'blues-12': 'twelve-bar blues cycle',
+  jazz: 'extended ii–V–I & turnarounds',
+  chromatic: 'coloristic chromatic motion',
+}
+
+const motifDescriptions = {
+  free: 'through-composed melody',
+  abab: 'alternating melodic hook',
+  aab: 'call and answer bar form',
+  aabb: 'paired melodic couplets',
+  riff: 'recurring melodic riff',
+}
+
+/** Resolves a Song's harmonic pattern from its explicit field (or legacy Perspectives), defaulting to `free`. */
+function patternOf(session) {
+  const format = (id) => ({
+    pattern: id,
+    label: patternDescriptions[id] ? `${id}\n${patternDescriptions[id]}` : id,
+  })
+  const explicit = session?.pattern
+  if (explicit && patternDescriptions[explicit]) return format(explicit)
+  for (const p of session?.perspectives ?? []) {
+    if (p.variant && patternDescriptions[p.variant]) return format(p.variant)
+    if (p.slug === 'progression-pop-loop') return format('pop-4')
+    if (p.slug === 'progression-jazz-changes') return format('jazz')
+    if (p.slug === 'progression-modal-drone') return format('drone')
+    if (p.slug === 'progression-folk-shuttle') return format('folk')
+    if (p.slug === 'progression-blues-cycle') return format('blues-12')
+  }
+  return format('free')
+}
+
+/** Resolves a Song's melodic motif from its explicit field (or legacy Perspectives), defaulting to `free`. */
+function motifOf(session) {
+  const format = (id) => ({
+    motif: id,
+    label: motifDescriptions[id] ? `${id}\n${motifDescriptions[id]}` : id,
+  })
+  const explicit = session?.motif
+  if (explicit && motifDescriptions[explicit]) return format(explicit)
+  for (const p of session?.perspectives ?? []) {
+    if (p.slug === 'melody-motif-hook' && p.variant && motifDescriptions[p.variant]) return format(p.variant)
+  }
+  return format('free')
+}
+
 const musicianismDescriptions = {
   band: 'curated instrument ensemble',
   imaginarium: 'unconstrained sonic translation',
@@ -2590,8 +2643,8 @@ function tellComposition(session, iteration) {
     return
   }
   const arr = arrangementName(session.arrangement, session.arrangementTitle)
-  const pattern = session.pattern && session.pattern !== 'free' ? session.pattern : ''
-  const motif = session.motif && session.motif !== 'free' ? session.motif : ''
+  const { label: patternLabel } = patternOf(session)
+  const { label: motifLabel } = motifOf(session)
   const harmony = harmonyOf(session.guides)
   const heard = session.perspectives?.length
     ? session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join('\n')
@@ -2600,8 +2653,8 @@ function tellComposition(session, iteration) {
   setSectionPreview(box, arr)
   box.querySelector('dl').replaceChildren(
     row('arrangement', arr),
-    ...(pattern ? [row('pattern', pattern)] : []),
-    ...(motif ? [row('motif', motif)] : []),
+    row('pattern', patternLabel),
+    row('motif', motifLabel),
     ...(harmony ? [row('harmony', harmony)] : []),
     ...(heard ? [row('heard', heard)] : []),
     ...(tides ? [row('tides', tides)] : []),
