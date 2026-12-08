@@ -4,6 +4,8 @@ import {
   aboutOf,
   arrangementName,
   cardOf,
+  choirOf,
+  compositionSectionOf,
   excerptOf,
   formatDuration,
   harmonyOf,
@@ -15,11 +17,10 @@ import {
   partsOf,
   playlistExcerptOf,
   rowsOf,
-  singersOf,
   songLabelOf,
-  songSectionOf,
   speak,
   speakPlaylist,
+  structureSectionOf,
   structured,
   tidesSummary,
 } from './speaks.js'
@@ -33,18 +34,21 @@ const page = `<html><head>
         <summary><span class="section-label">mood</span><span class="section-preview"></span></summary>
         <dl class="section-dl"></dl>
       </details>
-      <details id="song-info" class="panel-section" hidden>
-        <summary><span class="section-label">song</span><span class="section-preview"></span></summary>
+      <details id="composition" class="panel-section" hidden>
+        <summary><span class="section-label">composition</span><span class="section-preview"></span></summary>
         <dl class="section-dl"></dl>
-        <p class="section-subhead" hidden></p>
+      </details>
+      <details id="structure" class="panel-section" hidden>
+        <summary><span class="section-label">structure</span><span class="section-preview"></span></summary>
+        <dl class="section-dl"></dl>
         <ol class="parts-list"></ol>
       </details>
       <details id="musicianism" class="panel-section" hidden>
         <summary><span class="section-label">musicianism</span><span class="section-preview"></span></summary>
         <dl class="section-dl"></dl>
       </details>
-      <details id="singers" class="panel-section" hidden>
-        <summary><span class="section-label">singers</span><span class="section-preview"></span></summary>
+      <details id="choir" class="panel-section" hidden>
+        <summary><span class="section-label">choir</span><span class="section-preview"></span></summary>
         <p class="section-note" hidden></p>
         <ol></ol>
       </details>
@@ -74,29 +78,31 @@ const url = 'https://ikurad.io/s/1234/hollow-death-by-boredom'
 describe('a Song page that speaks', () => {
   const told = speak(page, cardOf(session), url)
 
-  it('serves the panel identity and collapsible sections, marked as served, everything escaped', () => {
+  it('serves the panel identity and five collapsible sections, marked as served, everything escaped', () => {
     const details = /<dl id="details" data-served>([\s\S]*?)<\/dl>/.exec(told)![1]!
     expect(details).toContain('<dt>name</dt><dd>Hollow death, by boredom</dd>')
     expect(details).toContain('<dt>song</dt><dd>1,234 (1,000 - 1,001)</dd>')
 
     const moodHtml = /<details id="mood" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
     expect(moodHtml).toContain('<span class="section-label">mood</span>')
-    expect(moodHtml).toContain('<dt class="wide">weather</dt><dd class="wide">&lt;script&gt;alert(&quot;rain&quot;)&lt;/script&gt; + gears &amp; cogs</dd>')
+    expect(moodHtml).toContain('<dt class="wide">weather</dt><dd class="wide">&lt;script&gt;alert(&quot;rain&quot;)&lt;/script&gt;\ngears &amp; cogs</dd>')
     expect(moodHtml).toContain('<dt>key</dt><dd>dorian, 80 bpm</dd>')
 
-    const songHtml = /<details id="song-info" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
-    expect(songHtml).toContain('<dt>arrangement</dt><dd>The Song as it always was</dd>')
-    expect(songHtml).toContain('<dt>length</dt><dd>8m 12s</dd>')
-    expect(songHtml).toContain('<dt class="wide">heard</dt><dd class="wide">A chorus coming home, Walking verses: ii-V-I</dd>')
+    const compHtml = /<details id="composition" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
+    expect(compHtml).toContain('<dt>arrangement</dt><dd>The Song as it always was</dd>')
+    expect(compHtml).toContain('<dt class="wide">heard</dt><dd class="wide">A chorus coming home\nWalking verses: ii-V-I</dd>')
+
+    const structHtml = /<details id="structure" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
+    expect(structHtml).toContain('<dt>length</dt><dd>8m 12s</dd>')
 
     const musHtml = /<details id="musicianism" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
     expect(musHtml).toContain('<span class="section-preview">band</span>')
-    expect(musHtml).toContain('<dt class="wide">strategy</dt><dd class="wide">band — curated instrument ensemble</dd>')
+    expect(musHtml).toContain('<dt class="wide">strategy</dt><dd class="wide">band\ncurated instrument ensemble</dd>')
     expect(musHtml).toContain('<dt class="wide">prompt</dt><dd class="wide">oud &lt;/script&gt;&lt;!-- &amp; $&amp; darbuka</dd>')
     expect(musHtml).toContain('<dt class="wide">tracks</dt><dd class="wide">bed, voice</dd>')
 
-    const singersHtml = /<details id="singers" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
-    expect(singersHtml).toContain('<p class="section-note">a woman&#39;s voice, with a &quot;child&quot;</p>')
+    const choirHtml = /<details id="choir" class="panel-section" data-served>([\s\S]*?)<\/details>/.exec(told)![1]!
+    expect(choirHtml).toContain('<p class="section-note">a woman&#39;s voice, with a &quot;child&quot;</p>')
 
     expect(told).not.toContain('<script>')
   })
@@ -138,28 +144,26 @@ describe('a Song page that speaks', () => {
   it('leaves out what a Session does not have', () => {
     const plain = cardOf({ ...session, sound: undefined, perspectives: undefined, thought: undefined, name: undefined, choir: '', iterations: [{ iteration: '7' }] } as unknown as Session)
     expect(rowsOf(plain)).toEqual([['song', '1,234 (7)']])
-    expect(songSectionOf(plain).rows).toEqual([
-      ['arrangement', 'The Song as it always was'],
-      ['length', '8m 12s'],
-    ])
+    expect(compositionSectionOf(plain).rows).toEqual([['arrangement', 'The Song as it always was']])
+    expect(structureSectionOf(plain)!.rows).toEqual([['length', '8m 12s']])
     expect(musicianismSectionOf(plain).rows).toEqual([
-      ['strategy', 'band — curated instrument ensemble'],
+      ['strategy', 'band\ncurated instrument ensemble'],
       ['tracks', 'bed, voice'],
     ])
-    expect(singersOf(plain)).toBeUndefined()
+    expect(choirOf(plain)).toBeUndefined()
     expect(formatDuration(181.7)).toBe('3m 02s')
     expect(songLabelOf('3', '3', '3')).toBe('3')
     expect(songLabelOf('1232', '4532', '4553')).toBe('1,232 (4,532 - 4,553)')
     expect(songLabelOf('1232', '4532', '4532')).toBe('1,232 (4,532)')
     const told = speak(page, plain, url)
     expect(told).toContain('<figure id="thought" hidden>')
-    expect(told).toContain('<details id="singers" class="panel-section" hidden>')
+    expect(told).toContain('<details id="choir" class="panel-section" hidden>')
     expect(told).toContain('<p id="offered" data-served>Song 1,234</p>')
     expect(told).toContain('<dl id="details" data-served><dt>song</dt>')
     expect(structured(plain, url)).toContain('"name":"Song 1,234"')
   })
 
-  it('names Arrangements from title, legacy default, or slug, and SSRs per-part structure, musicianism, tides, harmony, and language', () => {
+  it('names Arrangements from title, legacy default, or slug, and SSRs composition (human-readable tides), structure, musicianism, and language', () => {
     expect(arrangementName(undefined, undefined)).toBe('The Song as it always was')
     expect(arrangementName('the-song', undefined)).toBe('The Song as it always was')
     expect(arrangementName('the-long-breath', undefined)).toBe('The Long Breath')
@@ -201,12 +205,14 @@ describe('a Song page that speaks', () => {
 
     expect(paceOf(varied)).toBe('65–96 bpm, free time')
     expect(harmonyOf([{ progression: { style: 'chromatic', chromatic: 'climb' } } as never])).toBe('chromatic climb')
-    expect(tidesSummary(varied.tides)).toBe('bend 88% —, swing 42% ↗')
+    expect(tidesSummary(varied.tides)).toBe('blue-note bends\u00a0—\nlight swing\u00a0↗')
     expect(moodSectionOf(varied)!.rows).toContainEqual(['key', 'dorian, 65–96 bpm, free time'])
     expect(moodSectionOf(varied)!.rows).toContainEqual(['language', 'Finnish'])
-    expect(moodSectionOf(varied)!.rows).toContainEqual(['tides', 'bend 88% —, swing 42% ↗'])
-    expect(songSectionOf(varied).rows).toContainEqual(['arrangement', 'The Long Breath'])
-    expect(songSectionOf(varied).rows).toContainEqual(['harmony', 'chromatic climb, roaming'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['arrangement', 'The Long Breath'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['harmony', 'chromatic climb\nroaming'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['tides', 'blue-note bends\u00a0—\nlight swing\u00a0↗'])
+    expect(structureSectionOf(varied)!.preview).toBe('3 parts · 8m 12s')
+    expect(structureSectionOf(varied)!.rows).toContainEqual(['parts', '3 parts'])
     expect(musicianismSectionOf(varied).preview).toBe('concrete')
     expect(musicianismSectionOf(varied).rows).toContainEqual(['tracks', 'bed, voice, drone, pulse'])
     expect(partsOf(varied)).toEqual({
@@ -218,14 +224,15 @@ describe('a Song page that speaks', () => {
       ],
     })
     const html = speak(page, varied, url)
-    expect(html).toContain('<details id="song-info" class="panel-section" data-served>')
-    expect(html).toContain('<p class="section-subhead">structure · 3 parts</p><ol class="parts-list">')
+    expect(html).toContain('<details id="composition" class="panel-section" data-served>')
+    expect(html).toContain('<details id="structure" class="panel-section" data-served>')
+    expect(html).toContain('<ol class="parts-list"><li><span class="part-type">verse</span>')
     expect(html).toContain('<li><span class="part-type">bridge</span><span class="part-meta">12s · free time</span></li>')
     expect(html).toContain('<li><span class="part-type">chorus</span><span class="part-meta">28s · 96 bpm · lydian · 1 line</span></li>')
     expect(html).toContain('<span class="section-label">musicianism</span><span class="section-preview">concrete</span>')
   })
 
-  it('SSRs the collapsible singers accordion for both named singers and pre-roster Prototypes', () => {
+  it('SSRs the collapsible choir accordion for both named singers and pre-roster Prototypes', () => {
     const namedCard = cardOf({
       ...session,
       singers: [
@@ -233,14 +240,14 @@ describe('a Song page that speaks', () => {
         { id: 'bramwell-07', name: 'Bramwell-07 Rustline', body: 'male', harmony: -4 },
       ],
     } as unknown as Session)
-    const drill = singersOf(namedCard)!
-    expect(drill.summary).toBe('singers · 2 voices')
+    const drill = choirOf(namedCard)!
+    expect(drill.summary).toBe('choir · 2 voices')
     expect(drill.items.map((s) => [s.name, s.role, s.body])).toEqual([
       ['Maren-19 Torchlight', 'lead', 'female'],
       ['Bramwell-07 Rustline', 'harmony', 'male'],
     ])
     const html = speak(page, namedCard, url)
-    expect(html).toContain('<details id="singers" class="panel-section" data-served><summary><span class="section-label">singers</span><span class="section-preview">2 voices</span></summary>')
+    expect(html).toContain('<details id="choir" class="panel-section" data-served><summary><span class="section-label">choir</span><span class="section-preview">2 voices</span></summary>')
     expect(html).toContain('<span class="singer-name">Maren-19 Torchlight</span><span class="singer-meta">lead · female</span>')
     expect(html).toContain('<span class="singer-name">Bramwell-07 Rustline</span><span class="singer-meta">harmony · male</span>')
 
@@ -248,8 +255,8 @@ describe('a Song page that speaks', () => {
       ...session,
       singers: [{ body: 'child', harmony: 0 }],
     } as unknown as Session)
-    expect(singersOf(legacyCard)!.summary).toBe('singers · 1 voice')
-    expect(singersOf(legacyCard)!.items[0]!.name).toBe('Prototype Gamma')
+    expect(choirOf(legacyCard)!.summary).toBe('choir · 1 voice')
+    expect(choirOf(legacyCard)!.items[0]!.name).toBe('Prototype Gamma')
   })
 })
 
