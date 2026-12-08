@@ -315,7 +315,7 @@ describe('live choir performance (choir.js)', () => {
     expect((performed.syllables ?? []).some((s: { melisma?: boolean; pitch?: unknown[] }) => s.melisma || s.pitch?.length)).toBe(false)
   })
 
-  it('performs intentional blue-note inflections (scoop-3, fall-b7) when take carries inflections and bend > 0', () => {
+  it('performs intentional blue-note inflections via continuous slow microtonal melisma curves and lets blues singers use the same toolkit spontaneously', () => {
     const bluesTake = {
       ...sampleTake,
       notes: [
@@ -339,13 +339,56 @@ describe('live choir performance (choir.js)', () => {
     }
     const plan = planChoirPerformance(sess, 'blues-inflect-1').get(takeOccurrenceKey(sess.recordings[0]!))!
     const out = performTake(bluesTake, plan, syls)
-    // scoop-3 lifts nominal b3 (+35..55c neutral third) and scoops up from b3 at onset
-    expect(out.notes[0]![0]).toBeGreaterThan(60.3)
-    expect(out.syllables?.[0]?.pitch?.[0]?.at).toBe('start')
-    expect(out.syllables?.[0]?.pitch?.[0]?.st).toBeLessThan(-0.25)
-    // fall-b7 drops off at release
-    expect(out.syllables?.[3]?.pitch?.[0]?.at).toBe('end')
-    expect(out.syllables?.[3]?.pitch?.[0]?.st).toBeLessThan(-0.3)
+    // Total duration stays strictly conserved
+    const totalIn = bluesTake.notes.reduce((s, [, b]) => s + b, 0)
+    const totalOut = out.notes.reduce((s, [, b]) => s + b, 0)
+    expect(Math.abs(totalOut - totalIn)).toBeLessThan(0.02)
+
+    // scoop-3 (note 0, 0.75s) expands into multi-knot continuous blue_bend knots (NOT a flat 40ms step glide)
+    expect(out.notes.length).toBeGreaterThan(bluesTake.notes.length)
+    expect(out.syllables?.[0]?.pitch).toBeUndefined()
+    // Collect the first syllable's knot chain (before syllable 1's onset)
+    const firstChain: number[] = [out.notes[0]![0]]
+    for (let i = 1; i < out.syllables!.length && out.syllables![i]!.melisma; i++) {
+      firstChain.push(out.notes[i]![0])
+    }
+    expect(firstChain.length).toBeGreaterThanOrEqual(3)
+    // Starts near b3 (60) and bends smoothly upward toward neutral third (+35..+75c) without overshooting major 3rd (61)
+    expect(firstChain[0]!).toBeLessThan(60.25)
+    expect(Math.max(...firstChain)).toBeGreaterThan(60.25)
+    expect(Math.max(...firstChain)).toBeLessThan(60.95)
+
+    // Singer preference test: Bramwell-07 Rustline (delta blues crooner) uses blue_bend from the exact same toolkit
+    // even when composition `bend = 0` and no `inflections` are present!
+    const straightTake = {
+      ...sampleTake,
+      notes: [
+        [52, 0.5],
+        [55, 1.75],
+        [0, 1.0],
+      ],
+    }
+    const bramwellSess = {
+      mode: 'aeolian',
+      mood: ['midnight highway'],
+      tempo: 78,
+      singers: [{ id: 'bramwell-07', body: 'male' }],
+      perspectives: [],
+      recordings: [{ id: 'bram-1', at: 4.0, voice: 0, take: straightTake }],
+    }
+    let sawBramwellBend = false
+    for (let s = 0; s < 12; s++) {
+      const bPlan = planChoirPerformance(bramwellSess, `bram-seed-${s}`).get(takeOccurrenceKey(bramwellSess.recordings[0]!))!
+      const bOut = performTake(straightTake, bPlan, sampleSyllables(2))
+      if (bOut.notes.length > straightTake.notes.length) {
+        const heldPitches = bOut.notes.filter(([m]) => m > 53.5).map(([m]) => m)
+        if (heldPitches.length >= 3 && Math.max(...heldPitches) - Math.min(...heldPitches) > 0.25) {
+          sawBramwellBend = true
+          break
+        }
+      }
+    }
+    expect(sawBramwellBend).toBe(true)
   })
 
   it('keeps throat parameters inside Chimera-calibrated soft-knee safety bounds without flattening warm voices', () => {

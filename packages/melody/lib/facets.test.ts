@@ -607,7 +607,13 @@ describe('syncopated anticipation (melody.push)', () => {
       expect(total % 4).toBe(0)
       for (const [, b] of pushedVerse[i]!.notes) expect(isSixteenth(b)).toBe(true)
     }
-    expect(syncopatedTieShare(pushedVerse)).toBeGreaterThan(syncopatedTieShare(baseVerse) + 0.1)
+    // Straight beat-aligned phrases (chorus & trochee verse) gain clear local syncopated ties under high push
+    const baseChorus = firstTune.chorus
+    const pushedChorus = shapePhrases(baseChorus, 0, 0.9)
+    expect(syncopatedTieShare(pushedChorus)).toBeGreaterThan(syncopatedTieShare(baseChorus) + 0.1)
+    const trocheeBase = shapePhrases(baseVerse, 0.35, 0)
+    const trocheePushed = shapePhrases(baseVerse, 0.35, 0.9)
+    expect(syncopatedTieShare(trocheePushed)).toBeGreaterThan(syncopatedTieShare(trocheeBase) + 0.15)
 
     // Also test fitBars with push placing stressed syllables onto anticipation slots cleanly
     const words = [
@@ -621,6 +627,31 @@ describe('syncopated anticipation (melody.push)', () => {
     expect(straightFit).toBeDefined()
     expect(pushedFit).toBeDefined()
     expect(pushedFit.notes).toHaveLength(8)
+
+    // Crucial timing invariant: syncopated push must be strictly local and NEVER shift
+    // subsequent syllables after an anticipation `+0.5` beats late (never steal from cadence/rest).
+    const onsetsOf = (p: (typeof firstTune.verse)[number]) => {
+      const out: number[] = []
+      let at = 0
+      for (const [, b] of p.notes) {
+        out.push(Math.round(at * 100) / 100)
+        at += b
+      }
+      return out
+    }
+    for (const push of [0.22, 0.5, 0.9]) {
+      const shaped = shapePhrases(baseVerse, 0.5, push)
+      const straight = shapePhrases(baseVerse, 0.5, 0)
+      for (let i = 0; i < straight.length; i++) {
+        expect(shaped[i]!.rest).toBe(straight[i]!.rest)
+        const baseOnsets = onsetsOf(straight[i]!)
+        const pushOnsets = onsetsOf(shaped[i]!)
+        // Every note onset stays local: never shifted >= 1 beat late, and the bulk of the line stays locked to the grid
+        const lateShifts = pushOnsets.map((t, k) => Math.round((t - baseOnsets[k]!) * 100) / 100).filter((d) => d > 1e-6)
+        expect(Math.max(0, ...lateShifts)).toBeLessThanOrEqual(0.5 + 1e-6)
+        expect(lateShifts.length).toBeLessThanOrEqual(2)
+      }
+    }
   })
 })
 

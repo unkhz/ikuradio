@@ -247,17 +247,10 @@ export function inflectMelody({
       continue
     }
 
-    // 5. General expressive bends at higher bend settings (works across ALL 19 modes, not only blues scale)
-    if (b >= 0.4) {
-      // Phrase entry or upward leap >= 3 semitones onto a held/stressed note -> upward vocal scoop
-      if (s.beats >= 0.5 && (i === 0 || (prevMidi !== undefined && prevMidi > 0 && m - prevMidi >= 3 && s.stress === 1))) {
-        out[i] = 'slide-home'
-        continue
-      }
-      // Long held phrase-ending note -> soulful release fall-off
-      if (b >= 0.5 && (s.lineEnd || i === n - 1) && s.beats >= 0.9) {
-        out[i] = 'fall-b7'
-      }
+    // 5. At high bend (>= 0.6), gently invite a soulful release fall-off on truly sustained phrase endings
+    // (without spamming glide scoops on every phrase entry or upward leap)
+    if (b >= 0.6 && (s.lineEnd || i === n - 1) && s.beats >= 1.25) {
+      out[i] = 'fall-b7'
     }
   }
 
@@ -265,9 +258,9 @@ export function inflectMelody({
 }
 
 /**
- * Converts a `NoteInflection` tag + continuous `bend` (`0..1`) into concrete
- * Chimera pitch parameters: a subtle nominal `midiDelta` (in semitones) and
- * `Syllable.pitch` bend descriptors (`{ at, len, max, st }`).
+ * Converts a `NoteInflection` tag + continuous `bend` (`0..1`) into subtle microtonal
+ * fallback Chimera pitch parameters for contexts where multi-knot melisma expansion
+ * (the primary slow blues-bend path in `choir.js`) does not run (e.g. short notes < 0.26s).
  *
  * When `bend <= 0.08` or `durSec < 0.16`, returns `{ midiDelta: 0, pitch: [] }`.
  */
@@ -283,40 +276,40 @@ export function bendsForInflection(
   const scale = 0.35 + 0.65 * b
 
   if (inflection === 'scoop-3') {
-    // Neutral blue third: nominal center lifts +35..+45c, scooping unmistakably up 0.6..1.6 semitones into it
-    const lift = round3(0.45 * scale)
+    // Neutral blue third: subtle +35..+45c lift with microtonal scoop up from b3 (-35..-70c)
+    const lift = round3(0.42 * scale)
     return {
       midiDelta: lift,
-      pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -round2(0.55 + 1.05 * b) }],
+      pitch: [{ at: 'start', len: 0.45, max: 0.22, st: -round2(0.35 + 0.35 * b) }],
     }
   }
 
   if (inflection === 'cry-b5') {
-    // Expressive blues cry on b5: sharp attack bent downward into target (audible even on short eighth notes)
+    // Expressive blues cry on b5: light sharp entry bending down into target (-40..-80c)
     return {
-      midiDelta: round3(0.12 * scale),
+      midiDelta: round3(0.1 * scale),
       pitch:
         durSec >= 0.3
           ? [
-              { at: 'start', len: 0.3, max: 0.16, st: round2(0.35 + 0.55 * b) },
-              { at: 'end', len: 0.44, max: 0.32, st: -round2(0.6 + 1.05 * b) },
+              { at: 'start', len: 0.28, max: 0.14, st: round2(0.18 + 0.2 * b) },
+              { at: 'end', len: 0.46, max: 0.26, st: -round2(0.38 + 0.42 * b) },
             ]
-          : [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.45 + 0.85 * b) }],
+          : [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.35 + 0.4 * b) }],
     }
   }
 
   if (inflection === 'fall-b7') {
-    // Held note with unmistakable blues/soul release fall-off (-0.6..-1.9 semitones)
+    // Held note with subtle microtonal release fall-off (-38..-86c)
     return {
       midiDelta: 0,
-      pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -round2(0.55 + 1.35 * b) }],
+      pitch: [{ at: 'end', len: 0.48, max: 0.28, st: -round2(0.38 + 0.48 * b) }],
     }
   }
 
-  // 'slide-home': warm vocal upward scoop into tonic, phrase entry, or stressed leap (-0.6..-1.7 semitones)
+  // 'slide-home': gentle microtonal scoop into cadential tonic (-35..-75c)
   return {
     midiDelta: 0,
-    pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -round2(0.55 + 1.15 * b) }],
+    pitch: [{ at: 'start', len: 0.42, max: 0.24, st: -round2(0.35 + 0.4 * b) }],
   }
 }
 

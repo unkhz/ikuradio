@@ -114,27 +114,34 @@ export function profileForBounce(bounce: number): RhythmProfile {
 
 /**
  * Applies syncopated anticipation ("push", `0..1`) onto a phrase while keeping exact note count,
- * reciting index, 16th/8th grid alignment, and exact total bar length.
+ * reciting index, 16th/8th grid alignment, exact total bar length, and — crucially — ZERO
+ * downstream beat drift.
  *
- * - Shifts strong-beat entries (`beat % 2 === 0`, and beat 2/4 at higher push) an eighth note
- *   early whenever the preceding note can yield `0.5` beats, tying across the beat/barline.
- * - On all-eighth passages without `>= 1.0` notes, creates an eighth-note syncopated tie on an
- *   off-beat (`& of 1` / `& of 3`) balanced by trimming `0.5` from the cadence hold or trailing rest,
- *   keeping notes on the clean `0.5`-beat eighth grid so `swing` swings every upbeat cleanly.
+ * Every transformation is strictly local so notes after a syncopation land right back on the beat:
+ * - Pass 1 (strong-beat anticipation): when note `i` starts on a strong beat (`beat % 2 === 0`,
+ *   or any integer beat at higher `push`) and `durations[i - 1] >= 1.0`, borrows `0.5` beats from
+ *   note `i - 1` into note `i`, pulling note `i` onto the `&` before the beat and tying across it
+ *   while note `i + 1` stays locked to its exact original beat.
+ * - Pass 2 (local 3-note syncopation): on eighth-note runs where `durations[i - 1] === 0.5`,
+ *   `durations[i] === 0.5` on an upbeat (`& of 2` / `& of 4` preferred), and the immediately
+ *   following note `durations[i + 1] >= 1.0`, borrows `0.5` from `i + 1` into `i`
+ *   (`[0.5, 0.5, 1.0] -> [0.5, 1.0, 0.5]`), creating a crisp local tie across the beat while
+ *   `i + 2` and every subsequent note stay dead-on the grid. Never steals from the end of the line.
  */
 function applyPush(phrase: Phrase, push: number, lineIndex: number): Phrase {
   const p = clamp01(push)
   if (p <= 0 || phrase.notes.length < 2) return phrase
 
   const durations = phrase.notes.map(([, b]) => b)
-  let rest = phrase.rest
+  const rest = phrase.rest
   const lastIdx = durations.length - 1
-  const cadenceLimit = p >= 0.45 ? durations.length : lastIdx
+  const cadenceLimit = p >= 0.5 ? durations.length : lastIdx
   const isHalfOff = (t: number) => Math.abs((t % 1) - 0.5) < 1e-6
 
-  // Pass 1: Anticipate beat-aligned entries (`at % 1 === 0`) by 0.5 beats when the preceding note has >= 1.0 beat
+  // Pass 1: Local strong-beat anticipation (note i enters 0.5 early; note i+1 stays on exact beat)
   let at = durations[0]!
-  const stride = p >= 0.72 ? 1 : p >= 0.35 ? 2 : 3
+  const stride = p >= 0.72 ? 1 : p >= 0.4 ? 2 : 3
+  let pushedCount = 0
   for (let i = 1; i < cadenceLimit; i++) {
     const onStrong = Math.abs(at % 2) < 1e-6 || (p >= 0.65 && Math.abs(at % 1) < 1e-6)
     if (onStrong && durations[i - 1]! >= 1.0 - 1e-6) {
@@ -142,52 +149,43 @@ function applyPush(phrase: Phrase, push: number, lineIndex: number): Phrase {
         durations[i - 1] = Number((durations[i - 1]! - 0.5).toFixed(2))
         durations[i] = Number((durations[i]! + 0.5).toFixed(2))
         at -= 0.5
+        pushedCount++
       }
     }
     at += durations[i]!
   }
 
-  // Count how many notes currently tie across a beat from an off-beat (at % 1 === 0.5 && dur >= 1.0)
-  const countTies = () => {
-    let t = 0
-    let c = 0
-    for (const d of durations) {
-      if (isHalfOff(t) && d >= 1.0 - 1e-6) c++
-      t += d
-    }
-    return c
-  }
-
-  // Pass 2: Sculpt additional jazz/blues off-beat ties (e.g. 0.5 -> 1.0 at & of 1, & of 2, or & of 4)
-  // balanced by trimming cadence hold or trailing rest so every note stays on the clean 0.5 eighth grid
-  // and total bar length remains exact.
-  const targetTies = Math.max(1, Math.round(1 + p * 3))
-  let guard = 0
-  while (countTies() < targetTies && guard++ < 8) {
+  // Pass 2: Local syncopation borrowing strictly from `i + 1` (or `i + 2` only when `i + 2` is a long
+  // cadence >= 1.5 beats immediately after a prime barline/beat-3 anticipation). Never steals from across
+  // the phrase or from `rest`, so earlier/later beats stay dead-on the grid.
+  const targetTies = p < 0.2 ? 0 : Math.round(p * 3)
+  if (pushedCount < targetTies) {
     let cursor = 0
-    let candidate = -1
-    for (let i = 0; i < lastIdx; i++) {
+    for (let i = 0; i + 1 < durations.length && pushedCount < targetTies; i++) {
       const dur = durations[i]!
+      const nextDur = durations[i + 1]!
+      const isCadenceNext = i + 1 === lastIdx
+      const minNextAfter = isCadenceNext ? 1.0 : 0.5
       if (isHalfOff(cursor) && dur <= 0.5 + 1e-6) {
-        // Prefer & of 4 (barline push) and & of 2 (beat 3 push), then any upbeat
         const mod4 = ((cursor % 4) + 4) % 4
         const isPrimePush = Math.abs(mod4 - 3.5) < 1e-6 || Math.abs(mod4 - 1.5) < 1e-6
-        if (isPrimePush || candidate < 0) {
-          candidate = i
-          if (isPrimePush) break
+        if (nextDur >= minNextAfter + 0.5 - 1e-6 && (isPrimePush || p >= 0.65)) {
+          durations[i] = Number((dur + 0.5).toFixed(2))
+          durations[i + 1] = Number((nextDur - 0.5).toFixed(2))
+          pushedCount++
+          // Advance past the shortened successor so two adjacent ties never double-borrow from the same note
+          cursor += durations[i]! + durations[i + 1]!
+          i++
+          continue
+        }
+        if (isPrimePush && i + 2 === lastIdx && durations[lastIdx]! >= 1.5 - 1e-6) {
+          durations[i] = Number((dur + 0.5).toFixed(2))
+          durations[lastIdx] = Number((durations[lastIdx]! - 0.5).toFixed(2))
+          pushedCount++
+          break
         }
       }
       cursor += dur
-    }
-    if (candidate < 0) break
-    if (durations[lastIdx]! >= 1.5 - 1e-6) {
-      durations[candidate] = Number((durations[candidate]! + 0.5).toFixed(2))
-      durations[lastIdx] = Number((durations[lastIdx]! - 0.5).toFixed(2))
-    } else if (rest >= 1.0 - 1e-6) {
-      durations[candidate] = Number((durations[candidate]! + 0.5).toFixed(2))
-      rest = Number((rest - 0.5).toFixed(2))
-    } else {
-      break
     }
   }
 

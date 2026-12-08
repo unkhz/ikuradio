@@ -533,11 +533,11 @@ export function writeOverGuideChromatic({
   const summitPull = (c.summit * 0.6) * (1 + Math.max(0, usualCeilingSemi - ceilingSemi) / 2)
   const at = syllables.map((s) => {
     const cur = guideAt(guide, s.at)
-    // When syncopated push is active, a held/stressed note landing an eighth before a chord change
-    // harmonically anticipates the incoming chord (classic jazz/blues barline push).
-    if (psh >= 0.35 && (s.stress === 1 || s.beats >= 0.75)) {
+    // When syncopated push is active, any note that ties across an incoming chord boundary
+    // from up to an eighth note early harmonically anticipates that incoming chord.
+    if (psh > 0) {
       const nextChord = guide.chords.find((ch) => ch.at > s.at + 1e-9)
-      if (nextChord && nextChord.at - s.at <= 0.5 + 1e-9) {
+      if (nextChord && nextChord.at - s.at <= 0.5 + 1e-9 && s.at + s.beats > nextChord.at + 1e-6) {
         return { chord: nextChord, upper: nextChord.upper }
       }
     }

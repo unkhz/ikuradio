@@ -120,16 +120,15 @@ export const strength = (sixteenth: number) => {
   return at === 0 ? 3 : at === 8 ? 2 : at % 4 === 0 ? 1.5 : at % 2 === 0 ? 0.5 : 0
 }
 
-/** Metric strength with optional syncopated `push` (`0..1`), boosting off-beat anticipation eighths (& of 2, & of 4). */
+/** Metric strength with optional syncopated `push` (`0..1`), boosting true anticipation eighths (& of 2, & of 4) without dragging syllables onto weak & of 1 / & of 3 slots. */
 export const pushedStrength = (sixteenth: number, push = 0) => {
   const p = Math.max(0, Math.min(1, Number.isFinite(push) ? push : 0))
   if (p <= 0) return strength(sixteenth)
   const at = ((sixteenth % 16) + 16) % 16
-  if (at === 0) return 3 - 1.1 * p
-  if (at === 8) return 2 - 0.5 * p
-  if (at === 6 || at === 14) return 0.5 + 2.4 * p
-  if (at === 2 || at === 10) return 0.5 + 1.0 * p
-  return at % 4 === 0 ? 1.5 : 0
+  if (at === 0) return 3 - 0.8 * p
+  if (at === 8) return 2 - 0.4 * p
+  if (at === 6 || at === 14) return 0.5 + 2.0 * p
+  return at % 4 === 0 ? 1.5 : at % 2 === 0 ? 0.5 : 0
 }
 
 /**
@@ -185,8 +184,9 @@ export function fitBars(phrase: Phrase, words: readonly Syllables[], k: number, 
   const cost = (s: number, p: number) => {
     const { weight } = syllables[s]!
     const at16 = ((p % 16) + 16) % 16
-    const isPushSlot = at16 === 6 || at16 === 14 || at16 === 2 || at16 === 10
-    const offCost = onTune.has(p) ? 0 : offTheTune * (psh > 0 && isPushSlot ? 1 - 0.72 * psh : 1)
+    // Only true strong-beat anticipation slots (& of 2 = 6, & of 4 = 14) earn off-tune discount
+    const isPushSlot = at16 === 6 || at16 === 14
+    const offCost = onTune.has(p) ? 0 : offTheTune * (psh > 0 && isPushSlot ? 1 - 0.55 * psh : 1)
     return offCost - leaning * weight * pushedStrength(p, psh) + (weight === 0 && at16 === 0 ? weakDownbeat : 0)
   }
   const crossing = (s: number, from: number, to: number) => {

@@ -117,32 +117,50 @@ const MODAL_BLUES = new Set([
   'major-blues',
 ])
 
-/** Expressive microbend parameters for explicit score `inflections` (`scoop-3`, `cry-b5`, `fall-b7`, `slide-home`). */
+/** Full shared toolkit of continuous microtonal melisma & blues-bend contours.
+ * Singers choose their preferred contour(s) from this toolkit, and composition
+ * `inflections` encourage specific contours from the exact same toolkit. */
+export const MELISMA_STYLES = [
+  'blue_bend',
+  'blue_cry',
+  'blue_fall',
+  'blue_climb',
+  'blue_dip',
+  'warm_swell',
+  'operatic_bloom',
+  'straight_pure',
+]
+
+/** Maps a composition-side `inflection` tag to its encouraged contour in the shared melisma toolkit. */
+export function melismaArchetypeForInflection(tag) {
+  if (tag === 'scoop-3') return 'blue_bend'
+  if (tag === 'cry-b5') return 'blue_cry'
+  if (tag === 'fall-b7') return 'blue_fall'
+  if (tag === 'slide-home') return 'blue_climb'
+  return null
+}
+
+/** Subtle microtonal pitch-gesture fallback for short inflected notes (`0.16s <= durSec < 0.26s`)
+ * where multi-knot melisma expansion doesn't have enough duration. */
 function inflectionBends(tag, bend, durSec) {
   const b = clamp(Number.isFinite(bend) ? bend : 0, 0, 1)
   if (!tag || b <= 0.08 || durSec < 0.16) return { midiDelta: 0, pitch: [] }
   const scale = 0.35 + 0.65 * b
   if (tag === 'scoop-3') {
-    const lift = round3(0.45 * scale)
-    return { midiDelta: lift, pitch: [{ at: 'start', len: 0.48, max: 0.35, st: -round2(0.55 + 1.05 * b) }] }
+    const lift = round3(0.42 * scale)
+    return { midiDelta: lift, pitch: [{ at: 'start', len: 0.45, max: 0.22, st: -round2(0.35 + 0.35 * b) }] }
   }
   if (tag === 'cry-b5') {
     return {
-      midiDelta: round3(0.12 * scale),
-      pitch:
-        durSec >= 0.3
-          ? [
-              { at: 'start', len: 0.3, max: 0.16, st: round2(0.35 + 0.55 * b) },
-              { at: 'end', len: 0.44, max: 0.32, st: -round2(0.6 + 1.05 * b) },
-            ]
-          : [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.45 + 0.85 * b) }],
+      midiDelta: round3(0.1 * scale),
+      pitch: [{ at: 'end', len: 0.48, max: 0.2, st: -round2(0.38 + 0.42 * b) }],
     }
   }
   if (tag === 'fall-b7') {
-    return { midiDelta: 0, pitch: [{ at: 'end', len: 0.48, max: 0.38, st: -round2(0.55 + 1.35 * b) }] }
+    return { midiDelta: 0, pitch: [{ at: 'end', len: 0.48, max: 0.22, st: -round2(0.38 + 0.48 * b) }] }
   }
   if (tag === 'slide-home') {
-    return { midiDelta: 0, pitch: [{ at: 'start', len: 0.45, max: 0.32, st: -round2(0.55 + 1.15 * b) }] }
+    return { midiDelta: 0, pitch: [{ at: 'start', len: 0.42, max: 0.2, st: -round2(0.35 + 0.4 * b) }] }
   }
   return { midiDelta: 0, pitch: [] }
 }
@@ -391,16 +409,16 @@ export function planChoirPerformance(session, seed = freshSeed(), { live = true 
  * vowels and defers diphthong off-glides and codas to the final knot).
  * Strictly preserves total beat duration.
  */
-export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec = 0.13, tailMinSec = 0.22) {
+export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec = 0.12, tailMinSec = 0.18) {
   const beatSec = 60 / bpm
   const totalSec = totalBeats * beatSec
-  if (!knots || knots.length < 2 || totalSec < 0.45) {
+  if (!knots || knots.length < 2 || totalSec < 0.26) {
     return { notes: [[round3(knots?.[0]?.[1] ?? 60), round4(totalBeats)]], syllables: [baseSyl] }
   }
 
   const hasTail = Boolean(baseSyl?.coda?.length) || String(baseSyl?.nucleus?.ipa ?? '').length > 1
-  const tailSec = hasTail ? Math.min(tailMinSec, totalSec * 0.34) : Math.min(stepSec, totalSec * 0.3)
-  const bodyEndSec = Math.max(0.1, totalSec - tailSec)
+  const tailSec = hasTail ? Math.min(tailMinSec, totalSec * 0.3) : Math.min(stepSec, totalSec * 0.26)
+  const bodyEndSec = Math.max(0.08, totalSec - tailSec)
 
   const interpMidi = (u) => {
     if (u <= knots[0][0]) return knots[0][1]
@@ -415,10 +433,10 @@ export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec
     return knots[knots.length - 1][1]
   }
 
-  const nBody = Math.max(2, Math.min(10, Math.round(bodyEndSec / stepSec)))
+  const nBody = Math.max(2, Math.min(12, Math.round(bodyEndSec / stepSec)))
   const edges = []
   for (let i = 0; i <= nBody; i++) edges.push((bodyEndSec * i) / nBody)
-  if (totalSec - bodyEndSec >= 0.06) edges.push(totalSec)
+  if (totalSec - bodyEndSec >= 0.05) edges.push(totalSec)
   else edges[edges.length - 1] = totalSec
 
   const notes = []
@@ -461,13 +479,85 @@ export function expandMicrotonalMelisma(baseSyl, totalBeats, bpm, knots, stepSec
 }
 
 /** Builds normalized `[u in 0..1, midi]` microtonal melisma knots for one held vowel.
- * Keeps expressive "finding the pitch" entry climbs and release sighs while ensuring the
- * sustained core of the vowel settles cleanly on `baseMidi` instead of sitting flat or sharp. */
-function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, overtoneBias, phraseRand, singerRand) {
+ * Unifies singer-preferred contours (`straight_pure`, `operatic_bloom`, `warm_swell`,
+ * `blue_climb`, `blue_dip`) and expressive blues bends (`blue_bend`, `blue_cry`, `blue_fall`)
+ * in one shared toolkit. When `nextMidi` is known, blues bends can either hover underneath
+ * the blue target and relax back down, or lean smoothly onward into the following note. */
+export function melismaKnotsFor(
+  baseMidi,
+  archetype,
+  depthScale,
+  bluesiness,
+  overtoneBias,
+  phraseRand,
+  singerRand,
+  nextMidi = null,
+) {
   const jitter = () => between(singerRand, -0.014, 0.014)
   const s = depthScale
   const biasShift = overtoneBias * 0.012
+  const bluePull = 0.65 + 0.35 * clamp(bluesiness, 0, 1)
 
+  if (archetype === 'blue_bend') {
+    // Delta/Chicago blues slow microtonal bend: begins at or just below the blue pitch,
+    // slowly creeps upward (+40..+68c) toward the neutral/major 3rd without overshooting it,
+    // then either relaxes back down on held/descending notes or bends onward into an ascending note.
+    const startOff = -between(phraseRand, 0.05, 0.14) * s
+    const peak = clamp(between(phraseRand, 0.42, 0.64) * s * bluePull, 0.18, 0.78)
+    const climbsIntoNext = nextMidi !== null && nextMidi > baseMidi + 0.5
+    const dropsIntoNext = nextMidi !== null && nextMidi < baseMidi - 0.5
+    const staysUnder = phraseRand() < 0.45
+    const endMidi = climbsIntoNext
+      ? baseMidi + Math.min(peak + 0.14, (nextMidi - baseMidi) * 0.55)
+      : dropsIntoNext
+        ? baseMidi + peak * 0.12 - between(phraseRand, 0.06, 0.18) * s
+        : staysUnder
+          ? baseMidi + peak * 0.78
+          : baseMidi + peak * 0.28
+    return [
+      [0.0, baseMidi + startOff + jitter()],
+      [0.24, baseMidi + peak * 0.32 + jitter()],
+      [0.58, baseMidi + peak + jitter()],
+      [0.8, baseMidi + peak * (climbsIntoNext ? 0.96 : 0.84) + jitter()],
+      [1.0, endMidi + jitter()],
+    ]
+  }
+  if (archetype === 'blue_cry') {
+    // Expressive blues cry (b5 lament): leans slightly sharp on entry, then slowly melts
+    // downward across the vowel toward the 4th (or leans upward when resolving up to 5).
+    const risesToFifth = nextMidi !== null && nextMidi > baseMidi + 0.5 && nextMidi <= baseMidi + 2.2
+    if (risesToFifth) {
+      const lift = clamp(between(phraseRand, 0.32, 0.58) * s * bluePull, 0.15, 0.72)
+      return [
+        [0.0, baseMidi - 0.08 * s + jitter()],
+        [0.28, baseMidi + lift * 0.25 + jitter()],
+        [0.68, baseMidi + lift * 0.85 + jitter()],
+        [1.0, baseMidi + lift + jitter()],
+      ]
+    }
+    const cryPeak = clamp(between(phraseRand, 0.14, 0.28) * s * bluePull, 0.08, 0.35)
+    const melt = clamp(between(phraseRand, 0.52, 0.86) * s * bluePull, 0.25, 0.96)
+    return [
+      [0.0, baseMidi + cryPeak + jitter()],
+      [0.24, baseMidi + cryPeak * 0.35 + jitter()],
+      [0.58, baseMidi - melt * 0.45 + jitter()],
+      [0.82, baseMidi - melt * 0.8 + jitter()],
+      [1.0, baseMidi - melt + jitter()],
+    ]
+  }
+  if (archetype === 'blue_fall') {
+    // Holds warm on pitch, then slowly bends downward on release (-42..-74c).
+    const entry = -between(phraseRand, 0.08, 0.18) * s
+    const swell = between(phraseRand, 0.02, 0.07) * s + biasShift
+    const drop = clamp(between(phraseRand, 0.42, 0.74) * s * bluePull, 0.2, 0.88)
+    return [
+      [0.0, baseMidi + entry + jitter()],
+      [0.2, baseMidi + swell + jitter()],
+      [0.56, baseMidi + jitter()],
+      [0.78, baseMidi - drop * 0.45 + jitter()],
+      [1.0, baseMidi - drop + jitter()],
+    ]
+  }
   if (archetype === 'straight_pure') {
     // Glassy, crystalline choral sustain centered cleanly on pitch
     const shimmer = between(phraseRand, 0.01, 0.025) * s
@@ -494,31 +584,29 @@ function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, overtoneBi
     ]
   }
   if (archetype === 'blue_climb') {
-    // Expressive bluesy scoop into pitch, settling cleanly on center (with subtle blue shading on high-blues singers)
-    const low = -between(phraseRand, 0.22, 0.42) * s * (0.58 + 0.42 * bluesiness)
-    const blueTarget = bluesiness > 0.85 ? -between(phraseRand, 0.03, 0.09) * s : -between(phraseRand, 0.0, 0.03) * s
-    const swell = between(phraseRand, 0.01, 0.035) * s + biasShift
-    const dip = blueTarget - between(phraseRand, 0.03, 0.08) * s
-    const release = -between(phraseRand, 0.18, 0.36) * s
+    // Expressive slow upward scoop from below into pitch center, warm sustain, soft release sigh
+    const low = -clamp(between(phraseRand, 0.32, 0.56) * s * bluePull, 0.15, 0.72)
+    const blueTarget = bluesiness > 0.85 ? -between(phraseRand, 0.02, 0.07) * s : -between(phraseRand, 0.0, 0.02) * s
+    const swell = between(phraseRand, 0.01, 0.04) * s + biasShift
+    const release = -between(phraseRand, 0.16, 0.34) * s
     return [
       [0.0, baseMidi + low + jitter()],
-      [0.16, baseMidi + low * 0.55 + jitter()],
-      [0.34, baseMidi + blueTarget + jitter()],
-      [0.58, baseMidi + blueTarget + swell + jitter()],
-      [0.78, baseMidi + dip + jitter()],
+      [0.22, baseMidi + low * 0.42 + jitter()],
+      [0.44, baseMidi + blueTarget + jitter()],
+      [0.7, baseMidi + blueTarget + swell + jitter()],
       [1.0, baseMidi + release + jitter()],
     ]
   }
   if (archetype === 'blue_dip') {
     // Expressive early dip that resolves back onto true pitch before a soft release sigh
-    const dip = -between(phraseRand, 0.12, 0.24) * s * (0.52 + 0.48 * bluesiness)
+    const dip = -between(phraseRand, 0.14, 0.28) * s * bluePull
     const lift = -between(phraseRand, 0.0, 0.03) * s + biasShift
     const release = -between(phraseRand, 0.14, 0.28) * s
     return [
       [0.0, baseMidi - 0.06 * s + jitter()],
-      [0.24, baseMidi + dip + jitter()],
-      [0.52, baseMidi + lift + jitter()],
-      [0.78, baseMidi + lift - 0.02 * s + jitter()],
+      [0.26, baseMidi + dip + jitter()],
+      [0.56, baseMidi + lift + jitter()],
+      [0.8, baseMidi + lift - 0.02 * s + jitter()],
       [1.0, baseMidi + release + jitter()],
     ]
   }
@@ -535,13 +623,22 @@ function melismaKnotsFor(baseMidi, archetype, depthScale, bluesiness, overtoneBi
   ]
 }
 
-/** Picks a melisma archetype anchored in the singer's preferred style with tasteful variety. */
+/** Picks a melisma archetype anchored in the singer's preferred style with natural variety across the shared toolkit. */
 function chooseMelismaArchetype(preferred, bluesiness, rArch) {
-  if (preferred && rArch < 0.74) return preferred
+  if (preferred === 'blue_bend' || preferred === 'blue_cry' || preferred === 'blue_fall') {
+    if (rArch < 0.62) return preferred
+    if (rArch < 0.78) return preferred === 'blue_bend' ? 'blue_climb' : 'blue_bend'
+    if (rArch < 0.9) return preferred === 'blue_fall' ? 'blue_dip' : 'blue_fall'
+    return 'blue_cry'
+  }
+  if (preferred && rArch < 0.7) return preferred
   if (preferred === 'straight_pure') return rArch < 0.9 ? 'straight_pure' : 'warm_swell'
   if (preferred === 'operatic_bloom') return rArch < 0.88 ? 'operatic_bloom' : 'warm_swell'
+  if (bluesiness >= 0.68) {
+    return rArch < 0.42 ? 'blue_bend' : rArch < 0.68 ? 'blue_climb' : rArch < 0.86 ? 'blue_fall' : 'blue_dip'
+  }
   if (bluesiness >= 0.48) {
-    return rArch < 0.84 ? 'blue_climb' : rArch < 0.94 ? 'blue_dip' : 'warm_swell'
+    return rArch < 0.55 ? 'blue_climb' : rArch < 0.78 ? 'blue_bend' : rArch < 0.92 ? 'blue_dip' : 'warm_swell'
   }
   return rArch < 0.85 ? 'warm_swell' : 'blue_dip'
 }
@@ -631,10 +728,13 @@ export function performTake(take, plan, syllables) {
   const sylIndexAt = new Map()
   soundingIndices.forEach((ni, si) => sylIndexAt.set(ni, si))
 
-  // Clean nominal pitch + singer-personalized live micro-intonation (+ intentional blue-note inflection target)
+  // Clean nominal pitch + singer-personalized live micro-intonation.
+  // Composition `inflections` are routed through the shared microtonal melisma toolkit in Step 3
+  // when syllables exist (falling back to subtle short-note pitch bends only when dur < 0.26s or syllables are absent).
   const scoreInflections = Array.isArray(take.inflections) ? take.inflections : null
   const scoreBend = clamp(Number.isFinite(take.bend) ? take.bend : 0, 0, 1)
   const appliedInflectionPitch = new Map()
+  const appliedInflectionTag = new Map()
   let prevNominal = null
   for (let k = 0; k < soundingIndices.length; k++) {
     const ni = soundingIndices[k]
@@ -657,10 +757,16 @@ export function performTake(take, plan, syllables) {
     let targetMidi = nominal + cents / 100
     if (scoreInflections && scoreBend > 0.08 && !isMel) {
       const tag = scoreInflections[ni]
+      const durSec = baseNotes[ni][1] * beatSec
       if (tag) {
-        const inf = inflectionBends(tag, scoreBend, baseNotes[ni][1] * beatSec)
-        targetMidi += inf.midiDelta * voiceBendScale
-        if (inf.pitch.length) appliedInflectionPitch.set(ni, inf.pitch)
+        if (clonedSyls && durSec >= 0.26 && melismaArchetypeForInflection(tag)) {
+          // Handled as a slow continuous microtonal melisma curve in Step 3
+          appliedInflectionTag.set(ni, tag)
+        } else {
+          const inf = inflectionBends(tag, scoreBend, durSec)
+          targetMidi += inf.midiDelta * voiceBendScale
+          if (inf.pitch.length) appliedInflectionPitch.set(ni, inf.pitch)
+        }
       }
     }
     baseNotes[ni][0] = round3(targetMidi)
@@ -749,6 +855,8 @@ export function performTake(take, plan, syllables) {
       const leapIn = prevMidi === null ? 0 : midi - prevMidi
       const nextIsMel = si + 1 < clonedSyls.length && Boolean(clonedSyls[si + 1].melisma)
       const inExistingMelisma = Boolean(syl.melisma) || nextIsMel
+      const intentionalTag = appliedInflectionTag.get(i)
+      const intentionalArchetype = intentionalTag ? melismaArchetypeForInflection(intentionalTag) : null
       const intentionalBends = appliedInflectionPitch.get(i)
       const existingBends = (Array.isArray(syl.pitch) && syl.pitch.length > 0) || Boolean(intentionalBends?.length)
 
@@ -762,15 +870,44 @@ export function performTake(take, plan, syllables) {
       const rEndSt = phraseRand()
       const rDir = phraseRand()
 
-      // A. Continuous microtonal melisma on long sustained / cadential vowels (>= 0.85s)
+      // A1. Composition-encouraged slow microtonal blues bend routed through the shared melisma toolkit
+      if (intentionalArchetype && !inExistingMelisma && !existingBends && durSec >= 0.26) {
+        const bendBlues = clamp(Math.max(bluesiness, scoreBend), 0, 1)
+        const depthScale = clamp(
+          (0.5 + 0.65 * scoreBend) * (0.8 + 0.3 * bluesiness) * voiceBendScale * between(singerRand, 0.9, 1.12),
+          0.35,
+          1.45,
+        )
+        const melPhraseRand = prng(`${plan.phraseSeed ?? plan.seed}:mel:${si}`)
+        const knots = melismaKnotsFor(
+          midi,
+          intentionalArchetype,
+          depthScale,
+          bendBlues,
+          overtoneBias,
+          melPhraseRand,
+          singerRand,
+          nextMidi,
+        )
+        const expanded = expandMicrotonalMelisma(syl, beats, bpm, knots, 0.085, 0.14)
+        finalNotes.push(...expanded.notes)
+        finalSyls.push(...expanded.syllables)
+        continue
+      }
+
+      // A2. Singer-preferred continuous microtonal melisma on sustained / cadential vowels
+      // (blues-bend singers like Bramwell-07 naturally reach into the same toolkit on >= 0.65s holds)
       const melChance = clamp(melismaRate, 0, 0.92)
-      const canMelisma = !inExistingMelisma && !existingBends && durSec >= 0.85 && (syl.phraseEnd || durSec >= 1.1)
+      const isBluesPreferred =
+        melismaStyle === 'blue_bend' || melismaStyle === 'blue_cry' || melismaStyle === 'blue_fall' || bluesiness >= 0.8
+      const minMelSec = isBluesPreferred ? 0.65 : 0.85
+      const canMelisma = !inExistingMelisma && !existingBends && durSec >= minMelSec && (syl.phraseEnd || durSec >= minMelSec + 0.22)
       if (canMelisma && rMel < melChance) {
         const archetype = chooseMelismaArchetype(melismaStyle, bluesiness, rArch)
         const depthScale = clamp(
           ((scoopDepth + falloffDepth) * 0.5) * voiceBendScale * between(singerRand, 0.86, 1.16),
           0.25,
-          1.65,
+          1.55,
         )
         const melPhraseRand = prng(`${plan.phraseSeed ?? plan.seed}:mel:${si}`)
         const knots = melismaKnotsFor(
@@ -781,6 +918,7 @@ export function performTake(take, plan, syllables) {
           overtoneBias,
           melPhraseRand,
           singerRand,
+          nextMidi,
         )
         const expanded = expandMicrotonalMelisma(syl, beats, bpm, knots)
         finalNotes.push(...expanded.notes)

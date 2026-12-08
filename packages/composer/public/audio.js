@@ -293,8 +293,8 @@ const songPlayer = (() => {
       falloffDepth: st.falloffDepth ?? 0.8,
       upwardTurnRate: st.upwardTurnRate ?? 0.2,
       midDipRate: st.midDipRate ?? 0.2,
-      melismaRate: st.melismaRate ?? 0.28,
-      melismaStyle: st.melismaStyle ?? (bluesiness >= 0.48 ? 'blue_climb' : 'warm_swell'),
+      melismaRate: Math.max(st.melismaRate ?? 0.28, bluesiness >= 0.55 ? 0.52 : 0),
+      melismaStyle: bluesiness >= 0.5 ? 'blue_bend' : (st.melismaStyle ?? 'warm_swell'),
       liveVariance: st.liveVariance ?? 0.85,
       effort: {},
     }

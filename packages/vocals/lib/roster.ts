@@ -13,6 +13,9 @@ import type { Throat } from './humanize.js'
 import * as rawRoster from '../../ui/public/roster.js'
 
 export type MelismaStyle =
+  | 'blue_bend'
+  | 'blue_cry'
+  | 'blue_fall'
   | 'blue_climb'
   | 'blue_dip'
   | 'warm_swell'
