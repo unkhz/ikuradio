@@ -8,7 +8,7 @@
   "dependencies": {
     "melody": "workspace:*",
     "song": "workspace:*",
-    "typebox": "1.4.7",
+    "typebox": "1.4.8",
     "vocals": "workspace:*"
   },
   "devDependencies": {
