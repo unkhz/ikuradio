@@ -185,6 +185,8 @@ describe('a Song page that speaks', () => {
       lang: 'fi',
       tempo: 65,
       tracks: ['drone', 'pulse'],
+      pattern: 'pop-4',
+      motif: 'abab',
       musicianism: 'concrete',
       perspectives: [],
       guides: [
@@ -214,6 +216,8 @@ describe('a Song page that speaks', () => {
     expect(moodSectionOf(varied)!.rows).toContainEqual(['key', 'dorian, 65–96 bpm, free time'])
     expect(moodSectionOf(varied)!.rows).toContainEqual(['language', 'Finnish'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['arrangement', 'The Long Breath'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['pattern', 'pop-4'])
+    expect(compositionSectionOf(varied).rows).toContainEqual(['motif', 'abab'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['harmony', 'chromatic climb\nroaming'])
     expect(compositionSectionOf(varied).rows).toContainEqual(['tides', 'blue-note bends\u00a0—\nlight swing\u00a0↗'])
     expect(structureSectionOf(varied)!.preview).toBe('3 parts · 8m 12s')

@@ -1,4 +1,5 @@
 import type { Session } from 'archive'
+import type { MotifId, PatternId } from 'melody'
 import type { Mood, MoodWorld, Musicianism } from 'mood'
 import type { ChorusConfig, LexiconRule } from 'song'
 import type { TideOverrides } from 'tides'
@@ -66,6 +67,10 @@ export type ShowWorld = MoodWorld & {
   perspectives?: ShowPerspectives
   /** Optional per-Show musicianism strategy weights (defaults to `defaultMusicianismWeights`). */
   musicianism?: Partial<Record<Musicianism, number>>
+  /** Optional per-Show harmonic pattern weights (defaults to `defaultPatternWeights`). */
+  patterns?: Partial<Record<PatternId, number>>
+  /** Optional per-Show melodic motif weights (defaults to `defaultMotifWeights`). */
+  motifs?: Partial<Record<MotifId, number>>
   /** Optional per-Tide overrides (e.g. `easyTides`) to shape melodic ceiling & wordiness. */
   tides?: TideOverrides
 }

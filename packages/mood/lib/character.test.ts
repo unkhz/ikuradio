@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { band, chooseMusicianism, defaultMusicianismWeights, directSound, echoesMood, instructionFor, musicianisms } from './character.js'
+import { band, chooseMusicianism, defaultMusicianismWeights, directSound, echoesMood, instructionFor, musicianisms, musicianismWeightsFromRecords, readMusicianisms } from './character.js'
 
 describe('echoesMood', () => {
   const mood = ['romantic chamber music with violin and cello', 'gregorian chant']
@@ -58,6 +58,19 @@ describe('musicianisms', () => {
     // bandGuidance must not override musique concrète's no-conventional-instruments rule
     const concGuided = instructionFor(['aeolian'], 'favouring bells, celesta, organ', 'concrete')
     expect(concGuided).not.toContain('bells, celesta, organ')
+  })
+
+  it('reads all active Musicianism arkku records with valid weights and prose', () => {
+    const records = readMusicianisms()
+    expect(records.map((r) => r.slug)).toEqual(['band', 'concrete', 'direct', 'imaginarium'])
+    for (const r of records) {
+      expect(r.state).toBe('active')
+      expect(r.weight).toBeGreaterThan(0)
+      expect(r.weight).toBeLessThanOrEqual(10)
+      expect(r.title.length).toBeGreaterThan(2)
+      expect(r.text.length).toBeGreaterThan(20)
+    }
+    expect(musicianismWeightsFromRecords()).toEqual(defaultMusicianismWeights)
   })
 
   it('deterministically chooses a musicianism strategy per Song according to weights', () => {

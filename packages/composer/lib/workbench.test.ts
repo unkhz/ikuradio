@@ -155,14 +155,16 @@ describe('unified Edit Song Workbench (/edit/)', () => {
 
   it('evaluates real Tides at Song #N and active Perspectives into Song Workbench parameters via /bench/shaping', async () => {
     const s1 = await post('/bench/shaping', { songNumber: 1, perspectives: [] })
-    const s15 = await post('/bench/shaping', { songNumber: 15, perspectives: ['progression-blues-cycle'] })
+    const s15 = await post('/bench/shaping', { songNumber: 15, perspectives: ['progression-chorus-homecoming'] })
 
     expect(s1.readings.length).toBeGreaterThanOrEqual(16)
     expect(s1.song.chordPace).toBeGreaterThanOrEqual(0)
     expect(s1.song.chordPace).toBeLessThanOrEqual(1)
+    expect(['band', 'imaginarium', 'concrete', 'direct']).toContain(s1.song.musicianism)
     expect(s15.perspectives).toHaveLength(1)
-    expect(s15.perspectives[0].slug).toBe('progression-blues-cycle')
-    expect(['blues-8', 'blues-12']).toContain(s15.song.pattern)
+    expect(s15.perspectives[0].slug).toBe('progression-chorus-homecoming')
+    expect(typeof s15.song.pattern).toBe('string')
+    expect(typeof s15.song.motif).toBe('string')
   })
 
   it('produces genuinely melodic, non-monotone lead lines across cyclic blues, shuttle, pop, and jazz presets', async () => {

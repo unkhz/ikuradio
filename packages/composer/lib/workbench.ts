@@ -4,6 +4,9 @@
 // vocal ensemble sizes (solo / duet / choir), and interactive per-section overrides.
 
 import {
+  applyPatternPocket,
+  chooseMotif,
+  choosePattern,
   firstTune,
   modes,
   motifIds,
@@ -247,17 +250,25 @@ export async function shapingAtAnswer(input: Record<string, unknown>) {
   const picked = slugs.length ? allPerspectives.filter((p) => slugs.includes(p.slug)) : []
   const resolved = picked.length ? await resolve(picked, `composer:song:${songNumber}`, 3, tideStep.settings) : { settings: tideStep.settings, perspectives: [] }
   const s = resolved.settings
-  const prog = Object.values(s.progression)[0] ?? {}
-  const mel = Object.values(s.melody)[0] ?? {}
+  const rawProg = Object.values(s.progression)[0] ?? {}
+  const rawMel = Object.values(s.melody)[0] ?? {}
   const lyr = Object.values(s.lyrics)[0] ?? {}
+  const chosenPattern = isPattern(rawProg.pattern) && rawProg.pattern !== 'free'
+    ? rawProg.pattern
+    : choosePattern(songNumber, { mode: isMode(input.mode) ? input.mode : undefined })
+  const chosenMotif = isMotif(rawMel.motif) && rawMel.motif !== 'free'
+    ? rawMel.motif
+    : chooseMotif(songNumber, { pattern: chosenPattern })
+  const prog = chosenPattern !== 'free' ? applyPatternPocket(rawProg, chosenPattern) : rawProg
+  const mel = chosenMotif !== 'free' ? { ...rawMel, motif: chosenMotif, repeat: Math.max(rawMel.repeat ?? 0, 0.55) } : rawMel
 
   return {
     songNumber,
     perspectives: resolved.perspectives.map((p) => ({ slug: p.slug, variant: p.variant })),
     readings: tideStep.readings.map((r) => ({ slug: r.slug, setting: r.setting, value: r.value, phase: r.phase })),
     song: {
-      pattern: isPattern(prog.pattern) ? prog.pattern : 'free',
-      motif: isMotif(mel.motif) ? mel.motif : 'free',
+      pattern: chosenPattern,
+      motif: chosenMotif,
       musicianism: chooseMusicianism(songNumber),
       chordPace: clamp(prog.chordPace, 0.95, 0, 1),
       departure: clamp(prog.departure, 0, 0, 1),

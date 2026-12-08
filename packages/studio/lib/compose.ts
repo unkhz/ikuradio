@@ -19,6 +19,9 @@ import { fieldsOf, iterationsOf, partsById, tempoOf, type Arrangement, type Part
 import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories } from 'song'
 import { countSyllables, firstChoir, gather, type Choir } from 'vocals'
 import {
+  applyPatternPocket,
+  chooseMotif,
+  choosePattern,
   evolve,
   firstTune,
   fitToCount,
@@ -32,6 +35,8 @@ import {
   variations,
   vocalRange,
   wrongness,
+  type MotifId,
+  type PatternId,
   type Tune,
 } from 'melody'
 import { stressedLine } from './stressed.js'
@@ -436,6 +441,25 @@ export async function composer(
       : beginsSong
         ? (queued?.musicianism ?? chooseMusicianism(song, world?.musicianism))
         : (last.song?.musicianism ?? 'band')
+    let pattern: PatternId = !last ? (queued?.pattern ?? 'free') : (last.song?.pattern ?? 'free')
+    let motif: MotifId = !last ? (queued?.motif ?? 'free') : (last.song?.motif ?? 'free')
+    const applyCompositionForm = (base: Settings, pat: PatternId, mot: MotifId): Settings => {
+      if (pat === 'free' && mot === 'free') return base
+      const next = structuredClone(base)
+      for (const part of ['verse', 'chorus', 'bridge'] as const) {
+        if (pat !== 'free' && next.progression[part].style === 'roaming') {
+          next.progression[part] = applyPatternPocket(next.progression[part], pat)
+        }
+        if (mot !== 'free') {
+          next.melody[part] = {
+            ...next.melody[part],
+            motif: mot,
+            repeat: Math.max(next.melody[part].repeat ?? 0, 0.55),
+          }
+        }
+      }
+      return next
+    }
     // the defaults, moved by every Tide to where it stands at this iteration, its Song's place and how far through it
     const tided = applyTides(defaults(choirSize), tides, positionOf(song, Number(iteration - place.began), place.lasts), world?.tides)
     let settings = tided.settings
@@ -490,7 +514,6 @@ export async function composer(
               ? { always: world.perspectives.always, exclude: world.perspectives.exclude }
               : {}),
         }))
-        if (queued) settings = applyQueuedSettings(settings, queued)
       } else {
         perspectives = last.perspectives ?? []
         // the Song's Perspectives turn again, on top of where the Tides stand now: the same Turns, a little further along
@@ -517,9 +540,13 @@ export async function composer(
           const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo, world, musicianism })
           mood = queued ? applyQueuedMood(drifted, queued) : drifted
         }
+        pattern = queued?.pattern ?? choosePattern(song, { mode: mood.character.mode, weights: world?.patterns })
+        motif = queued?.motif ?? chooseMotif(song, { pattern, weights: world?.motifs })
       } else {
         mood = last.mood
       }
+      settings = applyCompositionForm(settings, pattern, motif)
+      if (beginsSong && queued) settings = applyQueuedSettings(settings, queued)
       // pages written before there was a choir are sung by the first choir
       const remembered = last.choir ?? firstChoir.slice(0, choirSize)
       // the Mood names who leads and how the choir breathes, if the mind heard it
@@ -581,6 +608,8 @@ export async function composer(
       lasts: place.lasts,
       arrangement: place.arrangement,
       musicianism,
+      pattern,
+      motif,
     }
     const sung = tuneSung(tune, choir, settings, mood, song, variation)
     last = {

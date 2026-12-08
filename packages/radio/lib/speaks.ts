@@ -53,6 +53,8 @@ export type Card = {
   musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct'
   sound?: string
   tracks?: string[]
+  pattern?: string
+  motif?: string
   harmony?: string
   tides?: CardTide[]
   perspectives: { slug?: string; facet?: string; title: string; variant?: string }[]
@@ -141,6 +143,8 @@ export function cardOf(session: Session, intro?: string): Card {
     ...(session.musicianism ? { musicianism: session.musicianism } : {}),
     ...(session.sound ? { sound: session.sound } : {}),
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
+    ...(session.pattern && session.pattern !== 'free' ? { pattern: session.pattern } : {}),
+    ...(session.motif && session.motif !== 'free' ? { motif: session.motif } : {}),
     ...(harmony ? { harmony } : {}),
     ...(tides?.length ? { tides } : {}),
     perspectives: (session.perspectives ?? []).map(({ slug, facet, title, variant }) => ({
@@ -378,6 +382,8 @@ export function compositionSectionOf(card: Card): { preview: string; rows: [stri
   const tides = tidesSummary(card.tides)
   const rows: [string, string][] = [
     ['arrangement', card.arrangement],
+    ...(card.pattern && card.pattern !== 'free' ? [['pattern', card.pattern] as [string, string]] : []),
+    ...(card.motif && card.motif !== 'free' ? [['motif', card.motif] as [string, string]] : []),
     ...(card.harmony ? [['harmony', card.harmony] as [string, string]] : []),
     ...(heard ? [['heard', heard] as [string, string]] : []),
     ...(tides ? [['tides', tides] as [string, string]] : []),

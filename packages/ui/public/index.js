@@ -2590,6 +2590,8 @@ function tellComposition(session, iteration) {
     return
   }
   const arr = arrangementName(session.arrangement, session.arrangementTitle)
+  const pattern = session.pattern && session.pattern !== 'free' ? session.pattern : ''
+  const motif = session.motif && session.motif !== 'free' ? session.motif : ''
   const harmony = harmonyOf(session.guides)
   const heard = session.perspectives?.length
     ? session.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join('\n')
@@ -2598,6 +2600,8 @@ function tellComposition(session, iteration) {
   setSectionPreview(box, arr)
   box.querySelector('dl').replaceChildren(
     row('arrangement', arr),
+    ...(pattern ? [row('pattern', pattern)] : []),
+    ...(motif ? [row('motif', motif)] : []),
     ...(harmony ? [row('harmony', harmony)] : []),
     ...(heard ? [row('heard', heard)] : []),
     ...(tides ? [row('tides', tides)] : []),

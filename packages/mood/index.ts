@@ -1,5 +1,22 @@
 import { firstCharacter, type Character } from 'melody'
-import { chooseMusicianism, defaultMusicianismWeights, directSound, fastest, hear, instructionFor, musicianisms, settle, slowest, stride, type Musicianism } from './lib/character.js'
+import {
+  chooseMusicianism,
+  defaultMusicianismWeights,
+  directSound,
+  fastest,
+  hear,
+  instructionFor,
+  musicianisms,
+  musicianismsHome,
+  musicianismWeightsFromRecords,
+  readMusicianisms,
+  settle,
+  slowest,
+  stride,
+  type Musicianism,
+  type MusicianismRecord,
+  type MusicianismState,
+} from './lib/character.js'
 import { firstWeather, moodScenes, musicalStyles, weather } from './lib/weather.js'
 import { forecast, isWeather } from './lib/forecast.js'
 import { allInstruments, instruments, samplePalette, sampleSparks, textures, type MoodWorld, type SampledPalette } from './lib/palette.js'
@@ -19,6 +36,9 @@ export {
   moodScenes,
   musicalStyles,
   musicianisms,
+  musicianismsHome,
+  musicianismWeightsFromRecords,
+  readMusicianisms,
   samplePalette,
   sampleSparks,
   settle,
@@ -28,6 +48,8 @@ export {
   weather,
   type MoodWorld,
   type Musicianism,
+  type MusicianismRecord,
+  type MusicianismState,
   type SampledPalette,
 }
 

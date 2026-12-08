@@ -4,11 +4,18 @@ import { fitBars, type Syllables } from './fit.js'
 import { changePoints, composeGuide, roaming, timedLine } from './guide.js'
 import { chorusHook, verseWalk } from './hooks.js'
 import {
+  applyPatternPocket,
+  choosePattern,
+  defaultPatternWeights,
+  modePatternWeights,
   patternChangePoints,
   patternIds,
+  patternWeightsFromRecords,
+  readPatterns,
   slotBeatsForPace,
   type PatternId,
 } from './patterns.js'
+import { chooseMotif, defaultMotifWeights, motifIds, motifWeightsFromRecords, readMotifs } from './motifs.js'
 import { modes, type ModeName } from './scale.js'
 import { wrongness } from './wrongness.js'
 
@@ -265,5 +272,73 @@ describe('cyclic chord patterns & independent departure/voicing', () => {
     })
     expect(a).toEqual(b)
     expect(a.chords.every((c) => c.semitone === undefined)).toBe(true)
+  })
+
+  it('reads all Pattern and Motif arkku records with valid weights and prose', () => {
+    const patterns = readPatterns()
+    expect(patterns.map((p) => p.slug)).toEqual([...patternIds].sort())
+    for (const p of patterns) {
+      expect(p.state).toBe('active')
+      expect(p.weight).toBeGreaterThan(0)
+      expect(p.weight).toBeLessThanOrEqual(10)
+      expect(p.title.length).toBeGreaterThan(2)
+      expect(p.text.length).toBeGreaterThan(20)
+    }
+    expect(patternWeightsFromRecords()).toEqual(defaultPatternWeights)
+
+    const motifs = readMotifs()
+    expect(motifs.map((m) => m.slug)).toEqual([...motifIds].sort())
+    for (const m of motifs) {
+      expect(m.state).toBe('active')
+      expect(m.weight).toBeGreaterThan(0)
+      expect(m.weight).toBeLessThanOrEqual(10)
+      expect(m.title.length).toBeGreaterThan(2)
+      expect(m.text.length).toBeGreaterThan(20)
+    }
+    expect(motifWeightsFromRecords()).toEqual(defaultMotifWeights)
+  })
+
+  it('deterministically chooses weighted Song-level patterns & motifs with mode/pattern affinity', () => {
+    expect(choosePattern(4775, { mode: 'blues' })).toBe(choosePattern('4775', { mode: 'blues' }))
+    expect(chooseMotif(4775, { pattern: 'blues-12' })).toBe(chooseMotif('4775', { pattern: 'blues-12' }))
+
+    const counts: Record<string, number> = {}
+    for (let song = 1; song <= 1000; song++) {
+      const p = choosePattern(song)
+      counts[p] = (counts[p] ?? 0) + 1
+    }
+    expect(counts.free).toBeGreaterThan(310)
+    expect(counts['pop-4']).toBeGreaterThan(100)
+    expect(counts.folk).toBeGreaterThan(75)
+    expect(counts.shuttle).toBeGreaterThan(75)
+    expect(counts.drone).toBeGreaterThan(40)
+
+    // Mode-aware weights avoid incompatible diatonic patterns on symmetric / Eastern modes
+    const wt = modePatternWeights('whole-tone')
+    expect(wt['pop-4']).toBe(0)
+    expect(wt['blues-12']).toBe(0)
+    expect(wt.drone).toBeGreaterThan(defaultPatternWeights.drone)
+    const bluesW = modePatternWeights('blues')
+    expect(bluesW['blues-12']).toBeGreaterThan(defaultPatternWeights['blues-12'] * 2)
+
+    // Pattern pocket keeps chordPace on the bar grid rather than 0.95 word-stress
+    const pocketed = applyPatternPocket({ ...roaming, chordPace: 0.95, departure: 0.5, grounding: 0.2 }, 'pop-4')
+    expect(pocketed.pattern).toBe('pop-4')
+    expect(pocketed.chordPace).toBeLessThanOrEqual(0.62)
+    expect(pocketed.grounding).toBeGreaterThanOrEqual(0.75)
+
+    // Motifs balance free (~45%) and repeating hooks (~55%), with AAB affinity on blues patterns
+    const motifCounts: Record<string, number> = {}
+    const bluesMotifCounts: Record<string, number> = {}
+    for (let song = 1; song <= 1000; song++) {
+      const m = chooseMotif(song)
+      motifCounts[m] = (motifCounts[m] ?? 0) + 1
+      const bm = chooseMotif(song, { pattern: 'blues-12' })
+      bluesMotifCounts[bm] = (bluesMotifCounts[bm] ?? 0) + 1
+    }
+    expect(motifCounts.free).toBeGreaterThan(390)
+    expect(motifCounts.abab).toBeGreaterThan(130)
+    expect(motifCounts.aab).toBeGreaterThan(90)
+    expect(bluesMotifCounts.aab!).toBeGreaterThan(motifCounts.aab! * 1.4)
   })
 })

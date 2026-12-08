@@ -164,25 +164,21 @@ describe('describePerspectives', () => {
 })
 
 describe('the progression Perspectives', () => {
-  it('may be heard together on different parts, never two on one part or alongside a Song-wide progression', async () => {
+  it('may be heard together on different parts, never two on one part', async () => {
     const { perspectivesFor, readPerspectives, clash } = await import('./choose.js')
     const records = readPerspectives().filter((r) => r.facet === 'progression')
     const perPart = records.filter((r) => r.part)
-    const songWide = records.filter((r) => !r.part)
     expect(perPart.length).toBeGreaterThanOrEqual(5)
-    expect(songWide.length).toBeGreaterThanOrEqual(5)
     const both = await perspectivesFor('5', { choirSize: 3, only: ['progression-chorus-homecoming', 'progression-walking-verses'] })
     expect(both.settings.progression.chorus.style).toBe('known')
     expect(both.settings.progression.verse.known?.roots?.length).toBeGreaterThan(2)
     expect(both.settings.progression.bridge.style).toBe('roaming')
     await expect(perspectivesFor('5', { choirSize: 3, only: ['progression-chorus-homecoming', 'progression-settled-chorus'] })).rejects.toThrow()
-    await expect(perspectivesFor('5', { choirSize: 3, only: ['progression-blues-cycle', 'progression-walking-verses'] })).rejects.toThrow()
     const chorus = perPart.filter((r) => r.part === 'chorus')
     expect(clash(chorus[0]!, chorus[1]!)).toBe(true)
-    expect(clash(songWide[0]!, chorus[0]!)).toBe(true)
   })
 
-  it('turns only its own part when part-scoped, and all three parts coherently when Song-wide', async () => {
+  it('turns only its own part when part-scoped', async () => {
     const { perspectivesFor, readPerspectives } = await import('./choose.js')
     const { defaults } = await import('./facets.js')
     for (const record of readPerspectives().filter((r) => r.facet === 'progression')) {
@@ -192,12 +188,6 @@ describe('the progression Perspectives', () => {
           if (part !== record.part) expect(settings.progression[part]).toEqual(defaults(3).progression[part])
         }
         expect(settings.progression[record.part]).not.toEqual(defaults(3).progression[record.part])
-      } else {
-        for (const part of ['verse', 'chorus', 'bridge'] as const) {
-          expect(settings.progression[part]).not.toEqual(defaults(3).progression[part])
-        }
-        expect(settings.progression.verse.pattern).toBe(settings.progression.chorus.pattern)
-        expect(settings.progression.chorus.pattern).toBe(settings.progression.bridge.pattern)
       }
     }
   })

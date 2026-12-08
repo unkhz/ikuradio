@@ -69,14 +69,23 @@ export {
 } from './lib/guide.js'
 export {
   applyDeparture,
+  applyPatternPocket,
   applyVoicing,
+  choosePattern,
   defaultChordPaceFor,
+  defaultPatternWeights,
   defaultVoicingFor,
+  modePatternWeights,
   patternChangePoints,
   patternIds,
+  patternsHome,
   patternSpecs,
+  patternWeightsFromRecords,
+  readPatterns,
   slotBeatsForPace,
+  type CompositionRecordState,
   type PatternId,
+  type PatternRecord,
   type SectionRole,
 } from './lib/patterns.js'
 export {
@@ -99,13 +108,19 @@ export { degreeOf, nearestDegree, vocalRange } from './lib/reach.js'
 export {
   alignContourToLength,
   bendsForInflection,
+  chooseMotif,
+  defaultMotifWeights,
   inflectMelody,
   motifAnchorForLine,
   motifIds,
+  motifsHome,
+  motifWeightsFromRecords,
   preserveTurnaroundSpace,
+  readMotifs,
   splitSyllablesByLine,
   writeSectionWithMotif,
   type MotifId,
+  type MotifRecord,
   type NoteInflection,
   type PitchBend,
 } from './lib/motifs.js'

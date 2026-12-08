@@ -5,6 +5,9 @@
 // at most a few beats per minute from where it was, the way a walker changes
 // pace, not the way a radio changes station.
 
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { modes, wrongness, type Breath, type Character, type ModeName, type Singer } from 'melody'
 import { ask, Unshapely } from 'tools'
 import { samplePalette, type MoodWorld } from './palette.js'
@@ -13,25 +16,100 @@ import { samplePalette, type MoodWorld } from './palette.js'
 export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct'] as const
 export type Musicianism = (typeof musicianisms)[number]
 
-/** Default autonomous per-Song weights across musicianism strategies. */
+export type MusicianismState = 'draft' | 'active' | 'retired'
+
+/** A Musicianism strategy as its arkku record (`musicianism.md`) says it is. */
+export type MusicianismRecord = {
+  strategy: Musicianism
+  slug: string
+  title: string
+  text: string
+  state: MusicianismState
+  weight: number
+  dir: string
+}
+
+/** Where the Musicianism strategy records live: a folder each beside this package's code. */
+export const musicianismsHome = fileURLToPath(new URL('../musicianisms/', import.meta.url))
+
+/** Fallback per-Song weights matching the active `musicianism.md` records (0..10 scale). */
 export const defaultMusicianismWeights: Readonly<Record<Musicianism, number>> = {
-  band: 45,
-  imaginarium: 30,
-  direct: 15,
-  concrete: 10,
+  band: 9,
+  imaginarium: 6,
+  direct: 3,
+  concrete: 2,
+}
+
+function parseMusicianismRecord(text: string, dir: string): Omit<MusicianismRecord, 'strategy' | 'dir'> {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text)
+  if (!match) throw new Error(`${dir}: a Musicianism record begins with frontmatter`)
+  const fields = Object.fromEntries(
+    match[1]!.split('\n').flatMap((line) => {
+      const at = line.indexOf(':')
+      return at > 0 ? [[line.slice(0, at).trim(), line.slice(at + 1).trim()]] : []
+    }),
+  )
+  const rawWeight = fields.weight
+  let weight = 1
+  if (rawWeight !== undefined) {
+    const n = Number(rawWeight)
+    if (rawWeight.trim() === '' || !Number.isInteger(n) || n < 0 || n > 10) {
+      throw new Error(`${dir}: weight must be an integer from 0 to 10, got "${rawWeight}"`)
+    }
+    weight = n
+  }
+  const state = fields.state as MusicianismState
+  if (state !== 'draft' && state !== 'active' && state !== 'retired') {
+    throw new Error(`${dir}: unknown Musicianism state "${fields.state}"`)
+  }
+  const body = text.slice(match[0].length)
+  const title = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? fields.slug ?? ''
+  const words = body.replace(/^# .+$/m, '').trim()
+  return { slug: fields.slug ?? '', title, text: words, state, weight }
+}
+
+/** Every Musicianism strategy record in `home`, ordered by slug. */
+export function readMusicianisms(home = musicianismsHome): MusicianismRecord[] {
+  const found: MusicianismRecord[] = []
+  if (!existsSync(home)) return found
+  for (const entry of readdirSync(home, { withFileTypes: true })) {
+    const dir = join(home, entry.name)
+    const file = join(dir, 'musicianism.md')
+    if (!entry.isDirectory() || !existsSync(file)) continue
+    const parsed = parseMusicianismRecord(readFileSync(file, 'utf8'), dir)
+    if (parsed.slug !== entry.name) throw new Error(`${dir}: a Musicianism's slug must match its folder "${entry.name}"`)
+    if (!(musicianisms as readonly string[]).includes(entry.name)) {
+      if (parsed.state === 'active') throw new Error(`${dir}: unknown active Musicianism strategy "${entry.name}"`)
+      continue
+    }
+    found.push({ ...parsed, strategy: entry.name as Musicianism, dir })
+  }
+  return found.sort((a, b) => a.slug.localeCompare(b.slug))
+}
+
+/** Active draw weights read from `musicianisms/<slug>/musicianism.md` (falling back to defaults if absent). */
+export function musicianismWeightsFromRecords(home = musicianismsHome): Record<Musicianism, number> {
+  const records = readMusicianisms(home)
+  if (records.length === 0) return { ...defaultMusicianismWeights }
+  const out: Record<Musicianism, number> = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+  for (const r of records) {
+    if (r.state === 'active') out[r.strategy] = r.weight
+  }
+  return out
 }
 
 /**
  * Deterministically draws a Song's musicianism strategy by weight from the Song number,
- * mirroring how Arrangements are chosen per Song.
+ * reading active `musicianism.md` record weights by default (mirroring Arrangements).
  */
 export function chooseMusicianism(
   song: string | number | bigint,
-  weights: Partial<Record<Musicianism, number>> = defaultMusicianismWeights,
+  weights?: Partial<Record<Musicianism, number>>,
   random = wrongness(`musicianism:${song}`),
 ): Musicianism {
+  const resolved = weights ?? musicianismWeightsFromRecords()
   const weighted = musicianisms
-    .map((strategy) => ({ strategy, weight: weights[strategy] ?? 0 }))
+    .map((strategy) => ({ strategy, weight: resolved[strategy] ?? 0 }))
     .filter(({ weight }) => Number.isFinite(weight) && weight > 0)
   if (weighted.length === 0) return 'band'
   const total = weighted.reduce((sum, item) => sum + item.weight, 0)

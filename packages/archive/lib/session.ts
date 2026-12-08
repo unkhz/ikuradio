@@ -47,6 +47,10 @@ export type Session = {
   lang?: string
   mode: string
   tempo: number
+  /** Cyclic harmonic pattern chosen for the Song (`free`, `pop-4`, `folk`, `shuttle`, `blues-8`, `blues-12`, `jazz`, `drone`, `chromatic`). */
+  pattern?: string
+  /** Line-level melodic motif form chosen for the Song (`free`, `aab`, `aabb`, `abab`, `riff`). */
+  motif?: string
   /** How the Mood was translated into the MusicGen prompt (`band`, `imaginarium`, `concrete`, or `direct`). */
   musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct'
   /** The band the mind heard in the Mood, if it heard one. */

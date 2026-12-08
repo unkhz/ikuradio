@@ -7,9 +7,14 @@
 // modal vamps (riff) — states a memorable melodic cell and repeats or varies it
 // across lines while adapting smoothly to the chords underneath.
 
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Phrase } from './fit.js'
 import { mod12 } from './chromatic.js'
 import type { GuideChord, TimedSyllable, TwoVoiceGuide } from './guide.js'
+import type { CompositionRecordState, PatternId } from './patterns.js'
+import { wrongness } from './wrongness.js'
 import { writeOverGuideChromatic } from './writer.js'
 
 /** Line-to-line melodic motif structure inside a section. */
@@ -17,6 +22,122 @@ export type MotifId = 'free' | 'aab' | 'aabb' | 'abab' | 'riff'
 
 /** Ordered list of all supported melodic motif forms. */
 export const motifIds: readonly MotifId[] = ['free', 'aab', 'aabb', 'abab', 'riff']
+
+/** A melodic Motif as its arkku record (`motif.md`) says it is. */
+export type MotifRecord = {
+  motif: MotifId
+  slug: string
+  title: string
+  text: string
+  state: CompositionRecordState
+  weight: number
+  dir: string
+}
+
+/** Where the Motif records live: a folder each beside this package's code. */
+export const motifsHome = fileURLToPath(new URL('../motifs/', import.meta.url))
+
+/** Fallback autonomous per-Song weights matching the active `motif.md` records (0..10 scale). */
+export const defaultMotifWeights: Readonly<Record<MotifId, number>> = {
+  free: 10,
+  abab: 4,
+  aab: 3,
+  aabb: 3,
+  riff: 2,
+}
+
+function parseMotifRecord(text: string, dir: string) {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text)
+  if (!match) throw new Error(`${dir}: a Motif record begins with frontmatter`)
+  const fields = Object.fromEntries(
+    match[1]!.split('\n').flatMap((line) => {
+      const at = line.indexOf(':')
+      return at > 0 ? [[line.slice(0, at).trim(), line.slice(at + 1).trim()]] : []
+    }),
+  )
+  const rawWeight = fields.weight
+  let weight = 1
+  if (rawWeight !== undefined) {
+    const n = Number(rawWeight)
+    if (rawWeight.trim() === '' || !Number.isInteger(n) || n < 0 || n > 10) {
+      throw new Error(`${dir}: weight must be an integer from 0 to 10, got "${rawWeight}"`)
+    }
+    weight = n
+  }
+  const state = fields.state as CompositionRecordState
+  if (state !== 'draft' && state !== 'active' && state !== 'retired') {
+    throw new Error(`${dir}: unknown Motif state "${fields.state}"`)
+  }
+  const body = text.slice(match[0].length)
+  const title = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? fields.slug ?? ''
+  const words = body.replace(/^# .+$/m, '').trim()
+  return { slug: fields.slug ?? '', title, text: words, state, weight }
+}
+
+/** Every Motif record in `home`, ordered by slug. */
+export function readMotifs(home = motifsHome): MotifRecord[] {
+  const found: MotifRecord[] = []
+  if (!existsSync(home)) return found
+  for (const entry of readdirSync(home, { withFileTypes: true })) {
+    const dir = join(home, entry.name)
+    const file = join(dir, 'motif.md')
+    if (!entry.isDirectory() || !existsSync(file)) continue
+    const parsed = parseMotifRecord(readFileSync(file, 'utf8'), dir)
+    if (parsed.slug !== entry.name) throw new Error(`${dir}: a Motif's slug must match its folder "${entry.name}"`)
+    if (!(motifIds as readonly string[]).includes(entry.name)) {
+      if (parsed.state === 'active') throw new Error(`${dir}: unknown active Motif "${entry.name}"`)
+      continue
+    }
+    found.push({ ...parsed, motif: entry.name as MotifId, dir })
+  }
+  return found.sort((a, b) => a.slug.localeCompare(b.slug))
+}
+
+/** Active draw weights read from `motifs/<slug>/motif.md` (falling back to defaults if absent). */
+export function motifWeightsFromRecords(home = motifsHome): Record<MotifId, number> {
+  const records = readMotifs(home)
+  if (records.length === 0) return { ...defaultMotifWeights }
+  const out = Object.fromEntries(motifIds.map((id) => [id, 0])) as Record<MotifId, number>
+  for (const r of records) {
+    if (r.state === 'active') out[r.motif] = r.weight
+  }
+  return out
+}
+
+/**
+ * Deterministically draws a Song's melodic motif form by weight from active `motif.md` records,
+ * with light pattern affinity (e.g. AAB on blues cycles, riff on drones/shuttles, ABAB/AABB on pop/folk).
+ */
+export function chooseMotif(
+  song: string | number | bigint,
+  {
+    pattern,
+    weights,
+    random = wrongness(`motif:${song}`),
+  }: {
+    pattern?: PatternId
+    weights?: Partial<Record<MotifId, number>>
+    random?: () => number
+  } = {},
+): MotifId {
+  const resolved = weights ?? motifWeightsFromRecords()
+  const effective = Object.fromEntries(motifIds.map((id) => [id, Math.max(0, resolved[id] ?? 0)])) as Record<MotifId, number>
+  if (pattern === 'blues-8' || pattern === 'blues-12') {
+    effective.aab = Math.round(effective.aab * 2.2 * 100) / 100
+  } else if (pattern === 'drone' || pattern === 'shuttle') {
+    effective.riff = Math.round(effective.riff * 1.8 * 100) / 100
+  } else if (pattern === 'pop-4' || pattern === 'folk') {
+    effective.abab = Math.round(effective.abab * 1.4 * 100) / 100
+    effective.aabb = Math.round(effective.aabb * 1.3 * 100) / 100
+  }
+  const weighted = motifIds
+    .map((motif) => ({ motif, weight: effective[motif] ?? 0 }))
+    .filter(({ weight }) => Number.isFinite(weight) && weight > 0)
+  if (weighted.length === 0) return 'free'
+  const total = weighted.reduce((sum, item) => sum + item.weight, 0)
+  let left = random() * total
+  return weighted.find((item) => (left -= item.weight) < 0)?.motif ?? weighted.at(-1)!.motif
+}
 
 /** Expressive microtonal pitch inflection tag carried on a sung note. */
 export type NoteInflection = 'scoop-3' | 'cry-b5' | 'fall-b7' | 'slide-home'

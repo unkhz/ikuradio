@@ -10,6 +10,9 @@
 // have zero departure and zero voicing (bare I–V triads), and jazz pushes both
 // high (ii7–V7–Imaj7 with tritone subs and 9ths).
 
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   chromaticSteps,
   extensionSeventh,
@@ -26,7 +29,8 @@ import {
   type Ending,
   type TimedSyllable,
 } from './guide.js'
-import { modeHomeQuality, scaleOf } from './scale.js'
+import { modeHomeQuality, scaleOf, type ModeName } from './scale.js'
+import { wrongness } from './wrongness.js'
 
 /** Discrete cyclic harmonic pattern for a Song (or an explicit region override). */
 export type PatternId =
@@ -52,6 +56,218 @@ export const patternIds: readonly PatternId[] = [
   'jazz',
   'chromatic',
 ]
+
+/** Fallback autonomous per-Song weights matching the active `pattern.md` records (0..10 scale). */
+export const defaultPatternWeights: Readonly<Record<PatternId, number>> = {
+  free: 10,
+  'pop-4': 4,
+  folk: 3,
+  shuttle: 3,
+  drone: 2,
+  jazz: 2,
+  'blues-8': 1,
+  'blues-12': 1,
+  chromatic: 1,
+}
+
+export type CompositionRecordState = 'draft' | 'active' | 'retired'
+
+/** A harmonic Pattern as its arkku record (`pattern.md`) says it is. */
+export type PatternRecord = {
+  pattern: PatternId
+  slug: string
+  title: string
+  text: string
+  state: CompositionRecordState
+  weight: number
+  dir: string
+}
+
+/** Where the Pattern records live: a folder each beside this package's code. */
+export const patternsHome = fileURLToPath(new URL('../patterns/', import.meta.url))
+
+function parseSimpleRecord(text: string, dir: string, what: string) {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text)
+  if (!match) throw new Error(`${dir}: ${what} record begins with frontmatter`)
+  const fields = Object.fromEntries(
+    match[1]!.split('\n').flatMap((line) => {
+      const at = line.indexOf(':')
+      return at > 0 ? [[line.slice(0, at).trim(), line.slice(at + 1).trim()]] : []
+    }),
+  )
+  const rawWeight = fields.weight
+  let weight = 1
+  if (rawWeight !== undefined) {
+    const n = Number(rawWeight)
+    if (rawWeight.trim() === '' || !Number.isInteger(n) || n < 0 || n > 10) {
+      throw new Error(`${dir}: weight must be an integer from 0 to 10, got "${rawWeight}"`)
+    }
+    weight = n
+  }
+  const state = fields.state as CompositionRecordState
+  if (state !== 'draft' && state !== 'active' && state !== 'retired') {
+    throw new Error(`${dir}: unknown ${what} state "${fields.state}"`)
+  }
+  const body = text.slice(match[0].length)
+  const title = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? fields.slug ?? ''
+  const words = body.replace(/^# .+$/m, '').trim()
+  return { slug: fields.slug ?? '', title, text: words, state, weight }
+}
+
+/** Every Pattern record in `home`, ordered by slug. */
+export function readPatterns(home = patternsHome): PatternRecord[] {
+  const found: PatternRecord[] = []
+  if (!existsSync(home)) return found
+  for (const entry of readdirSync(home, { withFileTypes: true })) {
+    const dir = join(home, entry.name)
+    const file = join(dir, 'pattern.md')
+    if (!entry.isDirectory() || !existsSync(file)) continue
+    const parsed = parseSimpleRecord(readFileSync(file, 'utf8'), dir, 'a Pattern')
+    if (parsed.slug !== entry.name) throw new Error(`${dir}: a Pattern's slug must match its folder "${entry.name}"`)
+    if (!(patternIds as readonly string[]).includes(entry.name)) {
+      if (parsed.state === 'active') throw new Error(`${dir}: unknown active Pattern "${entry.name}"`)
+      continue
+    }
+    found.push({ ...parsed, pattern: entry.name as PatternId, dir })
+  }
+  return found.sort((a, b) => a.slug.localeCompare(b.slug))
+}
+
+/** Active draw weights read from `patterns/<slug>/pattern.md` (falling back to defaults if absent). */
+export function patternWeightsFromRecords(home = patternsHome): Record<PatternId, number> {
+  const records = readPatterns(home)
+  if (records.length === 0) return { ...defaultPatternWeights }
+  const out = Object.fromEntries(patternIds.map((id) => [id, 0])) as Record<PatternId, number>
+  for (const r of records) {
+    if (r.state === 'active') out[r.pattern] = r.weight
+  }
+  return out
+}
+
+/**
+ * Mode-aware weight multipliers so cyclic patterns land naturally on compatible scales
+ * (e.g. blues cycles on blues/mixolydian/dorian, drone/shuttle on modal/hijaz/hirajoshi,
+ * and free/drone/chromatic on symmetric whole-tone/octatonic/chromatic scales).
+ */
+export function modePatternWeights(
+  mode?: ModeName,
+  base: Partial<Record<PatternId, number>> = defaultPatternWeights,
+): Record<PatternId, number> {
+  const out = Object.fromEntries(patternIds.map((id) => [id, Math.max(0, base[id] ?? 0)])) as Record<PatternId, number>
+  if (!mode) return out
+  const scale = (id: PatternId, factor: number) => {
+    out[id] = Math.round(out[id] * factor * 100) / 100
+  }
+  switch (mode) {
+    case 'blues':
+    case 'major-blues':
+      scale('blues-8', 3)
+      scale('blues-12', 3)
+      scale('shuttle', 1.4)
+      scale('chromatic', 0)
+      break
+    case 'mixolydian':
+    case 'dorian':
+      scale('blues-8', 1.5)
+      scale('blues-12', 1.5)
+      scale('shuttle', 1.4)
+      scale('drone', 1.4)
+      scale('jazz', 1.5)
+      break
+    case 'ionian':
+    case 'major-pentatonic':
+    case 'lydian':
+      scale('pop-4', 1.4)
+      scale('folk', 1.4)
+      scale('chromatic', 0)
+      break
+    case 'melodic':
+    case 'lydian-dominant':
+      scale('jazz', 2.4)
+      break
+    case 'phrygian':
+    case 'phrygian-dominant':
+    case 'hungarian-minor':
+    case 'hirajoshi':
+      scale('drone', 2.4)
+      scale('shuttle', 1.5)
+      scale('blues-8', 0)
+      scale('blues-12', 0)
+      scale('jazz', 0)
+      break
+    case 'whole-tone':
+    case 'octatonic':
+    case 'chromatic':
+      scale('pop-4', 0)
+      scale('folk', 0)
+      scale('blues-8', 0)
+      scale('blues-12', 0)
+      scale('jazz', 0)
+      scale('drone', 1.8)
+      scale('chromatic', 6)
+      break
+    default:
+      break
+  }
+  return out
+}
+
+/** Deterministically draws a Song's harmonic pattern by weight from active `pattern.md` records and optional mode. */
+export function choosePattern(
+  song: string | number | bigint,
+  {
+    mode,
+    weights,
+    random = wrongness(`pattern:${song}`),
+  }: {
+    mode?: ModeName
+    weights?: Partial<Record<PatternId, number>>
+    random?: () => number
+  } = {},
+): PatternId {
+  const effective = modePatternWeights(mode, weights ?? patternWeightsFromRecords())
+  const weighted = patternIds
+    .map((pattern) => ({ pattern, weight: effective[pattern] ?? 0 }))
+    .filter(({ weight }) => Number.isFinite(weight) && weight > 0)
+  if (weighted.length === 0) return 'free'
+  const total = weighted.reduce((sum, item) => sum + item.weight, 0)
+  let left = random() * total
+  return weighted.find((item) => (left -= item.weight) < 0)?.pattern ?? weighted.at(-1)!.pattern
+}
+
+/**
+ * Nudges a part's progression parameters into a chosen cyclic pattern's natural pocket
+ * without clobbering Tide nuance (ensuring `chordPace` stays on the bar grid rather than 0.95 word-stress).
+ */
+export function applyPatternPocket<
+  P extends { pattern?: PatternId; chordPace?: number; departure?: number; voicing?: number; grounding?: number },
+>(prog: P, pattern: PatternId): P {
+  if (pattern === 'free') return prog
+  const paceCap = Math.min(0.8, defaultChordPaceFor(pattern) + 0.12)
+  const next: P = {
+    ...prog,
+    pattern,
+    chordPace: Math.min(prog.chordPace ?? defaultChordPaceFor(pattern), paceCap),
+  }
+  if (pattern === 'drone') {
+    next.departure = Math.min(prog.departure ?? 0.05, 0.15)
+    next.grounding = Math.max(prog.grounding ?? 0, 0.85)
+  } else if (pattern === 'shuttle' || pattern === 'folk') {
+    next.departure = Math.min(prog.departure ?? 0.1, 0.25)
+    next.grounding = Math.max(prog.grounding ?? 0, 0.8)
+  } else if (pattern === 'blues-8' || pattern === 'blues-12') {
+    next.departure = Math.min(prog.departure ?? 0.1, 0.25)
+    next.voicing = Math.max(prog.voicing ?? 0, 0.45)
+    next.grounding = Math.max(prog.grounding ?? 0, 0.85)
+  } else if (pattern === 'pop-4') {
+    next.departure = Math.min(prog.departure ?? 0.1, 0.25)
+    next.grounding = Math.max(prog.grounding ?? 0, 0.75)
+  } else if (pattern === 'jazz') {
+    next.departure = Math.max(prog.departure ?? 0, 0.55)
+    next.voicing = Math.max(prog.voicing ?? 0, 0.75)
+  }
+  return next
+}
 
 /** Dramatic role of a section inside a Song so bridges & pre-choruses lift within the same musical world. */
 export type SectionRole = 'main' | 'bridge' | 'pre-chorus'
