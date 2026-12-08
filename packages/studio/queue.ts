@@ -250,6 +250,10 @@ export async function runQueueCli(argv: readonly string[]): Promise<number> {
             spec.rate = Number(need(i, flag))
             i++
             break
+          case '--ceiling':
+            spec.ceiling = Number(need(i, flag))
+            i++
+            break
           case '-n':
           case '--note':
             spec.note = need(i, flag)

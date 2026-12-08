@@ -84,6 +84,10 @@ export type QueuedSongSpec = {
   swing?: number
   /** Override syncopated rhythmic push (0..1) across every part's melody. */
   push?: number
+  /** Override lyric density / wordiness (0..1) across verse and chorus. */
+  wordiness?: number
+  /** Override vocal ceiling (0..6 scale steps lowered from top of range) across every part's melody. */
+  ceiling?: number
 }
 
 export const axisKeys = [
@@ -102,6 +106,7 @@ export const axisKeys = [
   'bend',
   'swing',
   'push',
+  'wordiness',
 ] as const
 
 export type AxisKey = (typeof axisKeys)[number]
@@ -127,6 +132,7 @@ const specKeys = new Set<string>([
   'lead',
   'breath',
   'rate',
+  'ceiling',
   ...axisKeys,
 ])
 
@@ -205,6 +211,9 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   if (record.rate !== undefined && (typeof record.rate !== 'number' || !Number.isFinite(record.rate) || record.rate < 2 || record.rate > 12)) {
     return 'rate must be a number between 2 and 12 syllables per second'
   }
+  if (record.ceiling !== undefined && (typeof record.ceiling !== 'number' || !Number.isFinite(record.ceiling) || record.ceiling < 0 || record.ceiling > 6)) {
+    return 'ceiling must be a number between 0 and 6'
+  }
   for (const axis of axisKeys) {
     const val = record[axis]
     if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 1)) {
@@ -269,6 +278,7 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.lead !== undefined) out.lead = spec.lead
   if (spec.breath !== undefined) out.breath = spec.breath
   if (spec.rate !== undefined) out.rate = spec.rate
+  if (spec.ceiling !== undefined) out.ceiling = Math.round(spec.ceiling * 1000) / 1000
   for (const axis of axisKeys) {
     if (spec[axis] !== undefined) out[axis] = Math.round(spec[axis]! * 1000) / 1000
   }
@@ -277,7 +287,11 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
 
 /** Layers explicit `QueuedSongSpec` harmonic/melodic pattern, motif, and continuous axis weights (`0..1`) onto a Song's resolved `Settings`. */
 export function applyQueuedSettings(base: Settings, queued: QueuedSongSpec): Settings {
-  const hasOverride = queued.pattern !== undefined || queued.motif !== undefined || axisKeys.some((k) => queued[k] !== undefined)
+  const hasOverride =
+    queued.pattern !== undefined ||
+    queued.motif !== undefined ||
+    queued.ceiling !== undefined ||
+    axisKeys.some((k) => queued[k] !== undefined)
   if (!hasOverride) return base
   const next = structuredClone(base)
   for (const part of ['verse', 'chorus', 'bridge'] as const) {
@@ -296,6 +310,11 @@ export function applyQueuedSettings(base: Settings, queued: QueuedSongSpec): Set
     if (queued.bend !== undefined) next.melody[part].bend = queued.bend
     if (queued.swing !== undefined) next.melody[part].swing = queued.swing
     if (queued.push !== undefined) next.melody[part].push = queued.push
+    if (queued.ceiling !== undefined) next.melody[part].ceiling = queued.ceiling
+  }
+  if (queued.wordiness !== undefined) {
+    next.lyrics.verse.wordiness = queued.wordiness
+    next.lyrics.chorus.wordiness = queued.wordiness
   }
   if (queued.lift !== undefined) next.harmony.lift = queued.lift
   if (queued.tension !== undefined) next.harmony.tension = queued.tension
@@ -343,6 +362,7 @@ export function describeQueued(entry: QueuedSong): string {
   if (entry.lead) bits.push(`lead=${entry.lead}`)
   if (entry.breath) bits.push(`breath=${entry.breath}`)
   if (entry.rate !== undefined) bits.push(`rate=${entry.rate}`)
+  if (entry.ceiling !== undefined) bits.push(`ceiling=${entry.ceiling}`)
   for (const axis of axisKeys) {
     if (entry[axis] !== undefined) bits.push(`${axis}=${entry[axis]}`)
   }

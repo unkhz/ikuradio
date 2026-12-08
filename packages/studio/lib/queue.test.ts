@@ -47,7 +47,16 @@ describe('manual production SongQueue', () => {
     expect(refuseQueuedSpec({ lead: 'baritone' })).toContain('lead must be one of')
     expect(refuseQueuedSpec({ breath: 'shouted' })).toContain('breath must be one of')
     expect(refuseQueuedSpec({ rate: 25 })).toContain('between 2 and 12')
+    expect(refuseQueuedSpec({ ceiling: 7 })).toContain('between 0 and 6')
+    expect(refuseQueuedSpec({ wordiness: 1.5 })).toContain('wordiness must be a number between 0 and 1')
     expect(refuseQueuedSpec({ mood: [] })).toContain('1 to 5')
+
+    const withDensity = applyQueuedSettings(defaults(3), { wordiness: 0.5, ceiling: 2 })
+    expect(withDensity.lyrics.verse.wordiness).toBe(0.5)
+    expect(withDensity.lyrics.chorus.wordiness).toBe(0.5)
+    expect(withDensity.melody.verse.ceiling).toBe(2)
+    expect(withDensity.melody.chorus.ceiling).toBe(2)
+    expect(withDensity.melody.bridge.ceiling).toBe(2)
 
     // async registry checks against real active arrangements & perspectives (including duplicates and facet clashes)
     expect(await validateQueuedSong({ arrangement: 'the-ascent', perspectives: [] })).toBeUndefined()
