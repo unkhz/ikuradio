@@ -53,21 +53,14 @@ describe('browser vocal mixer (mix.js)', () => {
 
     // Normal/piercing voices stay close to -17.3 dB bed earDb (never towering +4–6 dB above it)
     expect(piercingOut).toBeLessThan(-14.5)
-
-    // Warm voices pass completely uncolored; piercing voices receive adaptive de-ringing
-    expect(softVerse.ringCutDb).toBe(0)
-    expect(normalChorus.ringCutDb).toBe(0)
-    expect(piercingBelt.ringCutDb).toBeLessThan(-4.0)
   })
 
-  it('tucks backing harmonies subtly behind lead and shifts ring frequency up for child bodies', () => {
-    const lead = voiceMix({ rawDb: -9.5, earDb: -7.5, peakDb: -2.5, ringDb: -3.5 }, { gain: 0.75, voice: 0, body: 'female' })
-    const harmony = voiceMix({ rawDb: -9.5, earDb: -7.5, peakDb: -2.5, ringDb: -3.5 }, { gain: 0.413, voice: 1, body: 'child' })
+  it('scales backing harmonies beneath lead strictly via gain without EQ', () => {
+    const lead = voiceMix({ rawDb: -9.5, earDb: -7.5, peakDb: -2.5, ringDb: -3.5 }, { gain: 0.75 })
+    const harmony = voiceMix({ rawDb: -9.5, earDb: -7.5, peakDb: -2.5, ringDb: -3.5 }, { gain: 0.413 })
 
     expect(harmony.mult).toBeLessThan(lead.mult)
-    expect(harmony.ringCutDb).toBeLessThan(lead.ringCutDb)
-    expect(lead.ringFreq).toBe(2900)
-    expect(harmony.ringFreq).toBe(3300)
+    expect('ringCutDb' in lead).toBe(false)
   })
 
   it('sits music beds closer under the choir (-18.5 LUFS instead of -22 LUFS)', () => {

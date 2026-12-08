@@ -1148,23 +1148,13 @@ function speakers(audioContext) {
   return out
 }
 
-// The voices. Every voice passes through gentle bus glue so choir swells stay
-// seated comfortably on the music without overpowering it, plus a warm
-// band-limited echo half a second behind so repeats never double upper-mid ring.
+// The voices. Pure dry vocal path (no EQ on top of Chimera's physical vocal
+// tract) through a gentle glue compressor so choir swells sit smoothly on the
+// music, plus a half-second echo fading behind.
 let voiceBus
 function voices(audioContext) {
   if (!voiceBus) {
     voiceBus = audioContext.createGain()
-    // Gentle high-end de-fizz & sibilance softening so synthetic upper partials stay silky
-    const silk = audioContext.createBiquadFilter()
-    silk.type = 'highshelf'
-    silk.frequency.value = 4000
-    silk.gain.value = -2.5
-    const airCut = audioContext.createBiquadFilter()
-    airCut.type = 'lowpass'
-    airCut.frequency.value = 9500
-    airCut.Q.value = 0.6
-
     const glue = audioContext.createDynamicsCompressor()
     glue.threshold.value = -17
     glue.knee.value = 12
@@ -1172,28 +1162,11 @@ function voices(audioContext) {
     glue.attack.value = 0.012
     glue.release.value = 0.16
 
-    const echoIn = audioContext.createDelay(60)
-    echoIn.delayTime.value = 0.5
-    const echoHp = audioContext.createBiquadFilter()
-    echoHp.type = 'highpass'
-    echoHp.frequency.value = 240
-    echoHp.Q.value = 0.7
-    const echoLp = audioContext.createBiquadFilter()
-    echoLp.type = 'lowpass'
-    echoLp.frequency.value = 2600
-    echoLp.Q.value = 0.7
-    const echoFb = createGain(audioContext, 0.2)
-
-    voiceBus.connect(silk)
-    silk.connect(airCut)
-    airCut.connect(glue)
+    const echo = createDelay(audioContext, 0.5, 0.2)
+    voiceBus.connect(glue)
     glue.connect(speakers(audioContext))
-    glue.connect(echoIn)
-    echoIn.connect(echoHp)
-    echoHp.connect(echoLp)
-    echoLp.connect(echoFb.in)
-    echoFb.out.connect(echoIn)
-    echoFb.out.connect(speakers(audioContext))
+    glue.connect(echo.in)
+    echo.out.connect(speakers(audioContext))
   }
   return voiceBus
 }
@@ -1586,36 +1559,13 @@ function placeSounds(audioContext) {
             chain.connect(music(audioContext))
           }
         } else {
-          let gain
-          let ringCutDb = 0
-          let ringFreq = 3250
-          let ringQ = 1.35
-          if (recording.take && mixApiRef?.voiceMix) {
-            // 100% browser-mixed singing & flow: ear-weighted active loudness + adaptive de-ringing
-            const body = recording.body ?? song.session.singers?.[recording.voice ?? 0]?.body ?? 'female'
-            const planned = mixApiRef.voiceMix(voiceMetrics, {
-              gain: recording.gain ?? 1,
-              liveScale: plan?.gainScale ?? 1,
-              voice: recording.voice ?? 0,
-              body,
-            })
-            gain = planned.mult
-            ringCutDb = planned.ringCutDb
-            ringFreq = planned.ringFreq
-            ringQ = planned.ringQ
-          } else {
-            gain = levelOf(recording) * (plan?.gainScale ?? 1)
-          }
-          if (ringCutDb < 0) {
-            const deRing = audioContext.createBiquadFilter()
-            deRing.type = 'peaking'
-            deRing.frequency.value = ringFreq
-            deRing.Q.value = ringQ
-            deRing.gain.value = ringCutDb
-            chain.connect(deRing)
-            chain = deRing
-            owned.push(deRing)
-          }
+          const gain =
+            recording.take && mixApiRef?.voiceMix
+              ? mixApiRef.voiceMix(voiceMetrics, {
+                  gain: recording.gain ?? 1,
+                  liveScale: plan?.gainScale ?? 1,
+                }).mult
+              : levelOf(recording) * (plan?.gainScale ?? 1)
           const now = audioContext.currentTime
           const fadeIn = recording.fadeIn > 0 ? recording.fadeIn : 0
           const risenAt = when + fadeIn

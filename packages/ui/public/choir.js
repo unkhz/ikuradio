@@ -34,24 +34,25 @@ const softCap = (x, knee, max) => (x <= knee ? x : knee + (max - knee) * Math.ta
 const softFloor = (x, knee, min) => (x >= knee ? x : knee - (knee - min) * Math.tanh((knee - x) / (knee - min)))
 
 /**
- * Acoustic safety boundaries for Chimera vocal-tract parameters.
+ * Acoustic safety boundaries calibrated to Chimera's actual physical source model
+ * (`human_voice.rs`: `DEFAULT_SOURCE.brightness = 0.25`, `pressure = 7.2`,
+ * `breathiness = 0.15`, and abrupt glottal closure kink above `tension = 0.60`).
  *
- * When high `tension` (>0.6), high `brightness` (>0.7), high `pressure` (>10),
- * high `epilarynx` (>0.3), and low `breathiness` (<0.1) stack together, Chimera
- * starves fundamental warmth (~400 Hz) and concentrates >60% of its energy into
- * a knife-sharp 1.5–4 kHz sawtooth-like buzz. Soft-knee caps above the comfort
- * knee keep every singer distinct and ordered (warm vs. neutral vs. bright)
- * while preventing any archived or live take from entering that painful zone.
+ * In Chimera, `closure_sharpness = 0.4 * tension + 1.375 * max(0, tension - 0.6)
+ * + 0.8 * (brightness - 0.25)`. Keeping `brightness <= 0.35`, `tension <= 0.56`,
+ * `pressure <= 8.5`, `breathiness >= 0.12`, and `epilarynx <= 0.26` holds
+ * `closure_sharpness <= 0.30` (near Chimera's calibrated 0.22 natural singing
+ * closure) so voices keep warm fundamental body without any Web Audio EQ.
  */
 export function safeThroat(score) {
   if (!score) return score
   return {
     ...score,
-    ...(score.pressure !== undefined ? { pressure: round2(softCap(Math.max(6.5, score.pressure), 8.9, 9.4)) } : {}),
-    ...(score.tension !== undefined ? { tension: round3(softCap(Math.max(0.32, score.tension), 0.5, 0.56)) } : {}),
-    ...(score.breathiness !== undefined ? { breathiness: round3(softFloor(Math.min(0.46, score.breathiness), 0.14, 0.11)) } : {}),
-    ...(score.brightness !== undefined ? { brightness: round3(softCap(Math.max(0.15, score.brightness), 0.52, 0.62)) } : {}),
-    ...(score.epilarynx !== undefined ? { epilarynx: round3(softCap(Math.max(0, score.epilarynx), 0.16, 0.24)) } : {}),
+    ...(score.pressure !== undefined ? { pressure: round2(softCap(Math.max(6.2, score.pressure), 7.8, 8.5)) } : {}),
+    ...(score.tension !== undefined ? { tension: round3(softCap(Math.max(0.32, score.tension), 0.48, 0.56)) } : {}),
+    ...(score.breathiness !== undefined ? { breathiness: round3(softFloor(Math.min(0.46, score.breathiness), 0.15, 0.12)) } : {}),
+    ...(score.brightness !== undefined ? { brightness: round3(softCap(Math.max(0.02, score.brightness), 0.25, 0.35)) } : {}),
+    ...(score.epilarynx !== undefined ? { epilarynx: round3(softCap(Math.max(0, score.epilarynx), 0.16, 0.26)) } : {}),
     ...(score.roughness !== undefined ? { roughness: round3(softCap(Math.max(0, score.roughness), 0.04, 0.08)) } : {}),
   }
 }

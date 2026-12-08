@@ -34,10 +34,10 @@ const sampleTake = {
   t0: 0.28,
   vibrato: 28,
   vibratoRate: 5.8,
-  pressure: 9.0,
-  tension: 0.55,
+  pressure: 7.6,
+  tension: 0.5,
   breathiness: 0.15,
-  brightness: 0.55,
+  brightness: 0.25,
   glide: 0.025,
   drift: 3.5,
   body: { female: 0.82, child: 0.12 },
@@ -348,20 +348,20 @@ describe('live choir performance (choir.js)', () => {
     expect(out.syllables?.[3]?.pitch?.[0]?.st).toBeLessThan(-0.3)
   })
 
-  it('keeps throat parameters inside soft-knee acoustic safety bounds without flattening warm voices', () => {
-    const warm = safeThroat({ pressure: 8.4, tension: 0.48, breathiness: 0.22, brightness: 0.44, epilarynx: 0.14, roughness: 0.02 })
-    expect(warm).toEqual({ pressure: 8.4, tension: 0.48, breathiness: 0.22, brightness: 0.44, epilarynx: 0.14, roughness: 0.02 })
+  it('keeps throat parameters inside Chimera-calibrated soft-knee safety bounds without flattening warm voices', () => {
+    const warm = safeThroat({ pressure: 7.4, tension: 0.46, breathiness: 0.22, brightness: 0.2, epilarynx: 0.12, roughness: 0.02 })
+    expect(warm).toEqual({ pressure: 7.4, tension: 0.46, breathiness: 0.22, brightness: 0.2, epilarynx: 0.12, roughness: 0.02 })
 
     const sharp = safeThroat({ pressure: 10.53, tension: 0.7, breathiness: 0.06, brightness: 0.79, epilarynx: 0.4, roughness: 0.15 })
-    expect(sharp.pressure).toBeLessThanOrEqual(9.4)
+    expect(sharp.pressure).toBeLessThanOrEqual(8.5)
     expect(sharp.tension).toBeLessThanOrEqual(0.56)
-    expect(sharp.breathiness).toBeGreaterThanOrEqual(0.11)
-    expect(sharp.brightness).toBeLessThanOrEqual(0.62)
-    expect(sharp.epilarynx).toBeLessThanOrEqual(0.24)
+    expect(sharp.breathiness).toBeGreaterThanOrEqual(0.12)
+    expect(sharp.brightness).toBeLessThanOrEqual(0.35)
+    expect(sharp.epilarynx).toBeLessThanOrEqual(0.26)
     expect(sharp.roughness).toBeLessThanOrEqual(0.08)
 
     // Still preserves bright-vs-warm distinction
     expect(sharp.brightness).toBeGreaterThan(warm.brightness + 0.1)
-    expect(sharp.epilarynx).toBeGreaterThan(warm.epilarynx + 0.05)
+    expect(sharp.epilarynx).toBeGreaterThan(warm.epilarynx + 0.08)
   })
 })

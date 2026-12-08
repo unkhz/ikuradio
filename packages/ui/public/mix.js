@@ -208,20 +208,21 @@ export const TARGET_EAR_DB = -15.7
 export const RING_THRESHOLD_DB = -6.5
 
 /**
- * Computes browser playback gain and optional adaptive de-ringing EQ for one
- * rendered vocal take, preserving quiet-vs-loud musical dynamics while preventing
- * any singer from overpowering the music.
+ * Computes browser playback gain for one rendered vocal take (zero EQ — tonal
+ * warmth is controlled at the Chimera source via `safeThroat()`), preserving
+ * quiet-vs-loud musical dynamics while preventing any singer from overpowering
+ * the music.
  */
-export function voiceMix(metrics, { gain = 1, liveScale = 1, voice = 0, body = 'female' } = {}) {
+export function voiceMix(metrics, { gain = 1, liveScale = 1 } = {}) {
   if (!metrics || !Number.isFinite(metrics.earDb) || metrics.earDb <= -58) {
     const fallback = clamp((gain ?? 1) * (liveScale ?? 1) * 0.5, 0, 1.5)
-    return { mult: round3(fallback), gainDb: round1(20 * Math.log10(Math.max(1e-4, fallback))), ringCutDb: 0, ringFreq: 2900, ringQ: 1.15 }
+    return { mult: round3(fallback), gainDb: round1(20 * Math.log10(Math.max(1e-4, fallback))) }
   }
 
   const baseDb = TARGET_EAR_DB - NOMINAL_EAR_DB // -7.2 dB
   const excess = metrics.earDb - NOMINAL_EAR_DB
   // Asymmetric soft-knee leveling:
-  // - Hotter/ringier takes are tamed 90% back toward target so a singer can swell
+  // - Hotter takes are tamed 90% back toward target so a singer can swell
   //   by ~0.4–1.0 dB dynamically without ever jumping out on top of the band.
   // - Softer/intimate lines get 60% gentle support (capped at +7.5 dB) so quiet
   //   verses stay audibly intimate (~2.5–3.5 dB softer) without disappearing.
@@ -236,19 +237,8 @@ export function voiceMix(metrics, { gain = 1, liveScale = 1, voice = 0, body = '
   const maxForPeak = -3.0 - (Number.isFinite(metrics.peakDb) ? metrics.peakDb : -2.5)
   const totalDb = Math.min(maxForPeak, levelDb + roleDb + liveDb)
 
-  // Adaptive de-ringing: warm/neutral voices (<= -6.5 dB) pass 100% untouched.
-  // Bright/ringy/shouting singers (1.8–4.5 kHz excess) get a smooth peaking trim.
-  // Backing harmonies get a subtle -1.5 dB presence tuck so they sit silkily behind the lead.
-  const ringOver = Math.max(0, (metrics.ringDb ?? -10) - RING_THRESHOLD_DB)
-  let cutDb = -Math.min(5.0, ringOver * 0.75)
-  if (voice > 0) cutDb = Math.max(-5.5, cutDb - 1.5)
-  if (cutDb > -0.35) cutDb = 0
-
   return {
     mult: round3(10 ** (totalDb / 20)),
     gainDb: round1(totalDb),
-    ringCutDb: round1(cutDb),
-    ringFreq: body === 'child' ? 3300 : 2900,
-    ringQ: 1.15,
   }
 }
