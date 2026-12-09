@@ -170,9 +170,16 @@ function isSongRevealed(
   return isLiveSongRevealed(song, live.ceiling)
 }
 
+/** Appends `?v=<archiveVersion>` to mutable Session JSON URLs so rewritten/rewound Songs bypass PoP & browser caches. */
+function sessionUrl(path: string, base: string): string {
+  const url = new URL(path, base)
+  if (archiveVersion && path.startsWith('sessions/')) url.searchParams.set('v', archiveVersion)
+  return url.href
+}
+
 async function read<T>(path: string): Promise<T | undefined> {
   try {
-    const response = await fetch(new URL(path, reading), {
+    const response = await fetch(sessionUrl(path, reading), {
       signal: AbortSignal.timeout(10_000),
     })
     return response.ok ? ((await response.json()) as T) : undefined
@@ -188,7 +195,7 @@ async function read<T>(path: string): Promise<T | undefined> {
  */
 async function sessionOf(song: string): Promise<{ found: Session } | 'missing' | 'unknown'> {
   try {
-    const response = await fetch(new URL(paths.session(song), reading), { signal: AbortSignal.timeout(10_000) })
+    const response = await fetch(sessionUrl(paths.session(song), reading), { signal: AbortSignal.timeout(10_000) })
     if (response.ok) return { found: (await response.json()) as Session }
     return response.status === 404 || response.status === 403 ? 'missing' : 'unknown'
   } catch {
@@ -463,7 +470,8 @@ async function readVersion() {
   }
 }
 
-await Promise.all([readVersion(), defaultShow.calendar ? syncCalendar() : listen()])
+await readVersion()
+await (defaultShow.calendar ? syncCalendar() : listen())
 if (defaultShow.calendar) {
   setInterval(syncCalendar, 15_000)
 } else {
@@ -492,7 +500,7 @@ const searchOf = (url: URL) => {
 const told = (airing: Airing | undefined, archive: string) =>
   airing && {
     song: airing.song,
-    session: new URL(paths.session(airing.song), archive).href,
+    session: sessionUrl(paths.session(airing.song), archive),
     archive,
     begins: airing.begins,
     seconds: airing.seconds,
@@ -725,7 +733,7 @@ async function answer(request: Request): Promise<Response> {
         const held = await summary(a.song)
         return {
           song: a.song,
-          session: new URL(paths.session(a.song), archive).href,
+          session: sessionUrl(paths.session(a.song), archive),
           archive,
           seconds: a.seconds,
           ...(held?.name ? { name: held.name, slug: held.slug } : {}),
@@ -1011,7 +1019,7 @@ async function answer(request: Request): Promise<Response> {
       archive,
       songs: got.entries.map((entry) => ({
         ...entry,
-        session: new URL(paths.session(entry.song), archive).href,
+        session: sessionUrl(paths.session(entry.song), archive),
       })),
     })
   }

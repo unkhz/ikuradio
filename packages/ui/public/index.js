@@ -874,13 +874,20 @@ async function say(request, { safe = false } = {}) {
   })
 }
 
+/** Builds a versioned Archive Session URL so rewritten/rewound Songs bypass browser & CDN caches. */
+function archiveSessionUrl(path, archive, version = seenArchive) {
+  const url = new URL(path, archive)
+  if (version) url.searchParams.set('v', version)
+  return url.href
+}
+
 /** The recordings of a Song's intro: its music, and a DJ's speech if there is one; none if it has no intro. Sets `song.intro`. */
 async function introOf(song, airing) {
   // an intro is made after its Song has aired, and kept beside the Session; the Songs
   // made while intros were still made with their Songs have theirs inside it
   const intro =
     song.session.intro ??
-    (await fetch(new URL(`sessions/intro-${airing.song}.json`, airing.archive))
+    (await fetch(archiveSessionUrl(`sessions/intro-${airing.song}.json`, airing.archive))
       .then((r) => (r.ok ? r.json() : undefined))
       .catch(() => undefined))
   if (!intro) return []
@@ -888,7 +895,7 @@ async function introOf(song, airing) {
   song.intro = { seconds: intro.seconds }
   const dj = globalThis.djs?.rezzy
   if (!dj) return recordings
-  const declaration = await fetch(new URL(`sessions/dj-${dj.name}-${airing.song}.json`, airing.archive))
+  const declaration = await fetch(archiveSessionUrl(`sessions/dj-${dj.name}-${airing.song}.json`, airing.archive))
     .then((r) => (r.ok ? r.json() : undefined))
     .catch(() => undefined)
   const said = declaration?.parts?.intro
@@ -929,7 +936,12 @@ function prepare(airing) {
   let started
   song.starting = new Promise((resolve) => (started = resolve))
   song.preparing = (async () => {
-    song.session = await fetch(airing.session, { priority: 'high' }).then((r) => r.json())
+    const sessionHref = (() => {
+      const u = new URL(airing.session, location.href)
+      if (seenArchive && !u.searchParams.has('v')) u.searchParams.set('v', seenArchive)
+      return u.href
+    })()
+    song.session = await fetch(sessionHref, { priority: 'high' }).then((r) => r.json())
     // a visit to the Song's page hears its intro first, before its moment 0. It is made ready
     // alongside the Song, not before it: the intro's speech takes the throats' time, and the
     // takes are sung meanwhile. The Song may begin once both are ready.
@@ -3973,7 +3985,7 @@ async function readyReplay(index, visit) {
       .then((found) => found.some((a) => a.song === song))
       .catch(() => false))
   if (!aired) return { aired: false }
-  const airing = { song, session: new URL(`sessions/${song}.json`, tactus.archive).href, archive: tactus.archive, begins: Infinity, seconds: 0, visit }
+  const airing = { song, session: archiveSessionUrl(`sessions/${song}.json`, tactus.archive, tactus.archiveVersion ?? seenArchive), archive: tactus.archive, begins: Infinity, seconds: 0, visit }
   const prepared = prepare(airing)
   // a hidden sign for whatever films the page: everything is fetched and the Song may begin
   Promise.all([prepared.starting, prepared.preparing]).then(() => prepared.startable && (document.body.dataset.ready = 'yes'))
@@ -4184,7 +4196,7 @@ async function listenAgain(output, audioContext, handedReady) {
         if (!after.song) return
         const nextAiring = {
           song: after.song,
-          session: new URL(`sessions/${after.song}.json`, tactus.archive).href,
+          session: archiveSessionUrl(`sessions/${after.song}.json`, tactus.archive, tactus.archiveVersion ?? seenArchive),
           archive: tactus.archive,
           begins: Infinity,
           seconds: 0,

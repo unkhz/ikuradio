@@ -61,7 +61,11 @@ export function createArchiveHandler({
     const policy = policyFor(key)
     const cacheable = policy.kind !== 'manifest'
     const edgeCache = cacheable ? cache() : undefined
-    const canonicalUrl = `${url.origin}/${key}`
+    // Mutable Session JSONs honor a `?v=<archiveVersion>` cache-buster so rewound/rewritten
+    // Songs bypass stale PoP & browser caches immediately; immutable recordings ignore query strings.
+    const rawVersion = policy.kind === 'session' ? url.searchParams.get('v')?.trim() : undefined
+    const version = rawVersion && /^[A-Za-z0-9._:-]{1,64}$/.test(rawVersion) ? rawVersion : undefined
+    const canonicalUrl = version ? `${url.origin}/${key}?v=${encodeURIComponent(version)}` : `${url.origin}/${key}`
     const forwarded = forwardRequestHeaders(request.headers)
     const cacheKey = new Request(canonicalUrl, { method: 'GET' })
 

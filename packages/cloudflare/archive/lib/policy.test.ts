@@ -139,6 +139,35 @@ describe('archive.ikurad.io Worker fetch handler & edge Cache API', () => {
     expect(originCalls).toBe(1)
   })
 
+  it('keys mutable Session JSON cache entries by ?v=<archiveVersion> so rewritten Songs bypass stale PoP cache immediately', async () => {
+    const cache = memoryCache()
+    let originCalls = 0
+    const handle = createArchiveHandler({
+      cache: () => cache,
+      fetcher: async () => {
+        originCalls++
+        return new Response(JSON.stringify({ rev: originCalls }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      },
+    })
+
+    const v1a = await handle(new Request('https://archive.ikurad.io/shows/joulu/sessions/11.json?v=2026-12-09T17:00:00Z-aaa'), { ORIGIN })
+    expect(v1a.headers.get('X-Archive-Cache')).toBe('MISS')
+    expect(await v1a.json()).toEqual({ rev: 1 })
+
+    const v1b = await handle(new Request('https://archive.ikurad.io/shows/joulu/sessions/11.json?v=2026-12-09T17:00:00Z-aaa'), { ORIGIN })
+    expect(v1b.headers.get('X-Archive-Cache')).toBe('HIT')
+    expect(await v1b.json()).toEqual({ rev: 1 })
+
+    // Bumped archiveVersion -> immediate cache MISS, fetches fresh Session JSON
+    const v2 = await handle(new Request('https://archive.ikurad.io/shows/joulu/sessions/11.json?v=2026-12-09T18:00:00Z-bbb'), { ORIGIN })
+    expect(v2.headers.get('X-Archive-Cache')).toBe('MISS')
+    expect(await v2.json()).toEqual({ rev: 2 })
+    expect(originCalls).toBe(2)
+  })
+
   it('bypasses edge cache for manifests and partial 206 Range misses, and never caches 404/502', async () => {
     const cache = memoryCache()
     let originCalls = 0
