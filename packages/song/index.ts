@@ -202,6 +202,37 @@ const temporaryVerseInstruction = [
 /** One memory a verse is about, and whose it is: the mind's own, or heard from the robot. */
 export type Focus = { memory: string; heard: boolean }
 
+/** Optional strophic refrain rule: locks 1–2 lines invented in Verse 1 verbatim across Verses 2–4 (zero hardcoded lyrics). */
+export type RefrainMode = 'none' | 'tail-1' | 'tail-2' | 'head-1' | 'head-2'
+
+export type RefrainLock = {
+  mode: Exclude<RefrainMode, 'none'>
+  position: 'head' | 'tail'
+  locked: string[]
+  writeCount: number
+  openIndices: number[]
+}
+
+/** Extracts the verbatim refrain lines from a Song's own freshly-written Verse 1. */
+export function refrainLockOf(firstVerse: string, mode?: RefrainMode): RefrainLock | undefined {
+  if (!mode || mode === 'none') return undefined
+  const lines = firstVerse
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  if (lines.length < 4) return undefined
+  if (mode === 'tail-2') return { mode, position: 'tail', locked: lines.slice(-2), writeCount: 2, openIndices: [0, 1] }
+  if (mode === 'tail-1') return { mode, position: 'tail', locked: lines.slice(-1), writeCount: 3, openIndices: [0, 1, 2] }
+  if (mode === 'head-2') return { mode, position: 'head', locked: lines.slice(0, 2), writeCount: 2, openIndices: [2, 3] }
+  if (mode === 'head-1') return { mode, position: 'head', locked: lines.slice(0, 1), writeCount: 3, openIndices: [1, 2, 3] }
+  return undefined
+}
+
+/** Splices newly-written changing lines with the Song's locked Verse-1 refrain lines. */
+export function assembleRefrainVerse(writtenLines: readonly string[], lock: RefrainLock): string {
+  return (lock.position === 'head' ? [...lock.locked, ...writtenLines] : [...writtenLines, ...lock.locked]).join('\n')
+}
+
 /** Every memory of a sitting, its own first, each with whose it is. */
 export function focusesOf({ own, heard }: Memories): Focus[] {
   return [
@@ -294,6 +325,7 @@ export async function writeVerse(
   temporary = false,
   lexicon?: readonly LexiconRule[],
   avoid?: readonly (string | RegExp)[],
+  refrainLock?: RefrainLock,
 ) {
   const rest = restingNote(resting)
   const restDeep = deepNote(deep)
@@ -303,10 +335,18 @@ export async function writeVerse(
   const curioNote = curios.length
     ? `\nUnusual words you may weave in if they fit: ${curios.map((c) => `${c.word} (${c.gloss})`).join(', ')}.`
     : ''
-  const verseTargets = fitting?.verse?.map((c) => c.target) ?? []
+  const openIndices = refrainLock?.openIndices ?? [0, 1, 2, 3]
+  const fitFrom = refrainLock?.position === 'head' ? refrainLock.locked.length : 0
+  const expectedLines = refrainLock?.writeCount ?? 4
+  const verseTargets = fitting?.verse ? openIndices.map((idx) => fitting.verse[idx % fitting.verse.length]!.target) : []
   const sparseVerse = verseTargets.length > 0 && Math.max(...verseTargets) <= 5
   const sparseGuide = sparseVerse
     ? '\nCRITICAL: Write VERY SHORT lines — only 1 to 3 short words per line, much shorter than the input verse! Example of the short line length wanted:\nCold wind blows,\nSoft and low,\nLanterns glow,\nHome we go.'
+    : ''
+  const refrainNote = refrainLock
+    ? refrainLock.position === 'tail'
+      ? `\nIn this strophic song, the closing refrain of every verse is fixed:\n${refrainLock.locked.join('\n')}\nWrite ONLY the ${refrainLock.writeCount} new opening lines that advance the story and lead naturally into that refrain. Do NOT output the refrain lines themselves — return exactly ${refrainLock.writeCount} lines.`
+      : `\nIn this strophic song, the opening refrain of every verse is fixed:\n${refrainLock.locked.join('\n')}\nWrite ONLY the ${refrainLock.writeCount} new closing lines that continue the story from that opening. Do NOT output the refrain lines themselves — return exactly ${refrainLock.writeCount} lines.`
     : ''
   const instruction =
     (memories.own.length || memories.heard.length
@@ -315,7 +355,8 @@ export async function writeVerse(
         ? temporaryVerseInstruction
         : verseInstruction) +
     (guidance ? `\n${guidance}` : '') +
-    `\n${countInstruction(fitting?.verse)}` +
+    refrainNote +
+    `\n${countInstruction(fitting?.verse, openIndices)}` +
     (fitting?.say?.verse ? ` ${fitting.say.verse}` : '') +
     sparseGuide
   const asked = inMood(instruction, mood) + rest + restDeep + tray + curioNote
@@ -324,21 +365,29 @@ export async function writeVerse(
   const safe = (lines: string[]) => !lines.some(ofItsAge) && !lines.some((line) => matchesAvoided(line, avoid))
   const suits = (lines: string[]) =>
     safe(lines) && leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips
+  const finish = (raw: string) => (refrainLock ? assembleRefrainVerse(raw.split('\n'), refrainLock) : raw)
+  const fallbackOpen = () => {
+    const src = input.split('\n').filter((l) => l.trim())
+    return openIndices.map((idx) => src[idx % src.length] ?? src[0] ?? 'Quiet night,').slice(0, expectedLines)
+  }
   const written = await editVerse(input, asked, 1.2, {
+    lines: expectedLines,
     minLength,
-    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
-    advise: (lines) => counted(fitting, 'verse', lines),
+    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom })),
+    advise: (lines) => counted(fitting, 'verse', lines, { from: fitFrom }),
   })
-  if (written !== input || !fitting) return written
+  if (written !== input) return finish(written)
+  if (!fitting) return refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : input
   // the mind could not write a verse that fits: a line may take grace, and on sparse verses drop the dense input anchor if needed
   const retryInput = sparseVerse ? 'Quiet sky,\nSoft and low,\nLanterns glow,\nHome we go.' : input
   const graced = await editVerse(retryInput, asked, 1.2, {
+    lines: expectedLines,
     patience: 6,
     minLength,
-    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true })),
-    advise: (lines) => counted(fitting, 'verse', lines, { grace: true }),
+    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true })),
+    advise: (lines) => counted(fitting, 'verse', lines, { from: fitFrom, grace: true }),
   })
-  if (graced !== retryInput) return graced
+  if (graced !== retryInput) return finish(graced)
   // progressive relaxation: if sparse wordiness or resting/deep bans kept blocking the mind, drop those soft caps while keeping true bar fit and safety
   const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
   if (canRelax) {
@@ -350,18 +399,21 @@ export async function writeVerse(
           ? temporaryVerseInstruction
           : verseInstruction) +
       (guidance ? `\n${guidance}` : '') +
-      `\n${fitting.checkRelaxed ? 'Each line has between six and twelve syllables.' : countInstruction(fitting.verse)}`
+      refrainNote +
+      `\n${fitting.checkRelaxed ? 'Each line has between six and twelve syllables.' : countInstruction(fitting.verse, openIndices)}`
     const relaxedAsked = inMood(baseInstruction, mood)
     const relaxed = await editVerse(input, relaxedAsked, 1.1, {
+      lines: expectedLines,
       patience: 6,
       minLength: Math.min(minLength, 8),
-      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true, relaxed: true })),
+      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true, relaxed: true })),
     })
-    if (relaxed !== input) return relaxed
+    if (relaxed !== input) return finish(relaxed)
   }
+  const fallback = refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : input
   // the verse as it was is sung again, if it still fits at this tempo (strictly or under the melody's natural capacity); if not, nothing is sung
-  if (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true })) return input
-  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', input.split('\n'), { grace: true, relaxed: true }))) return input
+  if (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true })) return fallback
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true, relaxed: true }))) return fallback
   throw new NoVerseFits(`no verse could be written to fit its bars, after "${input.split('\n')[0]}"`)
 }
 
@@ -616,6 +668,7 @@ async function writeFinnishVerse(
   lexicon?: readonly LexiconRule[],
   avoid?: readonly (string | RegExp)[],
   priorVerses: readonly string[] = [],
+  refrainLock?: RefrainLock,
 ) {
   const remembered = focus && applyLexicon(timeless(focus.memory), lexicon)
   const about = remembered
@@ -627,9 +680,16 @@ async function writeFinnishVerse(
     : priorVerses.length
       ? 'Jatka laulun tarinaa uudesta kulmasta luontevalla, runollisella suomen kielellä.'
       : 'Aloita uusi laulu luontevalla, runollisella suomen kielellä.'
-  const flowCue = priorVerses.length
-    ? 'Syöte sisältää tämän laulun aiemmat säkeistöt. Kirjoita seuraava neljän säkeen säkeistö, joka vie tarinaa eteenpäin (kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään). Älä toista aiempien säkeistöjen säkeitä.'
-    : 'Kirjoita laulun ensimmäinen neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.'
+  const openIndices = refrainLock?.openIndices ?? [0, 1, 2, 3]
+  const fitFrom = refrainLock?.position === 'head' ? refrainLock.locked.length : 0
+  const expectedLines = refrainLock?.writeCount ?? 4
+  const flowCue = refrainLock
+    ? refrainLock.position === 'tail'
+      ? `Syöte sisältää tämän laulun aiemmat säkeistöt. Jokaisen säkeistön ${refrainLock.locked.length === 1 ? 'viimeinen säe toistuu' : `viimeiset ${refrainLock.locked.length} säettä toistuvat`} kertosäkeenä:\n${refrainLock.locked.join('\n')}\nKirjoita VAIN seuraavan säkeistön ${refrainLock.writeCount} uutta aloitussäettä, jotka vievät tarinaa eteenpäin ja johtavat luontevasti tuohon toistuvaan loppuun. Älä toista aiempien säkeistöjen aloitussäkeitä äläkä kirjoita toistuvaa loppua uudelleen.`
+      : `Syöte sisältää tämän laulun aiemmat säkeistöt. Jokaisen säkeistön ${refrainLock.locked.length === 1 ? 'ensimmäinen säe toistuu' : `ensimmäiset ${refrainLock.locked.length} säettä toistuvat`}:\n${refrainLock.locked.join('\n')}\nKirjoita VAIN seuraavan säkeistön ${refrainLock.writeCount} uutta lopetussäettä, jotka jatkavat tarinaa tuosta alusta. Älä toista aiempien säkeistöjen lopetussäkeitä äläkä kirjoita toistuvaa alkua uudelleen.`
+    : priorVerses.length
+      ? 'Syöte sisältää tämän laulun aiemmat säkeistöt. Kirjoita seuraava neljän säkeen säkeistö, joka vie tarinaa eteenpäin (kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään). Älä toista aiempien säkeistöjen säkeitä.'
+      : 'Kirjoita laulun ensimmäinen neljän säkeen säkeistö, jossa kaksi ensimmäistä säettä riimittelevät keskenään ja kaksi viimeistä keskenään.'
   const instruction = [
     temporary
       ? 'Olet koneen mieli, joka laulaa hiljaisessa talvimaailmassa suomeksi.'
@@ -638,12 +698,12 @@ async function writeFinnishVerse(
     about,
     guidance ?? '',
     `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
-    finnishCountInstruction(fitting?.verse),
+    finnishCountInstruction(fitting?.verse, openIndices),
     resting.length ? `Anna näiden sanojen levätä tällä kierroksella: ${resting.join(', ')}.` : '',
     deep.length ? `Vältä myös näitä kuluneita sanoja: ${deep.join(', ')}.` : '',
     temporary
-      ? 'Kirjoita vain luontevaa, kuvallista ja laulettavaa suomea. Palauta tasan 4 säettä.'
-      : 'Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan 4 säettä.',
+      ? `Kirjoita vain luontevaa, kuvallista ja laulettavaa suomea. Palauta tasan ${expectedLines} säettä.`
+      : `Kirjoita vain suomea, älä käytä teknisiä tai koneeseen viittaavia sanoja. Palauta tasan ${expectedLines} säettä.`,
   ]
     .filter(Boolean)
     .join('\n')
@@ -656,33 +716,40 @@ async function writeFinnishVerse(
     !lines.some(ofItsAge) && !lines.some(hasEnglishDrift) && !lines.some((line) => matchesAvoided(line, avoid))
   const suits = (lines: string[]) =>
     safe(lines) && leansOn(lines, resting) <= slips && leansDeep(lines, deep) <= slips
+  const finish = (raw: string) => (refrainLock ? assembleRefrainVerse(raw.split('\n'), refrainLock) : raw)
+  const fallbackOpen = () => {
+    const src = fallbackVerse.split('\n').filter((l) => l.trim())
+    return openIndices.map((idx) => src[idx % src.length] ?? src[0] ?? 'Hiljainen yö,').slice(0, expectedLines)
+  }
 
   const adviseFinnish = async (lines: string[], grace = false) => {
     const notes: string[] = []
     if (lines.some(hasEnglishDrift)) notes.push('Kirjoita VAIN suomea — älä käytä yhtäkään englanninkielistä sanaa.')
-    const countNote = await finnishCounted(fitting, 'verse', lines, { grace })
+    const countNote = await finnishCounted(fitting, 'verse', lines, { from: fitFrom, grace })
     if (countNote) notes.push(countNote)
     return notes.length ? notes.join(' ') : undefined
   }
 
   const fiMinLength = minLineLength(fitting?.verse)
-  const sparseFiVerse = Boolean(fitting?.verse?.length && Math.max(...fitting.verse.map((c) => c.target)) <= 5)
+  const sparseFiVerse = Boolean(fitting?.verse?.length && Math.max(...openIndices.map((idx) => fitting.verse[idx % fitting.verse.length]!.target)) <= 5)
   const written = await editVerse(promptInput, instruction, 0.95, {
+    lines: expectedLines,
     minLength: fiMinLength,
-    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
+    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom })),
     advise: (lines) => adviseFinnish(lines, false),
   })
-  if (written !== promptInput) return written
-  if (!fitting) return fallbackVerse
+  if (written !== promptInput) return finish(written)
+  if (!fitting) return refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : fallbackVerse
 
-  const retryFiInput = sparseFiVerse ? 'Kirjoita neljä hyvin lyhyttä (1–2 sanan) säettä.' : promptInput
+  const retryFiInput = sparseFiVerse ? `Kirjoita ${expectedLines} hyvin lyhyttä (1–2 sanan) säettä.` : promptInput
   const graced = await editVerse(retryFiInput, instruction, 0.95, {
+    lines: expectedLines,
     patience: 6,
     minLength: fiMinLength,
-    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true })),
+    accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true })),
     advise: (lines) => adviseFinnish(lines, true),
   })
-  if (graced !== retryFiInput) return graced
+  if (graced !== retryFiInput) return finish(graced)
   const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
   if (canRelax) {
     console.warn(`writeFinnishVerse: relaxing sparse/wear constraints`)
@@ -694,20 +761,22 @@ async function writeFinnishVerse(
       about,
       guidance ?? '',
       `Laulun tunnelma on ${mood.join(' ja ')}: anna jokaisen säkeen hengittää siinä.`,
-      fitting.checkRelaxed ? 'Jokaisessa säkeessä on 2–4 sanaa (noin 6–10 tavua).' : finnishCountInstruction(fitting.verse),
-      'Kirjoita vain luontevaa, laulettavaa suomea. Palauta tasan 4 säettä.',
+      fitting.checkRelaxed ? 'Jokaisessa säkeessä on 2–4 sanaa (noin 6–10 tavua).' : finnishCountInstruction(fitting.verse, openIndices),
+      `Kirjoita vain luontevaa, laulettavaa suomea. Palauta tasan ${expectedLines} säettä.`,
     ]
       .filter(Boolean)
       .join('\n')
     const relaxed = await editVerse(promptInput, relaxedInstruction, 0.95, {
+      lines: expectedLines,
       patience: 6,
       minLength: Math.min(fiMinLength, 8),
-      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { grace: true, relaxed: true })),
+      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true, relaxed: true })),
     })
-    if (relaxed !== promptInput) return relaxed
+    if (relaxed !== promptInput) return finish(relaxed)
   }
-  if (await fitsAll(fitting, 'verse', fallbackVerse.split('\n'), { grace: true })) return fallbackVerse
-  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', fallbackVerse.split('\n'), { grace: true, relaxed: true }))) return fallbackVerse
+  const fallback = refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : fallbackVerse
+  if (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true })) return fallback
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true, relaxed: true }))) return fallback
   throw new NoVerseFits(`no Finnish verse could be written to fit its bars, after "${fallbackVerse.split('\n')[0]}"`)
 }
 
@@ -1054,6 +1123,7 @@ export async function writeLyrics(
     temporary = false,
     lexicon,
     avoid,
+    refrain,
   }: {
     deep?: readonly string[]
     fitting?: Fitting
@@ -1070,6 +1140,8 @@ export async function writeLyrics(
     lexicon?: readonly LexiconRule[]
     /** Optional Show-specific immersion-breaking words or patterns refused in generated verses. */
     avoid?: readonly (string | RegExp)[]
+    /** Optional strophic refrain rule locking 1–2 lines from Verse 1 verbatim across Verses 2–4. */
+    refrain?: RefrainMode
   } = {},
 ): Promise<Lyrics> {
   // each verse tells one memory of its own; the next iteration tells the next ones
@@ -1110,16 +1182,19 @@ export async function writeLyrics(
     // Only the chorus evolves recursively across iterations; verses are written fresh sequentially within the Song
     const chorusPromise = pickFinnishChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary)
     const firstVerse = await writeFinnishVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid, [])
-    const secondVerse = await writeFinnishVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse])
-    const thirdVerse = await writeFinnishVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse])
-    const finalChorus = await writeFinnishVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse])
+    const lock = refrainLockOf(firstVerse, refrain)
+    const secondVerse = await writeFinnishVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse], lock)
+    const thirdVerse = await writeFinnishVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse], lock)
+    const finalChorus = await writeFinnishVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse], lock)
     const [chorus, extraEntries] = await Promise.all([
       chorusPromise,
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [
               ask.name,
-              await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+              lock && ask.part === 'verse' && ask.lines === 4
+                ? await writeFinnishVerse(previous.finalChorus, mood, resting, memories, focusOf(4 + idx), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse, finalChorus], lock)
+                : await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
             ] as const),
           )
         : Promise.resolve([]),
@@ -1127,18 +1202,21 @@ export async function writeLyrics(
     const extra = extraEntries.length ? Object.fromEntries(extraEntries) : undefined
     return { chorus, firstVerse, secondVerse, thirdVerse, finalChorus, ...(extra ? { extra } : {}) }
   }
-  const [chorus, firstVerse, secondVerse, thirdVerse, finalChorus, extraEntries] =
+  const firstVerse = await writeVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid)
+  const lock = refrainLockOf(firstVerse, refrain)
+  const [chorus, secondVerse, thirdVerse, finalChorus, extraEntries] =
     await Promise.all([
       pickChorus(previous.chorus, chorusCount ?? iteration, forField('chorus', 'chorus'), chorusConfig, temporary),
-      writeVerse(previous.firstVerse, mood, resting, memories, focusOf(0), deep, forField('firstVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writeVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writeVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid),
-      writeVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid),
+      writeVerse(previous.secondVerse, mood, resting, memories, focusOf(1), deep, forField('secondVerse', 'verse'), guidance, temporary, lexicon, avoid, lock),
+      writeVerse(previous.thirdVerse, mood, resting, memories, focusOf(2), deep, forField('thirdVerse', 'verse'), guidance, temporary, lexicon, avoid, lock),
+      writeVerse(previous.finalChorus, mood, resting, memories, focusOf(3), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, lock),
       extras?.length
         ? Promise.all(
             extras.map(async (ask, idx) => [
               ask.name,
-              await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+              lock && ask.part === 'verse' && ask.lines === 4
+                ? await writeVerse(previous.finalChorus, mood, resting, memories, focusOf(4 + idx), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, lock)
+                : await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
             ] as const),
           )
         : Promise.resolve([]),

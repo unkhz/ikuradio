@@ -167,6 +167,17 @@ export type Unwritten<P extends SectionProgression = SectionProgression> = {
   nextShift?: number
   /** How high, bouncy, hooky, blue, swung, pushed, repetitive, and bent its melody is. */
   melody?: SectionMelody
+  /** Optional strophe group key: the first section with this key composes the tune and guide; later sections with the same key share that exact harmony and melody contour, adapting rhythm to their own lyrics. */
+  strophe?: string
+}
+
+/** Resamples a MIDI pitch contour to a new syllable count so strophic verses sing the same recognizable tune across varied lyric lengths. */
+function resampleContour(source: readonly number[], targetLen: number): number[] {
+  if (targetLen <= 0 || source.length === 0) return []
+  if (source.length === targetLen) return [...source]
+  if (targetLen === 1) return [source[0]!]
+  const last = source.length - 1
+  return Array.from({ length: targetLen }, (_, j) => source[Math.round((j * last) / (targetLen - 1))]!)
 }
 
 /**
@@ -205,7 +216,8 @@ export function writeSections<P extends SectionProgression = SectionProgression>
   const semitones = (a: number, b: number) => Math.abs(degreeToMidi(a, lead.key) - degreeToMidi(b, lead.key))
   const written = new Map<string, Written<P>>()
   const shared = new Map<string, TwoVoiceGuide>()
-  for (const { name, ending, mode: regionMode, role, bpm: ownBpm, lines, progression, nextShift, melody } of sections) {
+  const strophes = new Map<string, { guide: TwoVoiceGuide; lines: number[][] }>()
+  for (const { name, ending, mode: regionMode, role, bpm: ownBpm, lines, progression, nextShift, melody, strophe } of sections) {
     const activeMode: ModeName = regionMode ?? mode
     const sectionLeadKey = regionMode ? keyFor(lead.body, regionMode) : lead.key
     const [sectionLow, sectionHigh] = regionMode ? compass(sectionLeadKey, lead.body) : [low, high]
@@ -225,8 +237,10 @@ export function writeSections<P extends SectionProgression = SectionProgression>
       timed.push(timedScoreLine(fitted, beats, sectionBpm))
       beats += beatsOf(fitted, sectionBpm)
     }
+    const stropheLeader = strophe ? strophes.get(strophe) : undefined
     const same = `${activeMode}|${sectionRole}|${sectionBpm}|${ending}|${JSON.stringify(progression ?? null)}|${nextShift ?? 'none'}|${lines.map(({ key }) => key).join('|')}`
     const guide =
+      stropheLeader?.guide ??
       shared.get(same) ??
       composeGuide({
         syllables: timed.flat(),
@@ -244,6 +258,7 @@ export function writeSections<P extends SectionProgression = SectionProgression>
     const effectiveBend = Math.max(melody?.bend ?? 0, melody?.blue ?? 0)
     const activeMotif: MotifId = melody?.motif ?? 'free'
     const chromatic =
+      Boolean(stropheLeader) ||
       isChromaticGuide(guide) ||
       effectiveBend > 0 ||
       activeMotif !== 'free' ||
@@ -267,17 +282,20 @@ export function writeSections<P extends SectionProgression = SectionProgression>
       if (chromatic) {
         const prev = before.get(`${name}:${index}`)
         const previousMidi = prev?.midi ?? prev?.degrees.map((d) => degreeToMidi(d, sectionLeadKey))
+        const stropheSource = stropheLeader?.lines[i]
         const motifAnchor =
-          activeMotif !== 'free'
-            ? motifAnchorForLine({
-                motif: activeMotif,
-                lineIndex: i,
-                writtenLines: sectionWrittenMidi,
-                targetCount: timed[i]!.length,
-                repeat: melody?.repeat ?? 0.75,
-                departure: progression?.departure ?? 0,
-              })
-            : { anchorWeight: 0 }
+          stropheSource?.length
+            ? { anchorMidi: resampleContour(stropheSource, timed[i]!.length), anchorWeight: 0.96 }
+            : activeMotif !== 'free'
+              ? motifAnchorForLine({
+                  motif: activeMotif,
+                  lineIndex: i,
+                  writtenLines: sectionWrittenMidi,
+                  targetCount: timed[i]!.length,
+                  repeat: melody?.repeat ?? 0.75,
+                  departure: progression?.departure ?? 0,
+                })
+              : { anchorWeight: 0 }
         const midi = writeOverGuideChromatic({
           syllables: timed[i]!,
           guide,
@@ -346,6 +364,9 @@ export function writeSections<P extends SectionProgression = SectionProgression>
         from = degrees.at(-1)
         fromMidi = from !== undefined ? degreeToMidi(from, sectionLeadKey) : undefined
       }
+    }
+    if (strophe && !stropheLeader && sectionWrittenMidi.length > 0) {
+      strophes.set(strophe, { guide, lines: sectionWrittenMidi })
     }
   }
   return written

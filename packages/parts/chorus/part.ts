@@ -15,7 +15,20 @@ class Chorus extends Part {
   readonly id = 'chorus'
   readonly words = 'written'
   readonly ending = 'full'
-  readonly parameters = Type.Object({ wordiness: wordiness(), ...melody() })
+  readonly parameters = Type.Object({
+    wordiness: wordiness(),
+    delivery: Type.Union([Type.Literal('sung'), Type.Literal('spoken')], {
+      default: 'sung',
+      description: 'Whether the chorus is sung to bars or spoken aloud through the speaking throat',
+    }),
+    rate: Type.Number({
+      minimum: 0.7,
+      maximum: 1.25,
+      default: 0.92,
+      description: 'Speaking pace multiplier when delivery is spoken',
+    }),
+    ...melody(),
+  })
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
     const given = this.given(parameters)

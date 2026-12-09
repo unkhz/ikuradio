@@ -169,4 +169,58 @@ describe('core coupled base+edit sampling in writeSections and realizeLine', () 
       expect(realized.lead.inflections).toHaveLength(realized.lead.notes.length)
     }
   })
+
+  it('shares the exact harmonic guide and recognizable melody contour across strophic verses with different syllable counts', () => {
+    const v1Line = (n: number): Score => ({
+      bpm: 96,
+      lyrics: Array.from({ length: n }, () => 'la').join(' '),
+      notes: [...Array.from({ length: n }, (): [number, number] => [60, 1]), [0, 1]],
+    })
+    const written = writeSections({
+      sections: [
+        {
+          name: 'verse:0',
+          ending: 'half',
+          strophe: 'verse',
+          progression: { ...roaming, pattern: 'folk', chordPace: 0.5 },
+          melody: { ceiling: 2, span: 0, travel: 0, bounce: 0.5, leap: 0.5, motif: 'aabb' },
+          lines: [
+            { key: 'v1:0', index: 0, fitted: { score: v1Line(8) } },
+            { key: 'v1:1', index: 1, fitted: { score: v1Line(8) } },
+            { key: 'v1:2', index: 2, fitted: { score: v1Line(7) } },
+            { key: 'v1:3', index: 3, fitted: { score: v1Line(7) } },
+          ],
+        },
+        {
+          name: 'verse:1',
+          ending: 'half',
+          strophe: 'verse',
+          progression: { ...roaming, pattern: 'folk', chordPace: 0.5 },
+          melody: { ceiling: 2, span: 0, travel: 0, bounce: 0.5, leap: 0.5, motif: 'aabb' },
+          lines: [
+            { key: 'v2:0', index: 0, fitted: { score: v1Line(9) } },
+            { key: 'v2:1', index: 1, fitted: { score: v1Line(7) } },
+            { key: 'v2:2', index: 2, fitted: { score: v1Line(7) } },
+            { key: 'v2:3', index: 3, fitted: { score: v1Line(7) } },
+          ],
+        },
+      ],
+      iteration: 16n,
+      mode: 'ionian',
+      bpm: 96,
+      lead: { key: keyFor('female', 'ionian'), body: 'female' },
+      sprinkle: 1,
+      pull: 1,
+    })
+
+    const w1 = written.get('v1:2')!
+    const w2 = written.get('v2:2')!
+    expect(w2.guide).toBe(w1.guide)
+    const m1 = w1.midi!
+    const m2 = w2.midi!
+    const exactMatches = m1.filter((pitch, i) => m2[i] === pitch).length
+    expect(exactMatches / m1.length).toBeGreaterThanOrEqual(0.7)
+    // Different-syllable-count opening line still adapts cleanly to 9 syllables
+    expect(written.get('v2:0')!.midi).toHaveLength(9)
+  })
 })

@@ -96,6 +96,7 @@ export function askedOf(
       if (passOf[global] !== pass) continue
       const regionTempo = resolved.regions[global]!.tempo
       const partObj = parts?.get(instance.part)
+      const effectiveWords = instance.parameters?.delivery === 'spoken' ? 'spoken' : partObj?.words
       const voiceParams = voiceParamsByRegion.get(global)
       regions.push({
         global,
@@ -103,7 +104,7 @@ export function askedOf(
         name: instance.name,
         part: instance.part,
         ...(fields[global] ? { field: fields[global] } : {}),
-        ...(partObj ? { words: partObj.words } : {}),
+        ...(effectiveWords ? { words: effectiveWords } : {}),
         ...(instance.parameters && Object.keys(instance.parameters).length ? { parameters: instance.parameters } : {}),
         ...(voiceParams ? { voice: voiceParams } : {}),
         ...(instance.ending ? { ending: instance.ending } : {}),

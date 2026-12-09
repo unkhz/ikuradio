@@ -16,7 +16,7 @@
 import { chooseMusicianism, firstMood, hear, nextMood, type Mood, type Musicianism } from 'mood'
 import type { ShowWorld } from 'shows'
 import { fieldsOf, iterationsOf, partsById, tempoOf, type Arrangement, type Part } from 'parts'
-import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories } from 'song'
+import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories, type RefrainMode } from 'song'
 import { countSyllables, firstChoir, gather, type Choir } from 'vocals'
 import {
   evolve,
@@ -246,6 +246,23 @@ export function extraPartsFor(
   return asks
 }
 
+/** Extracts the strophic verse refrain mode (`tail-1`, `tail-2`, `head-1`, `head-2`) declared on an Arrangement's pass, if any. */
+export function refrainOf(arrangement: Arrangement, pass: number): RefrainMode | undefined {
+  const passOf = iterationsOf(arrangement.instances, arrangement.turns)
+  for (const [i, instance] of arrangement.instances.entries()) {
+    if (passOf[i] !== pass) continue
+    const r = instance.parameters?.refrain
+    if (r === 'tail-1' || r === 'tail-2' || r === 'head-1' || r === 'head-2') return r
+  }
+  return undefined
+}
+
+/** Whether the Arrangement's pass delivers its chorus as spoken word rather than sung bars. */
+export function hasSpokenChorus(arrangement: Arrangement, pass: number): boolean {
+  const passOf = iterationsOf(arrangement.instances, arrangement.turns)
+  return arrangement.instances.some((inst, i) => passOf[i] === pass && inst.part === 'chorus' && inst.parameters?.delivery === 'spoken')
+}
+
 /**
  * Extracts per-field overrides from an Arrangement for a single pass: the first explicit `wordiness` on an instance mapping to that Lyrics field, and the fastest
  * numeric tempo under which that field is sung (so fitted words fit every hearing of the field).
@@ -457,8 +474,17 @@ export async function composer(
         const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
         const overrides = arrangement ? fieldOverrides(arrangement, 0, mood.character.tempo) : undefined
         const extras = arrangement ? extraPartsFor(arrangement, 0, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang, settings.melody) : undefined
-        if (extras?.length || world.lyricGuidance || world.chorus) {
-          const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
+        const refrain = arrangement ? refrainOf(arrangement, 0) : undefined
+        const spokenChorus = arrangement ? hasSpokenChorus(arrangement, 0) : false
+        if (extras?.length || world.lyricGuidance || world.chorus || refrain) {
+          const baseFitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
+          const fitting: Fitting = spokenChorus
+            ? {
+                ...baseFitting,
+                check: (part, line, text) => (part === 'chorus' ? Promise.resolve('fits') : baseFitting.check(part, line, text)),
+                fields: baseFitting.fields ? Object.fromEntries(Object.entries(baseFitting.fields).filter(([k]) => k !== 'chorus')) : undefined,
+              }
+            : baseFitting
           const chorusCount = world.chorus?.countBy === 'song' ? place.number : iteration
           lyrics = await writeLyrics(iteration, mood.descriptions, seedLyrics, memories, {
             fitting,
@@ -470,6 +496,7 @@ export async function composer(
             ...(world.chorus ? { chorus: world.chorus, chorusCount } : {}),
             ...(world.lexicon ? { lexicon: world.lexicon } : {}),
             ...(world.avoidWords ? { avoid: world.avoidWords } : {}),
+            ...(refrain ? { refrain } : {}),
           })
         } else {
           lyrics = seedLyrics
@@ -571,7 +598,16 @@ export async function composer(
       const currentSung = tuneSung(tune, choir, settings, mood, song, variation)
       const overrides = arrangement ? fieldOverrides(arrangement, pass, mood.character.tempo) : undefined
       const extras = arrangement ? extraPartsFor(arrangement, pass, currentSung, mood.character.tempo, rate, parts, settings.lyrics, lang, settings.melody) : undefined
-      const fitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
+      const refrain = arrangement ? refrainOf(arrangement, pass) : undefined
+      const spokenChorus = arrangement ? hasSpokenChorus(arrangement, pass) : false
+      const baseFitting = fittingFor(currentSung, mood.character.tempo, rate, settings.lyrics, overrides, lang, undefined, settings.melody)
+      const fitting: Fitting = spokenChorus
+        ? {
+            ...baseFitting,
+            check: (part, line, text) => (part === 'chorus' ? Promise.resolve('fits') : baseFitting.check(part, line, text)),
+            fields: baseFitting.fields ? Object.fromEntries(Object.entries(baseFitting.fields).filter(([k]) => k !== 'chorus')) : undefined,
+          }
+        : baseFitting
       const chorusCount = world?.chorus?.countBy === 'song' ? place.number : iteration
       lyrics = await writeLyrics(iteration, mood.descriptions, previousLyrics, memories, {
         deep,
@@ -584,6 +620,7 @@ export async function composer(
         ...(world?.chorus ? { chorus: world.chorus, chorusCount } : {}),
         ...(world?.lexicon ? { lexicon: world.lexicon } : {}),
         ...(world?.avoidWords ? { avoid: world.avoidWords } : {}),
+        ...(refrain ? { refrain } : {}),
       })
     }
     const where: SongPlace = {

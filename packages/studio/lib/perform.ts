@@ -883,6 +883,7 @@ export async function perform(
         progression: await progressionOf(inst.progression, { part: inst.type, place: n, song: song.number }),
         ...(inst.ending === 'half' && nextShift !== undefined && nextShift !== (inst.progression.shift ?? 0) ? { nextShift } : {}),
         melody: inst.melody,
+        ...(inst.extras.strophe ? { strophe: inst.type } : {}),
         lines: await Promise.all(
           linesOf(inst.content).map(async ({ line, index }) => {
             const key = lineKey(inst.type, index, line, inst.scope)

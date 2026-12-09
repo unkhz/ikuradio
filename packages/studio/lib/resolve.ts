@@ -84,6 +84,7 @@ export type ResolvedInstance = {
     pace?: number
     hype?: number
     seconds?: number
+    strophe?: boolean
   }
   /** Canonical cache key encoding this instance's resolved musical parameters. */
   scope: string
@@ -99,9 +100,11 @@ const numParam = (parameters: ParameterMap | undefined, key: string): number | u
 
 /** Word mode fallback when a PerformedPart does not carry an explicit `words` or `part` object. */
 export const wordModeOf = (p: PerformedPart): WordMode =>
-  p.words ??
-  p.part?.words ??
-  (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
+  p.parameters?.delivery === 'spoken'
+    ? 'spoken'
+    : p.words ??
+      p.part?.words ??
+      (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
 
 /** Encodes a resolved instance's musical parameters into a compact deterministic scope key. */
 function resolvedScope(inst: {
@@ -232,6 +235,7 @@ export function resolveInstances(
       ...(numParam(p.parameters, 'pace') !== undefined ? { pace: numParam(p.parameters, 'pace') } : {}),
       ...(numParam(p.parameters, 'hype') !== undefined ? { hype: numParam(p.parameters, 'hype') } : {}),
       ...(numParam(p.parameters, 'seconds') !== undefined ? { seconds: numParam(p.parameters, 'seconds') } : {}),
+      ...(numParam(p.parameters, 'strophe') === 1 ? { strophe: true } : {}),
     }
 
     const scope = resolvedScope({

@@ -170,7 +170,7 @@ describe('weighted deterministic Arrangement selection', () => {
     await expect(chooser('the-song', { maxIterations: 1 })).rejects.toThrow('allows at most 1 per Song')
   })
 
-  it('loads Joulu show-owned arrangements exclusively: 5 warm single-iteration Christmas carols with choruses and no drums', async () => {
+  it('loads Joulu show-owned arrangements exclusively: 6 warm single-iteration Christmas carols with choruses and no drums', async () => {
     const dir = jouluWorld.arrangementsDir!
     const pool = await poolOf(dir)
     expect(pool.map(({ arrangement, weight }) => [arrangement.id, weight])).toEqual([
@@ -178,6 +178,7 @@ describe('weighted deterministic Arrangement selection', () => {
       ['joululaulu', 3],
       ['jouluyon-tarina', 1],
       ['kynttilavalssi', 2],
+      ['tiptap-joululaulu', 2],
       ['tonttumarssi', 2],
     ])
     const partMap = await partsById()
@@ -201,7 +202,7 @@ describe('weighted deterministic Arrangement selection', () => {
       expect(asking.passes[0]!.guides.length).toBeGreaterThanOrEqual(5)
     }
 
-    // Chooser scoped to jouluWorld draws exclusively from the 5 Joulu arrangements
+    // Chooser scoped to jouluWorld draws exclusively from the 6 Joulu arrangements
     const pick = await chooser(undefined, { home: dir, maxIterations: jouluWorld.maxIterationsPerSong })
     const drawn = new Set<string>()
     for (let s = 1n; s <= 100n; s++) {
@@ -209,7 +210,7 @@ describe('weighted deterministic Arrangement selection', () => {
       expect(take.iterations).toBe(1)
       drawn.add(take.id)
     }
-    expect([...drawn].sort()).toEqual(['joulukirkko', 'joululaulu', 'jouluyon-tarina', 'kynttilavalssi', 'tonttumarssi'])
+    expect([...drawn].sort()).toEqual(['joulukirkko', 'joululaulu', 'jouluyon-tarina', 'kynttilavalssi', 'tiptap-joululaulu', 'tonttumarssi'])
     await expect(chooser('the-song', { home: dir })).rejects.toThrow('cannot be read')
   })
 })

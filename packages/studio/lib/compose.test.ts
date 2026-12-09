@@ -7,7 +7,9 @@ import { firstTune } from 'melody'
 import { defaults } from 'perspectives'
 import { jouluWorld } from 'shows'
 import { resolveAllSyllables } from 'vocals'
-import { blendWordiness, fieldOverrides, fittingFor, placeOf } from './compose.js'
+import { blendWordiness, fieldOverrides, fittingFor, hasSpokenChorus, placeOf, refrainOf } from './compose.js'
+import { askedOf, partsOf } from './asking.js'
+import { resolveInstances } from './resolve.js'
 import { partsById, readParts, readTracks, refuseArrangement, refuseTimeline, type Arrangement } from 'parts'
 import type { Page, SongPlace } from './diary.js'
 
@@ -160,5 +162,39 @@ describe('fittingFor, and how wordy the lines are', () => {
     // Regional override matching Tide bounce produces identical phrase counts (no double-shaping)
     expect(overriddenFit.fields?.chorus?.counts[0]).toEqual(tidedFit.chorus[0])
     expect(tidedFit.chorus[0]!.target).toBe(baseFit.chorus[0]!.target)
+  })
+
+  it('validates tiptap-joululaulu as a strophic 4-verse carol with spoken luukku chorus and dynamic tail-2 refrain', async () => {
+    const [parts, partMap, tracks] = await Promise.all([readParts(), partsById(), readTracks()])
+    const tiptap = JSON.parse(readFileSync(join(jouluWorld.arrangementsDir!, 'tiptap-joululaulu/arrangement.json'), 'utf8')) as Arrangement
+    expect(refuseArrangement(tiptap, parts, tracks)).toBeUndefined()
+    expect(refuseTimeline(tiptap, partMap, tracks)).toBeUndefined()
+    expect(refrainOf(tiptap, 0)).toBe('tail-2')
+    expect(hasSpokenChorus(tiptap, 0)).toBe(true)
+
+    const asking = askedOf(tiptap, tracks, undefined, 96, partMap)
+    const regions = asking.passes[0]!.regions
+    const chorusRegion = regions.find((r) => r.part === 'chorus')!
+    expect(chorusRegion.words).toBe('spoken')
+    expect(chorusRegion.field).toBe('chorus')
+    const verseRegions = regions.filter((r) => r.part === 'verse')
+    expect(verseRegions).toHaveLength(4)
+    expect(verseRegions.map((r) => r.field)).toEqual(['firstVerse', 'secondVerse', 'thirdVerse', 'finalChorus'])
+
+    const resolved = resolveInstances(
+      {
+        mood: jouluWorld.firstMood,
+        choir: [...jouluWorld.firstChoir!],
+        song: { number: '16', began: '16', lasts: 1, arrangement: 'tiptap-joululaulu' },
+        settings: { ...defaults(3), language: { code: 'fi' } },
+        perspectives: [],
+      },
+      partsOf(regions, jouluWorld.firstLyrics!, partMap),
+    )
+    expect(resolved.find((r) => r.type === 'chorus')!.words).toBe('spoken')
+    const resolvedVerses = resolved.filter((r) => r.type === 'verse')
+    expect(resolvedVerses).toHaveLength(4)
+    expect(resolvedVerses.every((v) => v.extras.strophe === true)).toBe(true)
+    expect(resolvedVerses.map((v) => v.singers.length)).toEqual([1, 2, 3, 3])
   })
 })

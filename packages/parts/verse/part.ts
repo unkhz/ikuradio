@@ -9,7 +9,23 @@ class Verse extends Part {
   readonly id = 'verse'
   readonly words = 'written'
   readonly ending = 'half'
-  readonly parameters = Type.Object({ wordiness: wordiness(), ...melody() })
+  readonly parameters = Type.Object({
+    wordiness: wordiness(),
+    strophe: Type.Integer({
+      minimum: 0,
+      maximum: 1,
+      default: 0,
+      description: '1 shares the first strophic verse melody and harmony across subsequent verses, adapting rhythm to each verse’s lyrics',
+    }),
+    refrain: Type.Union(
+      [Type.Literal('none'), Type.Literal('tail-1'), Type.Literal('tail-2'), Type.Literal('head-1'), Type.Literal('head-2')],
+      {
+        default: 'none',
+        description: 'Locks 1–2 lines invented in Verse 1 verbatim across subsequent verses as an internal carol refrain',
+      },
+    ),
+    ...melody(),
+  })
 
   measure({ line, tune, tempo, rate, parameters }: LineContext): LineMeasure {
     const given = this.given(parameters)
