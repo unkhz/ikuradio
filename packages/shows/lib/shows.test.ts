@@ -241,6 +241,9 @@ describe('joulu musical world & Christmas bands', () => {
       guidance: jouluWorld.thoughtGuidance,
     })
     expect(thoughtPrompt).toContain('pieni kone hiljaisessa talvisessa tuvassa')
+    // Keep show-level guidance free of hardcoded imagery example lists so Poro draws imagery from memories & mood
+    expect(jouluWorld.lyricGuidance).not.toContain('kynttilänvalo kuparissa')
+    expect(jouluWorld.thoughtGuidance).not.toContain('jousikellon tikitys')
   })
 
   it('produces an unmistakable bright-upbeat Christmas carol from core parameters alone (tonttumarssi testbed) and evolves Song-wide harmonic/melodic Tides across Advent', async () => {

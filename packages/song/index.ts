@@ -570,7 +570,7 @@ function finnishCountInstruction(counts: readonly Count[] | undefined, lines: re
   const maxTarget = Math.max(...lines.map((line) => counts[line % counts.length]!.target))
   const cue =
     maxTarget <= 5
-      ? 'kirjoita HYVIN LYHYITÄ 1–2 sanan säkeitä — esim. "Lumi soi / Yö jää / Tähti hohtaa / Koti odottaa"'
+      ? 'kirjoita HYVIN LYHYITÄ 1–2 sanan säkeitä'
       : maxTarget <= 7
         ? 'kirjoita LYHYITÄ 2–3 sanan säkeitä'
         : 'suomen sanat ovat pitkiä, kirjoita LYHYITÄ 3–5 sanan säkeitä'
@@ -672,7 +672,8 @@ async function writeFinnishVerse(
     accept: async (lines) => suits(lines) && (await fitsAll(fitting, 'verse', lines)),
     advise: (lines) => adviseFinnish(lines, false),
   })
-  if (written !== promptInput || !fitting) return written
+  if (written !== promptInput) return written
+  if (!fitting) return fallbackVerse
 
   const retryFiInput = sparseFiVerse ? 'Kirjoita neljä hyvin lyhyttä (1–2 sanan) säettä.' : promptInput
   const graced = await editVerse(retryFiInput, instruction, 0.95, {

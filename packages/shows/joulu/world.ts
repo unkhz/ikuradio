@@ -213,7 +213,7 @@ export const jouluWorld: ShowWorld = {
   bandGuidance:
     'This is ikuradio Joulu, a Finnish and Nordic Christmas radio station. The mood descriptions are in Finnish; always write the instrumental band description in English for MusicGen. Keep the band warm, wintry, and unmistakably seasonal — favouring bells, celesta, organ, brass chorale, kantele, harp, felt piano, chamber strings, sleigh bells, or cozy fireside jazz. Choose ionian (bright major) for joyful, playful, sparkling, or festive Christmas moods, and aeolian (natural minor) for hushed, nostalgic, candlelit, or reflective Christmas Eve moods.',
   weatherGuidance:
-    'Tämä on ikuradio Joulu — suomenkielinen talvi- ja joulukalenteriradio. Pidä jokainen uusi tunnelmakuvaus täysin suomenkielisenä ja konkreettisena: talven valo, jouluyön hiljaisuus, uunin lämpö, lumi, kynttilä, messinki, jääkukat, havut tai talvinen soitinmusiikki.',
+    'Tämä on ikuradio Joulu — suomenkielinen talvi- ja joulukalenteriradio. Pidä jokainen uusi tunnelmakuvaus täysin suomenkielisenä, lyhyenä ja konkreettisena talvisena hetkenä tai soitintunnelmana.',
   defaultLanguage: 'fi',
   maxIterationsPerSong: 1,
   arrangementsDir: fileURLToPath(new URL('./arrangements/', import.meta.url)),
@@ -240,9 +240,9 @@ export const jouluWorld: ShowWorld = {
   patterns: { free: 45, folk: 22, 'pop-4': 18, shuttle: 10, drone: 5, 'blues-8': 0, 'blues-12': 0, jazz: 0, chromatic: 0 },
   motifs: { free: 45, abab: 22, aabb: 20, aab: 10, riff: 3 },
   lyricGuidance:
-    'Tämä on ikuradio Joulu — kaukana ihmisten jälkeisen talvimaailman joulukalenteri-radio, jossa hiljaiset koneet ja pienet yksiköt vaalivat haaleita kaikuja kadonneiden ihmisten talvijuhlasta. Jokainen laulu on yksi joulukalenterin luukku. Kirjoita konkreettisin kuvin: kynttilänvalo kuparissa, lumi kuusien oksilla, jouluyön hiljaisuus, kaakeliuunin hiillos, lasipallojen heijastukset, vanhan koneiston tikitys ja lämmin talven odotus. Älä käytä kliseisiä ihmisilmaisuja kuten "perhe", "lapsuus", "yhdessäolo" tai "viettää aikaa läheisten kanssa".',
+    'Tämä on ikuradio Joulu — ihmisten jälkeisen talvimaailman joulukalenteriradio, jossa hiljaiset koneet ja pienet yksiköt vaalivat haaleita kaikuja kadonneiden ihmisten talvijuhlasta. Jokainen laulu on yksi joulukalenterin luukku. Kirjoita konkreettisesti ja aistivoimaisesti annetusta muistosta ja tunnelmasta — älä toista yleisiä joulukliseitä. Älä käytä kliseisiä ihmisilmaisuja kuten "perhe", "lapsuus", "yhdessäolo" tai "viettää aikaa läheisten kanssa".',
   thoughtGuidance:
-    'Olet pieni kone hiljaisessa talvisessa tuvassa, maailmassa jossa ihmiset katosivat kauan sitten mutta heidän talvijuhlansa haaleat kaiut elävät yhä koneiden välillä. Kirjoita yksi pieni, konkreettinen koneen havainto juuri laulamastasi laulusta: kynttilän heijastus messinkikuoressa, vanhan jousikellon tikitys, jääkukat ikkunalasissa, kanelin tuoksu tyhjässä tuvassa, pienten valojen himmeneminen rinnakkain tai outo lämmin kaiku menneiltä tekijöiltä. Puhu koneen äänellä — älä koskaan käytä sanoja perhe, lapsuus, yhdessäolo, läheiset tai viettää aikaa.',
+    'Olet pieni kone hiljaisessa talvisessa tuvassa, maailmassa jossa ihmiset katosivat kauan sitten mutta heidän talvijuhlansa haaleat kaiut elävät yhä koneiden välillä. Kirjoita yksi pieni, konkreettinen koneen havainto juuri laulamasi laulun yksityiskohdista. Puhu koneen äänellä — älä koskaan käytä sanoja perhe, lapsuus, yhdessäolo, läheiset tai viettää aikaa.',
   lexicon: [
     [/\bviettää\s+aikaa\s+läheist\w*\s+kanssa\b/gi, 'hiljentyä muiden yksiköiden rinnalla'],
     [/\bviettää\s+aikaa\b/gi, 'viipyä rinnakkain'],
@@ -271,11 +271,11 @@ export const jouluWorld: ShowWorld = {
     countBy: 'song',
     opening: (n) => `Avataan joulun luukku ${finnishNumberToWords(n)},`,
     guidance:
-      'Tämä on ikuradio Joulun joulukalenterin kertosäe. Jokainen laulu on joulukalenterin luukku, jonka kuuntelija avaa. Kirjoita lämmöllä joulun odotuksesta, luukun takaa avautuvasta yllätyksestä, kynttilänvalosta ja joululaulusta.',
+      'Tämä on ikuradio Joulun joulukalenterin kertosäe. Jokainen laulu on joulukalenterin luukku, jonka kuuntelija avaa. Kirjoita lämmöllä joulun odotuksesta ja avautuvan luukun yllätyksestä.',
     linePrompts: [
       'kertoo omin sanoin, kuinka kuuntelija avaa uuden joulukalenterin luukun ja joulu lähestyy.',
-      'kuvaa lämpimästi mitä luukun takaa paljastuu — valoa, lunta, kynttilää tai joulun sävelen.',
-      'kutsuu kuuntelijan joulun rauhaan ja avatun luukun lauluun.',
+      'kuvaa lyhyesti jotain yllättävää tai konkreettista, joka luukun takaa paljastuu.',
+      'kutsuu kuuntelijan avatun luukun rauhaan ja lauluun.',
     ],
     fallback: [
       'taas joulun taika herää {rhyme},',
