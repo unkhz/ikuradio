@@ -8,6 +8,7 @@ import {
   modes,
   motifIds,
   patternIds,
+  roaming,
   scaleFamilies,
   type ModeName,
   type MotifId,
@@ -15,12 +16,25 @@ import {
   type SectionRole,
 } from 'melody'
 import { chooseMusicianism, musicianisms, type Musicianism } from 'mood'
-import { readArrangements, readTracks, type Arrangement, type Part, type PartRecord, type TrackRecord } from 'parts'
+import {
+  ensureDistinctHearingKeys,
+  partArcParamSpecs,
+  readArrangements,
+  readTracks,
+  refuseArrangement,
+  resolvePartArc,
+  type Arrangement,
+  type ParameterMap,
+  type Part,
+  type PartRecord,
+  type TrackRecord,
+} from 'parts'
 import { defaults, readPerspectives, resolve } from 'perspectives'
 import { applyTides, positionOf, readTides } from 'tides'
 import { layoutOf } from './layout.js'
 import { buildSectionSample, buildWordlessSample, radarPresets, songsArrangement } from './making.js'
-import { timelineOf } from './timeline.js'
+import { blockParametersOf, timelineOf } from './timeline.js'
+import { whereOf } from './where.js'
 
 export type SingersMode = 'solo' | 'duet' | 'choir' | 'none'
 
@@ -203,8 +217,19 @@ export async function editBootstrapAnswer({
       defaultTempo: typeof firstTempo === 'number' ? firstTempo : null,
       seconds: Math.round(layout.seconds * 10) / 10,
       tracks: arrangement.tracks ?? [],
+      declaration: arrangement,
     }
   })
+
+  const activeTracks = tracks
+    .filter(({ state }) => state === 'active')
+    .map(({ track, title }) => ({
+      id: track.id,
+      title,
+      heard: track.heard,
+      makes: track.makes ?? null,
+      parameters: blockParametersOf(track),
+    }))
 
   const perspectives = readPerspectives()
     .filter((p) => p.state === 'active')
@@ -221,6 +246,8 @@ export async function editBootstrapAnswer({
     tempo,
     defaultArrangement: loaded.some((a) => a.arrangement.id === songsArrangement) ? songsArrangement : (loaded[0]?.arrangement.id ?? ''),
     arrangements,
+    tracks: activeTracks,
+    partParamSpecs: partArcParamSpecs,
     parts: records
       .filter(({ state }) => state === 'active')
       .map(({ part, title }) => ({ id: part.id, title, words: part.words, ending: part.ending })),
@@ -365,13 +392,28 @@ export async function composeSongAnswer(
   const loaded = (await readArrangements(records, arrangementsDir, tracks)).filter((a) => a.state === 'active')
   const wantedId = typeof input.arrangement === 'string' ? input.arrangement : songsArrangement
   const chosen = loaded.find((a) => a.arrangement.id === wantedId) ?? loaded.find((a) => a.arrangement.id === songsArrangement) ?? loaded[0]
-  if (!chosen) return { refusal: 'no active Arrangement found' }
+  if (!chosen && !input.draft) return { refusal: 'no active Arrangement found' }
 
-  const arrangement = chosen.arrangement
+  let arrangement: Arrangement
+  let arrangementTitle = chosen?.title ?? ''
+  let arrangementText = chosen?.text ?? ''
+  if (input.draft && typeof input.draft === 'object' && !Array.isArray(input.draft)) {
+    const candidate = ensureDistinctHearingKeys(input.draft as Arrangement)
+    const refusal = refuseArrangement(candidate, records, tracks)
+    if (refusal) return { refusal, where: whereOf(refusal) ?? null }
+    arrangement = candidate
+    arrangementTitle = candidate.title || arrangementTitle || candidate.id
+    const match = loaded.find((a) => a.arrangement.id === candidate.id)
+    if (match) arrangementText = match.text
+  } else {
+    arrangement = chosen!.arrangement
+  }
+
   const parts = new Map(records.map(({ part }) => [part.id, part]))
   const baseTempo = Math.round(clamp(input.tempo, fallbackTempo, 20, 300))
   const seed = Math.floor(clamp(input.seed, 1, 0, 10000))
   const cycle = input.cycle === 'all' ? 'all' : 'first'
+  const autoArc = Boolean(input.autoArc)
   const songParams = normalizeSongParams((input.song as Record<string, unknown> | undefined) ?? input)
 
   const rawOverrides = (input.overrides && typeof input.overrides === 'object' ? input.overrides : {}) as Record<string, Record<string, unknown>>
@@ -388,6 +430,93 @@ export async function composeSongAnswer(
       : undefined
   const totalInstances = layout.instances.length
   const count = cycle === 'first' && firstTurnIndex !== undefined && firstTurnIndex > 0 ? firstTurnIndex : totalInstances
+
+  // Map every Arrangement block to the region indices it spans (for Track-by-Track editing & evolution chart)
+  const regionIndexOfAnchor = (regionName: string | undefined, hearing = 1, edge?: 'start' | 'end'): number => {
+    if (!regionName) return edge === 'end' ? arrangement.instances.length - 1 : 0
+    let seen = 0
+    for (let idx = 0; idx < arrangement.instances.length; idx++) {
+      if (arrangement.instances[idx]!.name === regionName) {
+        seen++
+        if (seen === hearing) return idx
+      }
+    }
+    return -1
+  }
+  const blockSpans = (arrangement.blocks ?? []).map((block, blockIndex) => {
+    const startIndex = regionIndexOfAnchor(block.from.region, block.from.hearing ?? 1, block.from.edge)
+    const endIndex = regionIndexOfAnchor(block.to.region, block.to.hearing ?? 1, block.to.edge)
+    return {
+      blockIndex,
+      track: block.track,
+      key: block.key,
+      startIndex,
+      endIndex: endIndex >= startIndex ? endIndex : startIndex,
+      gain: block.gain ?? 1,
+      fadeIn: block.fadeIn ?? 0,
+      fadeOut: block.fadeOut ?? 0,
+      parameters: (block.parameters ?? {}) as Record<string, number | string>,
+    }
+  })
+
+  // Resolve all Part instances through the shared 4-role `resolvePartArc()` engine from `parts`
+  const userOverridesPerIndex: SectionOverride[] = []
+  const mergedArcInputs = Array.from({ length: count }, (_, i) => {
+    const inst = arrangement.instances[i]!
+    const part = parts.get(inst.part)!
+    const userByName = extractOverride(rawOverrides[inst.name])
+    const userByIndex = extractOverride(rawOverrides[`#${i}`])
+    const userOverride: SectionOverride = { ...userByName, ...userByIndex }
+    userOverridesPerIndex.push(userOverride)
+    const mergedParams: Record<string, number | string> = { ...(inst.parameters ?? {}) }
+    for (const [k, v] of Object.entries(userOverride)) {
+      if (k === 'ending' || k === 'singers' || k === 'tempo' || v === undefined) continue
+      mergedParams[k] = v as number | string
+    }
+    return {
+      name: inst.name,
+      type: inst.part,
+      words: part.words,
+      parameters: mergedParams,
+      ending: userOverride.ending ?? inst.ending,
+    }
+  })
+
+  const arcResolved = resolvePartArc({
+    song: String(seed),
+    moodMode: songParams.mode,
+    instances: mergedArcInputs,
+    autoArc,
+    baseFor: () => ({
+      melody: {
+        ceiling: songParams.ceiling,
+        span: 1,
+        travel: 2,
+        bounce: songParams.bounce,
+        leap: songParams.leap,
+        blue: songParams.bend,
+        swing: songParams.swing,
+        push: songParams.push,
+        repeat: songParams.repeat,
+        bend: songParams.bend,
+        motif: songParams.motif,
+      },
+      progression: {
+        ...roaming,
+        pattern: songParams.pattern,
+        chordPace: songParams.chordPace,
+        departure: songParams.departure,
+        voicing: songParams.voicing,
+        grounding: songParams.grounding,
+        color: songParams.voicing,
+      },
+      harmony: {
+        lift: songParams.lift,
+        tension: songParams.tension,
+      },
+      wordiness: songParams.wordiness,
+    }),
+  })
 
   const hearings = new Map<string, number>()
   type BuiltSample = ReturnType<typeof buildWordlessSample>
@@ -450,14 +579,28 @@ export async function composeSongAnswer(
     const arrSingers = singersForInstance(arrangement, inst.name, hearing)
 
     const arrOverride = extractOverride(inst.parameters as Record<string, unknown> | undefined)
-    const userByName = extractOverride(rawOverrides[inst.name])
-    const userByIndex = extractOverride(rawOverrides[`#${i}`])
-    const userOverride: SectionOverride = { ...userByName, ...userByIndex }
+    const userOverride = userOverridesPerIndex[i]!
+    const arc = arcResolved[i]!
 
     const effective: SongParams = {
-      ...songParams,
-      ...arrOverride,
-      ...userOverride,
+      mode: arc.mode,
+      pattern: arc.progression.pattern ?? 'free',
+      motif: arc.melody.motif ?? 'free',
+      musicianism: songParams.musicianism,
+      chordPace: arc.progression.chordPace ?? songParams.chordPace,
+      departure: arc.progression.departure ?? songParams.departure,
+      voicing: arc.progression.voicing ?? arc.progression.color ?? songParams.voicing,
+      grounding: arc.progression.grounding ?? songParams.grounding,
+      repeat: arc.melody.repeat ?? songParams.repeat,
+      leap: arc.melody.leap ?? songParams.leap,
+      bounce: arc.melody.bounce ?? songParams.bounce,
+      swing: arc.melody.swing ?? songParams.swing,
+      push: arc.melody.push ?? songParams.push,
+      lift: arc.harmony.lift ?? songParams.lift,
+      tension: arc.harmony.tension ?? songParams.tension,
+      bend: arc.melody.bend ?? arc.melody.blue ?? songParams.bend,
+      wordiness: arc.wordiness ?? songParams.wordiness,
+      ceiling: arc.melody.ceiling,
     }
     const sectionTempo = Math.round(clamp(userOverride.tempo ?? arrTempo, baseTempo, 20, 300))
     const sectionEnding: 'half' | 'full' = userOverride.ending ?? inst.ending ?? part.ending
@@ -687,12 +830,16 @@ export async function composeSongAnswer(
   return {
     arrangement: {
       id: arrangement.id,
-      title: chosen.title,
-      text: chosen.text,
+      title: arrangementTitle,
+      text: arrangementText,
       totalInstances,
       hasTurns: Boolean(firstTurnIndex && firstTurnIndex > 0 && firstTurnIndex < totalInstances),
       cycle,
+      tracks: arrangement.tracks ?? [],
     },
+    draft: arrangement,
+    blockSpans: blockSpans.filter((b) => b.startIndex >= 0 && b.startIndex < count),
+    autoArc,
     tempo: baseTempo,
     seed,
     song: songParams,

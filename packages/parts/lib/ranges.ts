@@ -25,6 +25,8 @@ export const melody = () => ({
   chordPace: Type.Number({ minimum: 0, maximum: 1, default: 0.95, description: 'Optional harmonic pace override: 0 slow 2–4 bar holds, 0.5 1-bar grid, 0.85+ word-driven' }),
   departure: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional pattern-breaking override: 0 obey cycle verbatim, 1 secondary dominants & tritone subs' }),
   voicing: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional chord voicing density override: 0 bare triads, 0.45 blues 7ths, 0.85+ 9ths & shells' }),
+  lift: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional choir lift override: 0 harmonies below lead, 0.5 alternating, 1 lifted above lead' }),
+  tension: Type.Number({ minimum: 0, maximum: 1, default: 0, description: 'Optional choir harmony tension override: 0 pure triads, 0.5 7ths, 1 close jazz shells & 9ths' }),
   mode: Type.Union((Object.keys(modes) as ModeName[]).map((m) => Type.Literal(m)), { description: 'Optional explicit per-region mode override for electronic/hybrid arrangements' }),
   pattern: Type.Union(patternIds.map((p) => Type.Literal(p)), { description: 'Optional explicit per-region cyclic chord pattern override' }),
   motif: Type.Union(motifIds.map((m) => Type.Literal(m)), { description: 'Optional explicit per-region line-level melodic motif override' }),

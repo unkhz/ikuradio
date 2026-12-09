@@ -77,16 +77,21 @@
       if (cleaned) overrides[target] = cleaned
     }
 
-    return {
+    const result = {
       format: 'ikuradio-composition',
       version: 1,
       arrangement: String(state?.arrangement ?? ''),
       cycle: state?.cycle === 'all' ? 'all' : 'first',
       tempo: Math.round(clamp(state?.tempo, 78, 20, 300)),
       seed: Math.floor(clamp(state?.seed, 1, 0, 10000)),
+      ...(state?.autoArc ? { autoArc: true } : {}),
       song,
       overrides,
     }
+    if (state?.draftDirty && state?.draft && typeof state.draft === 'object') {
+      result.arrangementDraft = JSON.parse(JSON.stringify(state.draft))
+    }
+    return result
   }
 
   /** Formats composition settings as pretty-printed JSON with a trailing newline. */
@@ -215,12 +220,20 @@
       }
     }
 
+    const arrangementDraft =
+      raw.arrangementDraft && typeof raw.arrangementDraft === 'object' && !Array.isArray(raw.arrangementDraft)
+        ? JSON.parse(JSON.stringify(raw.arrangementDraft))
+        : undefined
+    const autoArc = typeof raw.autoArc === 'boolean' ? raw.autoArc : undefined
+
     return {
       settings: {
         ...(arrangement ? { arrangement } : {}),
         ...(cycle ? { cycle } : {}),
         ...(tempo !== undefined ? { tempo } : {}),
         ...(seed !== undefined ? { seed } : {}),
+        ...(autoArc !== undefined ? { autoArc } : {}),
+        ...(arrangementDraft ? { arrangementDraft } : {}),
         song,
         overrides,
       },

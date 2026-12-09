@@ -405,12 +405,23 @@
     const root = document.getElementById('workbench')
     const bootData = await fetch('/edit.json').then((r) => r.json())
 
+    const stockDraftFor = (arrId) => {
+      const meta = bootData.arrangements.find((a) => a.id === arrId)
+      return meta?.declaration && globalThis.arrangementArcEditor
+        ? globalThis.arrangementArcEditor.cloneArrangement(meta.declaration)
+        : null
+    }
+
     const state = {
       arrangement: bootData.defaultArrangement || bootData.arrangements[0]?.id || '',
       cycle: 'first',
       tempo: 78,
       seed: 1,
       song: { ...bootData.defaults },
+      // Live editable Arrangement instance (`instances[]`, `tempo[]`, `tracks[]`, `blocks[]`)
+      draft: null,
+      draftDirty: false,
+      autoArc: false,
       // Map of instanceName (or '#index') -> partial override object
       overrides: {},
       selectedIndex: 0,
@@ -421,6 +432,7 @@
       selectedPerspective: '',
       activePresetId: 'song-arc-blues',
     }
+    state.draft = stockDraftFor(state.arrangement)
 
     let latestSong = null
     let activeStrip = null
@@ -441,6 +453,7 @@
           songPlayer.stop()
           applyPreset(p)
           syncControls()
+          renderArcEditor(true)
           scheduleCompose(true)
         })
         presetButtons.set(p.id, btn)
@@ -698,6 +711,93 @@
     const songSummaryBar = el('div', { className: 'metrics-bar wb-song-summary' })
     const timelineWrap = el('div', { id: 'wb-timeline', className: 'wb-timeline', role: 'list', 'aria-label': 'Whole-Song arrangement timeline' })
 
+    const arcEditor = globalThis.arrangementArcEditor
+      ? globalThis.arrangementArcEditor.createArcEditor({
+          bootData,
+          onDraftChange(draft, immediate) {
+            state.draft = draft
+            state.draftDirty = true
+            state.activePresetId = ''
+            if (immediate) scheduleCompose(true)
+            else markDirtyAndSchedule()
+            renderArcEditor()
+            syncControls()
+          },
+          onSelectSection(idx) {
+            state.selectedIndex = idx
+            renderSelectedSection()
+            syncControls()
+            renderArcEditor()
+          },
+          onAutoArcChange(on) {
+            state.autoArc = Boolean(on)
+            scheduleCompose(true)
+            syncControls()
+          },
+          onResetArrangement() {
+            state.draft = stockDraftFor(state.arrangement)
+            state.draftDirty = false
+            renderArcEditor(true)
+            syncControls()
+            scheduleCompose(true)
+          },
+          async onExportArrangement(mode, triggerBtn) {
+            if (!state.draft) return
+            try {
+              const res = await fetch('/format', {
+                method: 'POST',
+                body: JSON.stringify(state.draft),
+              }).then((r) => r.json())
+              if (res?.refusal) {
+                shapingInfo.textContent = `Arrangement refused: ${res.refusal}`
+                return
+              }
+              const text = res?.text ?? `${JSON.stringify(state.draft, null, 2)}\n`
+              if (mode === 'copy') {
+                let copied = false
+                try {
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(text)
+                    copied = true
+                  }
+                } catch {}
+                if (copied) {
+                  flashCopyButton(triggerBtn, 'Copy arrangement.json')
+                  shapingInfo.textContent = `Copied valid arrangement.json (${state.draft.id})`
+                } else {
+                  shapingInfo.textContent = 'Clipboard blocked — use Export arrangement.json'
+                }
+              } else {
+                const filename = `${state.draft.id || 'arrangement'}.json`
+                const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const link = el('a', { href: url, download: filename })
+                document.body.append(link)
+                link.click()
+                link.remove()
+                setTimeout(() => URL.revokeObjectURL(url), 1000)
+                shapingInfo.textContent = `Exported valid ${filename}`
+              }
+            } catch (err) {
+              shapingInfo.textContent = `Arrangement export failed: ${err?.message ?? err}`
+            }
+          },
+        })
+      : null
+
+    function renderArcEditor(forceReset = false) {
+      if (!arcEditor || !state.draft) return
+      arcEditor.render({
+        draft: state.draft,
+        song: state.song,
+        sections: latestSong?.sections ?? [],
+        selectedIndex: state.selectedIndex,
+        isDirty: state.draftDirty,
+        autoArc: state.autoArc,
+        forceReset,
+      })
+    }
+
     const sectionStage = el('div', { id: 'wb-section-stage', className: 'wb-section-stage' })
     const chordSheetDetails = el('details', { className: 'details wb-chord-sheet', open: true })
     const guideDetails = el('details', { className: 'details wb-guide-details' })
@@ -743,6 +843,7 @@
       voicesPanel,
       songSummaryBar,
       timelineWrap,
+      ...(arcEditor ? [arcEditor.container] : []),
       sectionStage,
       chordSheetDetails,
       guideDetails,
@@ -830,6 +931,8 @@
         ceiling: p.ceiling ?? 2,
       })
       state.overrides = p.overrides ? JSON.parse(JSON.stringify(p.overrides)) : {}
+      state.draft = stockDraftFor(state.arrangement)
+      state.draftDirty = false
       state.scope = 'song'
       state.selectedIndex = 0
       shapingInfo.textContent = p.note ?? ''
@@ -1000,6 +1103,14 @@
       if (s.seed !== undefined) state.seed = s.seed
       state.song = { ...bootData.defaults, ...s.song }
       state.overrides = s.overrides ? JSON.parse(JSON.stringify(s.overrides)) : {}
+      if (s.autoArc !== undefined) state.autoArc = s.autoArc
+      if (s.arrangementDraft) {
+        state.draft = s.arrangementDraft
+        state.draftDirty = true
+      } else {
+        state.draft = stockDraftFor(state.arrangement)
+        state.draftDirty = false
+      }
       state.scope = 'song'
       state.selectedIndex = 0
       const warnSuffix = parsed.warnings?.length ? ` (${parsed.warnings.join('; ')})` : ''
@@ -1009,6 +1120,7 @@
       jsonDrawerStatus.classList.remove('is-error')
       if (document.activeElement === jsonText) jsonText.blur()
       syncControls()
+      renderArcEditor(true)
       scheduleCompose(true)
       return true
     }
@@ -1073,6 +1185,7 @@
             activeTimelinePlayhead.style.left = `${pct.toFixed(2)}%`
             activeTimelinePlayhead.style.opacity = '1'
           }
+          arcEditor?.setSongSec(songSec)
           if (state.selectedIndex === sectionIndex) {
             activeStrip?.setBeat(beatInSection)
             activeRoll?.setBeat(beatInSection)
@@ -1087,6 +1200,7 @@
           activeStrip?.setBeat(null)
           activeRoll?.setBeat(null)
           if (activeTimelinePlayhead) activeTimelinePlayhead.style.opacity = '0'
+          arcEditor?.setSongSec(null)
           if (latestSong) clockEl.textContent = `0:00 / ${fmtClock(latestSong.totalSeconds)}`
           setAudioStatus({ phase: 'idle', text: '', busy: false })
         },
@@ -1121,6 +1235,7 @@
 
     function renderSong(song) {
       latestSong = song
+      if (song.draft) state.draft = song.draft
       if (state.selectedIndex >= song.sections.length) state.selectedIndex = 0
       clockEl.textContent = `0:00 / ${fmtClock(song.totalSeconds)}`
 
@@ -1165,6 +1280,7 @@
           state.selectedIndex = sec.index
           renderSelectedSection()
           syncControls()
+          renderArcEditor()
         })
         return btn
       })
@@ -1206,6 +1322,7 @@
                   state.selectedIndex = sec.index
                   renderSelectedSection()
                   syncControls()
+                  renderArcEditor()
                 })
                 return tr
               }),
@@ -1216,6 +1333,7 @@
 
       renderSelectedSection()
       syncControls()
+      renderArcEditor()
     }
 
     function renderSelectedSection() {
@@ -1354,6 +1472,8 @@
           method: 'POST',
           body: JSON.stringify({
             arrangement: state.arrangement,
+            ...(state.draft ? { draft: state.draft } : {}),
+            autoArc: state.autoArc,
             cycle: state.cycle,
             tempo: state.tempo,
             seed: state.seed,
@@ -1401,10 +1521,18 @@
       state.selectedIndex = 0
       state.scope = 'song'
       state.overrides = {}
+      state.draft = stockDraftFor(state.arrangement)
+      state.draftDirty = false
+      // If the newly selected Arrangement curates its own patterns/motifs, clear Song-base pattern/motif to `free`
+      // so the Arrangement's story arc shines cleanly without a previous preset's loop leaking onto unpinned parts.
+      const insts = state.draft?.instances ?? []
+      if (insts.some((inst) => inst.parameters?.pattern !== undefined)) state.song.pattern = 'free'
+      if (insts.some((inst) => inst.parameters?.motif !== undefined)) state.song.motif = 'free'
       state.activePresetId = ''
       const meta = bootData.arrangements.find((a) => a.id === state.arrangement)
       if (meta?.defaultTempo) state.tempo = meta.defaultTempo
       syncControls()
+      renderArcEditor(true)
       scheduleCompose(true)
     })
     cycleSelect.addEventListener('change', () => {

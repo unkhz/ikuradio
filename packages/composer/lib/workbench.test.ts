@@ -269,4 +269,105 @@ describe('unified Edit Song Workbench (/edit/)', () => {
     expect(settingsIO.parseCompositionSettings('{not json', boot).error).toContain('Invalid JSON')
     expect(settingsIO.parseCompositionSettings('{}', boot).error).toContain('No recognizable')
   })
+
+  it('edits an Arrangement instance part-by-part and track-by-track, validates via /bench/compose and /format, and round-trips arrangementDraft', async () => {
+    // @ts-expect-error — plain browser/Node UMD script in packages/composer/public/arc-editor.js
+    const arc = (await import('../public/arc-editor.js')) as any
+    const boot = (await (await get('/edit.json')).json()) as any
+    expect(Array.isArray(boot.tracks)).toBe(true)
+    expect(Array.isArray(boot.partParamSpecs)).toBe(true)
+
+    const songMeta = boot.arrangements.find((a: any) => a.id === 'the-song')
+    expect(songMeta.declaration).toBeDefined()
+    const draft = arc.cloneArrangement(songMeta.declaration)
+
+    // Sculpt part-by-part story arc: hymn verse-1 (drone, bounce 0.08) → fanfare chorus hearing 2 (pop-4, abab, bounce 0.88, lift 0.9)
+    arc.setInstanceParam(draft, 0, 'bounce', 0.08)
+    arc.setInstanceParam(draft, 0, 'pattern', 'drone')
+    arc.setInstanceParam(draft, 2, 'bounce', 0.65)
+    arc.setInstanceParam(draft, 2, 'pattern', 'pop-4')
+    arc.setInstanceParam(draft, 6, 'bounce', 0.88)
+    arc.setInstanceParam(draft, 6, 'pattern', 'pop-4')
+    arc.setInstanceParam(draft, 6, 'motif', 'abab')
+    arc.setInstanceParam(draft, 6, 'lift', 0.9)
+
+    // Add a drums track block on chorus hearing 2 and sculpt its parameters
+    arc.addRegionBlock(draft, 'drums', 6)
+    const drumIdx = draft.blocks.findIndex((b: any) => b.track === 'drums')
+    expect(drumIdx).toBeGreaterThanOrEqual(0)
+    arc.setBlockParam(draft, drumIdx, 'intensity', 0.4)
+    arc.setBlockParam(draft, drumIdx, 'build', 0.92)
+    arc.setBlockParam(draft, drumIdx, 'style', 'trance')
+
+    // Distinct keys were automatically split for chorus hearing 2
+    const chorusVoices = draft.blocks.filter((b: any) => b.track === 'voice' && b.from.region === 'chorus')
+    expect(chorusVoices[0].key).toBe('voice:chorus')
+    expect(chorusVoices[1].key).toBe('voice:chorus:h2')
+
+    // Validated & formatted cleanly by /format
+    const fmt = await post('/format', draft)
+    expect(fmt.refusal).toBeUndefined()
+    expect(fmt.text).toContain('"pattern": "drone"')
+    expect(fmt.text).toContain('"track": "drums"')
+
+    // Composed cleanly via /bench/compose with draft
+    const composed = await post('/bench/compose?tempo=104', {
+      arrangement: 'the-song',
+      draft,
+      tempo: 104,
+      seed: 1,
+      song: { mode: 'ionian', pattern: 'free', motif: 'free', chordPace: 0.5, bounce: 0.3, lift: 0.2 },
+    })
+    expect(composed.refusal).toBeUndefined()
+    expect(composed.sections[0].effective.bounce).toBe(0.08)
+    expect(composed.sections[0].effective.pattern).toBe('drone')
+    expect(composed.sections[6].effective.bounce).toBe(0.88)
+    expect(composed.sections[6].effective.pattern).toBe('pop-4')
+    expect(composed.sections[6].effective.motif).toBe('abab')
+    expect(composed.sections[6].effective.lift).toBe(0.9)
+    expect(composed.blockSpans.some((b: any) => b.track === 'drums' && b.startIndex === 6)).toBe(true)
+
+    // Invalid draft is refused cleanly with a refusal message
+    const badDraft = arc.cloneArrangement(draft)
+    badDraft.instances[0].parameters = { bounce: 99 }
+    const badRes = await post('/bench/compose?tempo=104', { draft: badDraft, song: { mode: 'ionian' } })
+    expect(badRes.refusal).toBeDefined()
+
+    // Composition settings export/import round-trips arrangementDraft
+    const exported = settingsIO.serializeCompositionSettings({
+      arrangement: 'the-song',
+      tempo: 104,
+      seed: 1,
+      autoArc: true,
+      draft,
+      draftDirty: true,
+      song: { mode: 'ionian', pattern: 'free', motif: 'free' },
+      overrides: {},
+    })
+    expect(exported.arrangementDraft).toBeDefined()
+    expect(exported.autoArc).toBe(true)
+    const parsed = settingsIO.parseCompositionSettings(JSON.stringify(exported), boot)
+    expect(parsed.error).toBeUndefined()
+    expect(parsed.settings.arrangementDraft.tracks).toContain('drums')
+    expect(parsed.settings.autoArc).toBe(true)
+  })
+
+  it('previews Studio autoArc story-arc contrast on unpinned the-song when autoArc is enabled', async () => {
+    const res = await post('/bench/compose?tempo=104', {
+      arrangement: 'the-song',
+      autoArc: true,
+      tempo: 104,
+      seed: 42,
+      song: { mode: 'ionian', pattern: 'free', motif: 'free', bounce: 0.35, leap: 0.35, ceiling: 3 },
+    })
+    expect(res.refusal).toBeUndefined()
+    expect(res.autoArc).toBe(true)
+    const v1 = res.sections[0]
+    const c1 = res.sections[2]
+    const v2 = res.sections[4]
+    const c2 = res.sections[6]
+    expect(v2.effective.bounce).toBeGreaterThan(v1.effective.bounce)
+    expect(c2.effective.bounce).toBeGreaterThan(c1.effective.bounce)
+    expect(c1.effective.bounce - v2.effective.bounce).toBeGreaterThan((v2.effective.bounce - v1.effective.bounce) * 2)
+  })
 })
