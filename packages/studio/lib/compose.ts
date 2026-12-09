@@ -513,7 +513,18 @@ export async function composer(
             : await hear(queued.mood, last.mood.character, world, { musicianism })
           mood = applyQueuedMood({ descriptions: [...queued.mood], character, remembered: last.mood.remembered }, queued)
         } else {
-          const drifted = await nextMood(last.mood, moodCount, { words, letGo: settings.drift.letGo, world, musicianism })
+          // For finite themed Shows (e.g. a 24-door Advent calendar), let every new Song invent completely fresh moods
+          // and pass every prior mood from the Show's diary so no earlier door's weather is recycled.
+          const priorMoods = temporary
+            ? [...new Set((await diary.recent({ count: 64, before: iteration })).flatMap((p) => p.mood.descriptions))]
+            : undefined
+          const drifted = await nextMood(last.mood, moodCount, {
+            words,
+            letGo: temporary ? moodCount : settings.drift.letGo,
+            world,
+            musicianism,
+            ...(priorMoods?.length ? { avoid: priorMoods } : {}),
+          })
           mood = queued ? applyQueuedMood(drifted, queued) : drifted
         }
       } else {

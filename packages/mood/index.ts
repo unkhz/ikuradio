@@ -18,12 +18,13 @@ import {
   type MusicianismState,
 } from './lib/character.js'
 import { firstWeather, moodScenes, musicalStyles, weather } from './lib/weather.js'
-import { forecast, isWeather } from './lib/forecast.js'
+import { cleanWeather, forecast, isWeather } from './lib/forecast.js'
 import { allInstruments, instruments, samplePalette, sampleSparks, textures, type MoodWorld, type SampledPalette } from './lib/palette.js'
 
 export {
   allInstruments,
   chooseMusicianism,
+  cleanWeather,
   defaultMusicianismWeights,
   directSound,
   fastest,
@@ -97,6 +98,8 @@ export type NextMoodOptions = {
   world?: MoodWorld
   /** How the Mood is translated into a sound prompt for MusicGen (`band`, `imaginarium`, `concrete`, or `direct`). */
   musicianism?: Musicianism
+  /** Additional past descriptions to avoid repeating (e.g. every earlier door of a finite Show). */
+  avoid?: readonly string[]
 }
 
 /**
@@ -108,13 +111,14 @@ export type NextMoodOptions = {
 export async function nextMood(
   previous: Mood,
   count: number,
-  { words = '', random = Math.random, mind = true, letGo = 1, world, musicianism = 'band' }: NextMoodOptions = {},
+  { words = '', random = Math.random, mind = true, letGo = 1, world, musicianism = 'band', avoid: extraAvoid = [] }: NextMoodOptions = {},
 ): Promise<Mood> {
   const staying = previous.descriptions.slice(
     Math.max(0, previous.descriptions.length - count + Math.max(1, letGo)),
   )
   const leaving = previous.descriptions.filter((d) => !staying.includes(d))
   const remembered = [...(previous.remembered ?? []), ...leaving].slice(-memory)
+  const allRemembered = [...new Set([...remembered, ...extraAvoid])]
   const descriptions = [...staying]
   const fallbackWeather = world
     ? [...(world.scenes ?? []), ...(world.weatherStyles ?? world.styles ?? [])]
@@ -123,14 +127,14 @@ export async function nextMood(
 
   while (descriptions.length < count) {
     const offered = mind
-      ? await forecast({ staying: descriptions, leaving, remembered, words, world })
+      ? await forecast({ staying: descriptions, leaving, remembered: allRemembered, words, world })
       : undefined
     if (offered && !descriptions.includes(offered)) {
       descriptions.push(offered)
       continue
     }
-    const avoid = new Set([...descriptions, ...leaving, ...remembered])
-    const fresh = weatherPool.filter((d) => !avoid.has(d))
+    const avoid = new Set([...descriptions, ...leaving, ...allRemembered])
+    const fresh = weatherPool.filter((d) => !avoid.has(d) && isWeather(d, [...avoid]))
     const pool =
       fresh.length > 0
         ? fresh

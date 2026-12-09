@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { settle } from './character.js'
-import { isWeather, resembles } from './forecast.js'
+import { cleanWeather, isWeather, resembles } from './forecast.js'
 import { allInstruments, instrumentalStyles, instruments, samplePalette, sampleSparks, textures } from './palette.js'
 import { moodScenes, musicalStyles, weather } from './weather.js'
 import { nextMood } from '../index.js'
@@ -59,6 +59,13 @@ describe('resembles', () => {
     ).toBe(false)
     expect(resembles('dub', 'desert blues')).toBe(false)
   })
+
+  it('catches Finnish near-duplicate moods and inflections while keeping distinct Finnish moods apart', () => {
+    expect(resembles('kaakeliuunin hiillos keskiyöllä', 'kaakeliuunin hiillos aamuhämärässä')).toBe(true)
+    expect(resembles('pakkasen hiljainen kuiskaus', 'pakkanen ja hiljainen kuiskaus')).toBe(true)
+    expect(resembles('kanelin tuoksu', 'pihka ja kuiva koivuhalko')).toBe(false)
+    expect(cleanWeather(' "Vanhan radion rahina." ')).toBe('vanhan radion rahina')
+  })
 })
 
 describe('nextMood without the mind', () => {
@@ -98,6 +105,21 @@ describe('nextMood without the mind', () => {
     const next = await nextMood(long, 2, { mind: false })
     expect(next.remembered).toHaveLength(12)
     expect(next.remembered?.at(-1)).toBe('eternity')
+  })
+
+  it('respects extra show-wide avoid list across all earlier doors', async () => {
+    const blocked = ['dub', 'eternity', 'spring', 'death', 'ambient', 'chamber music']
+    for (let i = 0; i < 20; i++) {
+      const next = await nextMood(previous, 2, {
+        mind: false,
+        letGo: 2,
+        avoid: blocked,
+      })
+      expect(next.descriptions).toHaveLength(2)
+      for (const d of next.descriptions) {
+        expect(blocked).not.toContain(d)
+      }
+    }
   })
 })
 

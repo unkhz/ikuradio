@@ -52,6 +52,17 @@ export type ForecastOptions = {
   world?: MoodWorld
 }
 
+/** Strips quotes and trailing sentence punctuation a small model may wrap a mood in. */
+export function cleanWeather(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^["'“”«»]+|["'“”«»]+$/g, '')
+    .replace(/[.!?,;:…]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
 /** Whether something the mind said can be weather: a few plain words, nothing the song has just had. */
 export function isWeather(
   description: string,
@@ -68,6 +79,9 @@ export function isWeather(
   )
 }
 
+/** How many attempts the mind gets to invent fresh weather before falling back to the list. */
+const forecastTries = 4
+
 /** Asks the mind for the next weather. Returns nothing if it could not offer any. */
 export async function forecast({
   staying,
@@ -76,40 +90,53 @@ export async function forecast({
   words,
   world,
 }: ForecastOptions): Promise<string | undefined> {
-  const avoid = [...staying, ...leaving, ...remembered]
-  const sparks = sampleSparks(avoid, Math.random, { world })
+  const avoid = [...new Set([...staying, ...leaving, ...remembered])]
   const lang = world?.weatherLang ?? 'en'
+  const sparks = lang === 'fi' ? [] : sampleSparks(avoid, Math.random, { world })
   const base = instructionFor(Boolean(world), lang)
   const activeInstruction = world?.weatherGuidance ? `${base}\n\n${world.weatherGuidance}` : base
-  const input =
-    lang === 'fi'
-      ? [
-          `Pysyvä tunnelma: ${staying.join(' + ') || '(ei mitään)'}`,
-          `Väistyvä: ${leaving.join(' + ')}`,
-          `Viimeaikaiset tunnelmat, joita ei toisteta: ${remembered.join(', ') || '(ei mitään)'}`,
-          `Mahdollisia suomenkielisiä kipinöitä (valitse, muunna tai keksi täysin uusi suomeksi): ${sparks.join(', ')}`,
-          `Edellisen laulun viimeiset säkeet:\n${words}`,
-        ].join('\n')
-      : [
-          `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
-          `Leaving: ${leaving.join(' + ')}`,
-          `Recent weather, not to return yet: ${remembered.join(', ') || '(none)'}`,
-          `Possible directions to spark a turn (pick one, adapt one, or invent something wholly fresh): ${sparks.join(', ')}`,
-          `The last words the song sang:\n${words}`,
-        ].join('\n')
-  try {
-    const answer = await ask<{ description?: string }>({
-      instruction: activeInstruction,
-      input,
-      schema,
-      temperature: 1.0,
-    })
-    const description = answer?.description?.trim().toLowerCase()
-    if (!description) return undefined
-    if (lang === 'fi' && englishWeatherWords.test(description)) return undefined
-    return isWeather(description, avoid) ? description : undefined
-  } catch (error) {
-    console.warn(`the mind offered no weather: ${error}`)
-    return undefined
+  const rejected: string[] = []
+  for (let attempt = 0; attempt < forecastTries; attempt++) {
+    const forbidden = [...new Set([...avoid, ...rejected])]
+    const input =
+      lang === 'fi'
+        ? [
+            ...(staying.length ? [`Pysyvä tunnelma: ${staying.join(' + ')}`] : []),
+            ...(leaving.length ? [`Väistyvä: ${leaving.join(' + ')}`] : []),
+            `Jo käytetyt tunnelmat, joita EI saa toistaa eikä muunnella: ${forbidden.join(', ') || '(ei mitään)'}`,
+            ...(rejected.length
+              ? [`Edellinen ehdotuksesi oli liian lähellä aiempaa tai virheellinen — keksi täysin uusi, erilainen aihe ja tunnelma.`]
+              : []),
+            `Edellisen laulun viimeiset säkeet:\n${words}`,
+          ].join('\n')
+        : [
+            `The mood that stays: ${staying.join(' + ') || '(nothing)'}`,
+            `Leaving: ${leaving.join(' + ')}`,
+            `Recent weather, not to return yet: ${forbidden.join(', ') || '(none)'}`,
+            ...(sparks.length
+              ? [`Possible directions to spark a turn (pick one, adapt one, or invent something wholly fresh): ${sparks.join(', ')}`]
+              : []),
+            `The last words the song sang:\n${words}`,
+          ].join('\n')
+    try {
+      const answer = await ask<{ description?: string }>({
+        instruction: activeInstruction,
+        input,
+        schema,
+        temperature: Math.min(1.25, 1.0 + attempt * 0.08),
+      })
+      const description = typeof answer?.description === 'string' ? cleanWeather(answer.description) : ''
+      if (!description) continue
+      if (lang === 'fi' && englishWeatherWords.test(description)) {
+        rejected.push(description)
+        continue
+      }
+      if (isWeather(description, avoid)) return description
+      rejected.push(description)
+    } catch (error) {
+      console.warn(`the mind offered no weather: ${error}`)
+      return undefined
+    }
   }
+  return undefined
 }
