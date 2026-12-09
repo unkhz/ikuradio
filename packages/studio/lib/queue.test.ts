@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import type { Arrangement } from 'parts'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -262,6 +263,32 @@ describe('manual production SongQueue', () => {
       ).toBe(0)
       const [item] = await queue.list()
       expect(item).toMatchObject({ arrangement: 'tonttumarssi', clarity: 0.92, color: 0, blue: 0.85, swing: 0.8, push: 0.7 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('validates and normalizes a custom arrangementDraft via validateQueuedSong and SongQueue', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ikuradio-queue-draft-'))
+    try {
+      const queue = new SongQueue(join(dir, 'queue.jsonl'))
+      const validDraft: Arrangement = {
+        id: 'joulu-custom',
+        title: 'Joulu Custom',
+        instances: [
+          { name: 'verse-1', part: 'verse', parameters: { pattern: 'drone', bounce: 0.1 } },
+          { name: 'chorus', part: 'chorus', parameters: { pattern: 'pop-4', motif: 'abab', bounce: 0.85 }, ending: 'full' as const },
+        ],
+      }
+      expect(await validateQueuedSong({ arrangementDraft: validDraft, mode: 'dorian', tempo: 96 })).toBeUndefined()
+      const badDraft = { ...validDraft, instances: [{ name: 'verse-1', part: 'verse', parameters: { bounce: 9 } }] }
+      expect(await validateQueuedSong({ arrangementDraft: badDraft })).toContain('arrangementDraft invalid')
+
+      const added = await queue.push({ arrangementDraft: validDraft, mode: 'dorian', tempo: 96 })
+      const ready = await queue.nextReady()
+      expect(ready?.id).toBe(added.id)
+      expect(ready?.arrangementDraft?.id).toBe('joulu-custom')
+      expect(describeQueued(ready!)).toContain('draft=joulu-custom(2p)')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

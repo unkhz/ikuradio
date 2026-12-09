@@ -14,6 +14,7 @@ import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/
 import { dirname } from 'node:path'
 import { modes, motifIds, patternIds, type Breath, type ModeName, type MotifId, type PatternId, type Singer } from 'melody'
 import { musicianisms, type Mood, type Musicianism } from 'mood'
+import { ensureDistinctHearingKeys, readParts, readTracks, refuseArrangement, type Arrangement } from 'parts'
 import { clash, readPerspectives, type PerspectiveRecord, type Settings } from 'perspectives'
 import { chosen } from './arrangement.js'
 
@@ -33,6 +34,8 @@ export type QueuedSongSpec = {
   note?: string
   /** Pin the Arrangement by id (any active, makeable Arrangement, including weight 0). */
   arrangement?: string
+  /** Full schema-valid custom Arrangement instance draft (e.g. sculpted in Composer's Story-Arc Editor). */
+  arrangementDraft?: Arrangement
   /** Pin exact Perspectives by slug (`[]` forces zero perspectives / clean baseline). */
   perspectives?: string[]
   /** Override Mood weather descriptions (1–5 phrases). */
@@ -124,6 +127,7 @@ export type QueuedSong = QueuedSongSpec & {
 const specKeys = new Set<string>([
   'note',
   'arrangement',
+  'arrangementDraft',
   'perspectives',
   'mood',
   'mode',
@@ -169,6 +173,12 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   }
   if (record.arrangement !== undefined && (typeof record.arrangement !== 'string' || !record.arrangement.trim())) {
     return 'arrangement must be a non-empty string'
+  }
+  if (
+    record.arrangementDraft !== undefined &&
+    (!record.arrangementDraft || typeof record.arrangementDraft !== 'object' || Array.isArray(record.arrangementDraft))
+  ) {
+    return 'arrangementDraft must be an Arrangement JSON object'
   }
   if (record.perspectives !== undefined) {
     if (!Array.isArray(record.perspectives) || !record.perspectives.every((s) => typeof s === 'string' && s.trim().length > 0)) {
@@ -244,7 +254,12 @@ export async function validateQueuedSong(spec: unknown, deps: ValidationDeps = {
   const basic = refuseQueuedSpec(spec, deps.allowMeta)
   if (basic) return basic
   const one = spec as QueuedSongSpec
-  if (one.arrangement !== undefined) {
+  if (one.arrangementDraft !== undefined) {
+    const [partRecords, trackRecords] = await Promise.all([readParts(), readTracks()])
+    const normalized = ensureDistinctHearingKeys(one.arrangementDraft)
+    const refusal = refuseArrangement(normalized, partRecords, trackRecords)
+    if (refusal) return `arrangementDraft invalid: ${refusal}`
+  } else if (one.arrangement !== undefined) {
     const check = deps.checkArrangement ?? chosen
     try {
       await check(one.arrangement)
@@ -274,6 +289,7 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   const out: QueuedSongSpec = {}
   if (spec.note !== undefined) out.note = spec.note.trim()
   if (spec.arrangement !== undefined) out.arrangement = spec.arrangement.trim()
+  if (spec.arrangementDraft !== undefined) out.arrangementDraft = ensureDistinctHearingKeys(spec.arrangementDraft)
   if (spec.perspectives !== undefined) out.perspectives = spec.perspectives.map((s) => s.trim())
   if (spec.mood !== undefined) out.mood = spec.mood.map((s) => s.trim())
   if (spec.mode !== undefined) out.mode = spec.mode
@@ -356,7 +372,11 @@ export function applyQueuedMood(base: Mood, queued: QueuedSongSpec): Mood {
 /** Formats a compact one-line summary of a queued Song entry for logs and CLI output. */
 export function describeQueued(entry: QueuedSong): string {
   const bits: string[] = []
-  if (entry.arrangement) bits.push(`arrangement=${entry.arrangement}`)
+  if (entry.arrangementDraft) {
+    bits.push(`draft=${entry.arrangementDraft.id}(${entry.arrangementDraft.instances.length}p)`)
+  } else if (entry.arrangement) {
+    bits.push(`arrangement=${entry.arrangement}`)
+  }
   if (entry.mode) bits.push(`mode=${entry.mode}`)
   if (entry.pattern) bits.push(`pattern=${entry.pattern}`)
   if (entry.motif) bits.push(`motif=${entry.motif}`)

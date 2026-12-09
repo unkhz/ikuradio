@@ -19,7 +19,7 @@ import { describe } from 'mood'
 import { introduce, loudnessOf, recordingName, throatName, vocalsDir, type Loudness } from 'vocals'
 import { isBare } from './lib/bare.js'
 import { growBeds, musicDir, restBand, sections, Shelf, wakeBand, type BedAsked } from 'music'
-import { partsById, readTracks } from 'parts'
+import { ensureDistinctHearingKeys, partsById, readTracks } from 'parts'
 import { openArchive } from 'archive'
 import { activeShow, archiveUrlForShow } from 'shows'
 import { describePerspectives, perspectivesFor } from 'perspectives'
@@ -132,7 +132,12 @@ const inMiddle = Boolean(middle && wakesAt - BigInt(middle.began) < BigInt(middl
 if (inMiddle && middle?.arrangement !== undefined) await pick.byId(middle.arrangement)
 const queue = new SongQueue(`${showMemory}/queue.jsonl`)
 const queued = !inMiddle && ARRANGEMENT === undefined ? await queue.nextReady({ checkArrangement: (id) => pick.byId(id) }) : undefined
-const queuedTake = queued?.arrangement ? takeOf(await pick.byId(queued.arrangement)) : undefined
+const queuedDraft = queued?.arrangementDraft ? ensureDistinctHearingKeys(queued.arrangementDraft) : undefined
+const queuedTake = queuedDraft
+  ? { id: queuedDraft.id, iterations: (queuedDraft.turns?.length ?? 0) + 1 }
+  : queued?.arrangement
+    ? takeOf(await pick.byId(queued.arrangement))
+    : undefined
 if (queued) {
   const attempt = await queue.markAttempt(queued.id)
   console.log(`picking up queued Song ${queued.id} (attempt ${attempt}): ${describeQueued(queued)}`)
@@ -191,7 +196,7 @@ console.log(
 )
 const { compose } = await composer(diary, {
   take: queuedTake ? () => queuedTake : pick.take,
-  arrangementOf: (id) => pick.byId(id).then(({ arrangement }) => arrangement),
+  arrangementOf: (id) => (queuedDraft && id === queuedDraft.id ? queuedDraft : pick.byId(id).then(({ arrangement }) => arrangement)),
   moodCount: MOOD_COUNT,
   choirSize: CHOIR_COUNT,
   variationCount: VARIATION_COUNT,
@@ -257,7 +262,10 @@ console.log(
 )
 
 // what the Arrangement's timeline asks to be made: the regions of each iteration, and every voice, guide, bed, drone and pulse key under them
-const chosenArrangement = await pick.byId(first.song.arrangement ?? songAsItAlwaysWas)
+const chosenArrangement =
+  queuedDraft && (first.song.arrangement ?? songAsItAlwaysWas) === queuedDraft.id
+    ? { arrangement: queuedDraft, title: queuedDraft.title }
+    : await pick.byId(first.song.arrangement ?? songAsItAlwaysWas)
 const songArrangement = chosenArrangement.arrangement
 const [tracks, partMap] = await Promise.all([readTracks(), partsById()])
 const asking = askedOf(songArrangement, tracks, undefined, first.mood.character.tempo, partMap)
