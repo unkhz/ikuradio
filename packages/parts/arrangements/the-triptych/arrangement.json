@@ -3,17 +3,17 @@
   "title": "The Triptych",
   "instances": [
     { "name": "mov1-open", "part": "interlude", "parameters": { "bars": 8 } },
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.3, "ceiling": 4, "travel": 2 } },
-    { "name": "mov1-pre", "part": "pre-chorus", "parameters": { "wordiness": 0.5, "ceiling": 3 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.3, "ceiling": 4, "travel": 2, "pattern": "drone", "chordPace": 0.15 } },
+    { "name": "mov1-pre", "part": "pre-chorus", "parameters": { "wordiness": 0.5, "ceiling": 3, "chordPace": 0.35 } },
     { "name": "pause-1", "part": "silence", "parameters": { "seconds": 4 } },
     { "name": "mov2-spoken", "part": "spoken", "parameters": { "lines": 3, "rate": 0.85 } },
     { "name": "mov2-bridge", "part": "bridge", "seconds": 14 },
-    { "name": "mov2-refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35 }, "ending": "half" },
+    { "name": "mov2-refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35, "pattern": "folk", "motif": "aab", "chordPace": 0.4 }, "ending": "half" },
     { "name": "pause-2", "part": "silence", "parameters": { "seconds": 3 } },
-    { "name": "mov3-build", "part": "pre-chorus", "parameters": { "wordiness": 0.75, "ceiling": 1 } },
+    { "name": "mov3-build", "part": "pre-chorus", "parameters": { "wordiness": 0.75, "ceiling": 1, "chordPace": 0.65 } },
     { "name": "mov3-surge", "part": "interlude", "parameters": { "bars": 8 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.65, "ceiling": 0 }, "ending": "full" },
-    { "name": "mov3-outro", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.3, "ceiling": 2 }, "ending": "full" }
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.65, "ceiling": 0, "pattern": "pop-4", "motif": "abab", "chordPace": 0.55 }, "ending": "full" },
+    { "name": "mov3-outro", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.3, "ceiling": 2, "pattern": "folk", "chordPace": 0.25 }, "ending": "full" }
   ],
   "tempo": [
     { "bpm": 64 },

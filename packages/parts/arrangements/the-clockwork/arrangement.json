@@ -3,16 +3,16 @@
   "title": "The Clockwork",
   "instances": [
     { "name": "tick-in", "part": "interlude", "parameters": { "bars": 10 } },
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.65, "ceiling": 2, "travel": 4 } },
-    { "name": "pre-1", "part": "pre-chorus", "parameters": { "wordiness": 0.7, "ceiling": 1 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0 }, "ending": "half" },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.65, "ceiling": 2, "travel": 4, "pattern": "shuttle", "motif": "riff", "push": 0.25 } },
+    { "name": "pre-1", "part": "pre-chorus", "parameters": { "wordiness": 0.7, "ceiling": 1, "push": 0.45 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0, "pattern": "pop-4", "motif": "abab" }, "ending": "half" },
     { "name": "pivot", "part": "interlude", "parameters": { "bars": 6 } },
-    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.7, "ceiling": 1, "travel": 5 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.7, "ceiling": 1, "travel": 5, "pattern": "shuttle", "motif": "riff", "push": 0.55 } },
     { "name": "sprint", "part": "interlude", "parameters": { "bars": 12 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0 }, "ending": "full" },
-    { "name": "echo-1", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.5 }, "ending": "half" },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0, "pattern": "pop-4", "motif": "abab", "push": 0.4 }, "ending": "full" },
+    { "name": "echo-1", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.5, "pattern": "shuttle" }, "ending": "half" },
     { "name": "drift-out", "part": "interlude", "parameters": { "bars": 6 } },
-    { "name": "wind-down", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.3 }, "ending": "full" }
+    { "name": "wind-down", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.3, "pattern": "drone", "push": 0 }, "ending": "full" }
   ],
   "tempo": [
     { "bpm": 102 },

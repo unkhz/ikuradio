@@ -4,16 +4,16 @@
   "instances": [
     { "name": "opening-haze", "part": "interlude", "parameters": { "bars": 12 } },
     { "name": "whisper-1", "part": "spoken", "parameters": { "lines": 2, "rate": 0.84 } },
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 5, "travel": 2 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 5, "travel": 2, "bounce": 0.08, "pattern": "drone" } },
     { "name": "drift-1", "part": "interlude", "parameters": { "bars": 14 } },
-    { "name": "pre-chorus-1", "part": "pre-chorus", "parameters": { "wordiness": 0.45, "ceiling": 3 } },
+    { "name": "pre-chorus-1", "part": "pre-chorus", "parameters": { "wordiness": 0.45, "ceiling": 3, "bounce": 0.35 } },
     { "name": "drift-2", "part": "interlude", "parameters": { "bars": 12 } },
-    { "name": "pre-chorus-2", "part": "pre-chorus", "parameters": { "wordiness": 0.8, "ceiling": 1 } },
+    { "name": "pre-chorus-2", "part": "pre-chorus", "parameters": { "wordiness": 0.8, "ceiling": 1, "bounce": 0.62 } },
     { "name": "hold-breath", "part": "silence", "parameters": { "seconds": 3.5 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.65, "ceiling": 0 }, "ending": "full" },
-    { "name": "finale", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.35, "ceiling": 2 }, "ending": "full" },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.65, "ceiling": 0, "bounce": 0.88, "pattern": "pop-4", "motif": "abab" }, "ending": "full" },
+    { "name": "finale", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.35, "ceiling": 2, "bounce": 0.45, "pattern": "folk" }, "ending": "full" },
     { "name": "afterglow", "part": "interlude", "parameters": { "bars": 8 } },
-    { "name": "coda", "part": "refrain", "parameters": { "lines": 1, "wordiness": 0.3 }, "ending": "full" }
+    { "name": "coda", "part": "refrain", "parameters": { "lines": 1, "wordiness": 0.3, "bounce": 0.2 }, "ending": "full" }
   ],
   "tempo": [
     { "bpm": "mood" },

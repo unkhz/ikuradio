@@ -418,6 +418,10 @@ export type SessionPart = {
   tempo?: number | null
   /** The part's own musical mode, when it differs from the Song's. */
   mode?: string
+  /** The part's own harmonic pattern, when cyclic (omitted for `free` or non-musical parts). */
+  pattern?: string
+  /** The part's own line-level melodic motif, when structured (omitted for `free` or non-musical parts). */
+  motif?: string
   /** How the part presents its words (written, spoken, none for wordless motion, silent for stillness). Omitted on classic verse/chorus/bridge. */
   words?: 'written' | 'spoken' | 'none' | 'silent'
   /** The words, a line at a time. A bridge, interlude, or silence has none. */

@@ -6,10 +6,10 @@
     { "name": "whisper-in", "part": "spoken", "parameters": { "lines": 1, "rate": 0.88 } },
     { "name": "flow-1", "part": "flow", "parameters": { "lines": 6, "wordiness": 0.78, "pace": 1, "hype": 0.55 } },
     { "name": "air-break", "part": "interlude", "parameters": { "bars": 4 } },
-    { "name": "air-refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35, "ceiling": 3 }, "ending": "half" },
+    { "name": "air-refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35, "ceiling": 3, "pattern": "shuttle" }, "ending": "half" },
     { "name": "flow-2", "part": "flow", "parameters": { "lines": 8, "wordiness": 0.85, "pace": 1.08, "hype": 0.82 } },
     { "name": "hold-air", "part": "silence", "parameters": { "seconds": 2.2 } },
-    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.6, "ceiling": 1 }, "ending": "full" },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.6, "ceiling": 1, "pattern": "pop-4", "motif": "abab" }, "ending": "full" },
     { "name": "drift-out", "part": "spoken", "parameters": { "lines": 2, "rate": 0.86 } },
     { "name": "after-air", "part": "interlude", "parameters": { "bars": 6 } }
   ],

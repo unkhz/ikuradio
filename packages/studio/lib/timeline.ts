@@ -105,11 +105,17 @@ export function sessionOf({ arrangement, arrangementTitle, parts: partMap, track
       const start = sung[0]?.at ?? 0
       const partIndex = r - firstOf(pass)
       const partWords = !classicPartIds.has(region.part) ? (partMap?.get(region.part)?.words ?? sung[0]?.words) : undefined
+      const partMode = sung[0]?.mode
+      const partPattern = sung[0]?.pattern
+      const partMotif = sung[0]?.motif
       parts.push({
         type: region.part,
         at: seconds(at),
         seconds: seconds(region.seconds),
         ...(region.tempo !== mood.character.tempo ? { tempo: region.tempo } : {}),
+        ...(partMode && partMode !== mood.character.mode ? { mode: partMode } : {}),
+        ...(partPattern && partPattern !== 'free' ? { pattern: partPattern } : {}),
+        ...(partMotif && partMotif !== 'free' ? { motif: partMotif } : {}),
         ...(partWords ? { words: partWords } : {}),
         lines: wordless
           ? []
@@ -260,8 +266,6 @@ export function sessionOf({ arrangement, arrangementTitle, parts: partMap, track
     ...(songLang && songLang !== 'en' ? { lang: songLang } : {}),
     mode: mood.character.mode,
     tempo: mood.character.tempo,
-    ...(first.song.pattern ? { pattern: first.song.pattern } : {}),
-    ...(first.song.motif ? { motif: first.song.motif } : {}),
     ...(first.song.musicianism ? { musicianism: first.song.musicianism } : {}),
     ...(mood.character.sound ? { sound: mood.character.sound } : {}),
     choir: introduce(choir),

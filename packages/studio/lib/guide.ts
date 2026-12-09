@@ -295,11 +295,17 @@ export async function humTwoVoices({ mood, choir, settings, iteration, song }: I
       const sectionBpm = typeof askedBpm === 'number' ? askedBpm : bpm
       const written = section.lines.flatMap((line) => (line.written ? [line.written] : []))
       const name = written[0]?.section ?? named[i]!
+      const instanceMode = written[0]?.mode ?? section.lines[0]?.mode
+      const sectionKey = instanceMode && instanceMode in modes ? keyOf(instanceMode) : key
       const progressionSetting =
-        settings.progression[section.part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse
+        section.lines[0]?.resolvedProgression ??
+        settings.progression[section.part as 'verse' | 'chorus' | 'bridge'] ??
+        settings.progression.verse
       const nextMusical = all.slice(i + 1).find((s) => s.part !== 'silence' && s.part !== 'spoken')
       const nextProg = nextMusical
-        ? (settings.progression[nextMusical.part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse)
+        ? (nextMusical.lines[0]?.resolvedProgression ??
+          settings.progression[nextMusical.part as 'verse' | 'chorus' | 'bridge'] ??
+          settings.progression.verse)
         : undefined
       const sectionEnding = section.part === 'chorus' || section.part === 'refrain' || section.part === 'outro' || i === all.length - 1 ? 'full' : 'half'
       const nextShift = nextProg ? (nextProg.shift ?? 0) : undefined
@@ -312,14 +318,14 @@ export async function humTwoVoices({ mood, choir, settings, iteration, song }: I
         syllables: await syllablesOf(section, sectionBpm),
         beats: (section.seconds * sectionBpm) / 60,
         bpm: sectionBpm,
-        mode: key.mode,
+        mode: sectionKey.mode,
         ending: sectionEnding,
         random: wrongness(`guide:${iteration}:${name}`),
         previous: previous.find((guide) => guide.name === name)?.composed,
         progression,
         ...(sectionEnding === 'half' && nextShift !== undefined && nextShift !== (progressionSetting.shift ?? 0) ? { nextShift } : {}),
       })
-      const turns = inTurnsPitches(composed, key, sectionBpm)
+      const turns = inTurnsPitches(composed, sectionKey, sectionBpm)
       const lowest = Math.min(...turns.lower.flatMap(([m]) => (m === null ? [] : [m])))
       const low = lowerVoice(choir, lowest)
       let upper: Score = { bpm: sectionBpm, lyrics: '', notes: voiceOfMidi(turns.upper, lead.body) }

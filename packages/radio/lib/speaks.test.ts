@@ -358,4 +358,34 @@ describe('a playlist page (/p/<slug>)', () => {
     const plLd = JSON.parse(jouluPlaylist.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]!)
     expect(plLd.track[0].byArtist.name).toBe('ikuradio · joulu')
   })
+
+  it('summarizes per-part patterns and motifs in composition and lists them per part in structure', () => {
+    const layered = {
+      ...session,
+      perspectives: [],
+      iterations: [
+        {
+          iteration: '1000',
+          at: 0,
+          seconds: 90,
+          variation: 0,
+          of: { at: 1, of: 1 },
+          parts: [
+            { type: 'verse', at: 0, seconds: 24, pattern: 'drone', lines: [{ text: 'a', at: 0, typing: [0, 100] }] },
+            { type: 'bridge', at: 24, seconds: 12, lines: [] },
+            { type: 'chorus', at: 36, seconds: 28, pattern: 'pop-4', motif: 'abab', lines: [{ text: 'b', at: 36, typing: [0, 100] }] },
+            { type: 'outro', at: 64, seconds: 26, pattern: 'folk', lines: [{ text: 'c', at: 64, typing: [0, 100] }] },
+          ],
+        },
+      ],
+    } as unknown as Session
+    const card = cardOf(layered)
+    const comp = compositionSectionOf(card)
+    expect(comp.rows).toContainEqual(['pattern', 'drone → pop-4 → folk'])
+    expect(comp.rows).toContainEqual(['motif', 'abab\nalternating melodic hook'])
+    const struct = partsOf(card)!
+    expect(struct.items[0]).toEqual({ label: 'verse', meta: '24s · drone · 1 line' })
+    expect(struct.items[2]).toEqual({ label: 'chorus', meta: '28s · pop-4 · abab · 1 line' })
+    expect(struct.items[3]).toEqual({ label: 'outro', meta: '26s · folk · 1 line' })
+  })
 })

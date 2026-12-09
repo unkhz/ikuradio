@@ -2421,12 +2421,22 @@ const motifDescriptions = {
   riff: 'recurring melodic riff',
 }
 
-/** Resolves a Song's harmonic pattern from its explicit field (or legacy Perspectives), defaulting to `free`. */
+/** Resolves a Song's harmonic pattern(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
 function patternOf(session) {
   const format = (id) => ({
     pattern: id,
     label: patternDescriptions[id] ? `${id}\n${patternDescriptions[id]}` : id,
   })
+  const partPatterns = []
+  for (const it of session?.iterations ?? []) {
+    for (const part of it.parts ?? []) {
+      if (part.pattern && part.pattern !== 'free' && patternDescriptions[part.pattern] && !partPatterns.includes(part.pattern)) {
+        partPatterns.push(part.pattern)
+      }
+    }
+  }
+  if (partPatterns.length === 1) return format(partPatterns[0])
+  if (partPatterns.length > 1) return { pattern: partPatterns.join(' → '), label: partPatterns.join(' → ') }
   const explicit = session?.pattern
   if (explicit && patternDescriptions[explicit]) return format(explicit)
   for (const p of session?.perspectives ?? []) {
@@ -2440,12 +2450,22 @@ function patternOf(session) {
   return format('free')
 }
 
-/** Resolves a Song's melodic motif from its explicit field (or legacy Perspectives), defaulting to `free`. */
+/** Resolves a Song's melodic motif(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
 function motifOf(session) {
   const format = (id) => ({
     motif: id,
     label: motifDescriptions[id] ? `${id}\n${motifDescriptions[id]}` : id,
   })
+  const partMotifs = []
+  for (const it of session?.iterations ?? []) {
+    for (const part of it.parts ?? []) {
+      if (part.motif && part.motif !== 'free' && motifDescriptions[part.motif] && !partMotifs.includes(part.motif)) {
+        partMotifs.push(part.motif)
+      }
+    }
+  }
+  if (partMotifs.length === 1) return format(partMotifs[0])
+  if (partMotifs.length > 1) return { motif: partMotifs.join(' → '), label: partMotifs.join(' → ') }
   const explicit = session?.motif
   if (explicit && motifDescriptions[explicit]) return format(explicit)
   for (const p of session?.perspectives ?? []) {
@@ -2696,6 +2716,8 @@ function tellStructure(session, activePart) {
           `${Math.max(1, Math.round(p.seconds))}s`,
           ...(variesTempo ? [pace] : []),
           ...(p.mode && p.mode !== session.mode ? [p.mode] : []),
+          ...(p.pattern && p.pattern !== 'free' ? [p.pattern] : []),
+          ...(p.motif && p.motif !== 'free' ? [p.motif] : []),
           ...(lines > 0 ? [`${lines} line${lines === 1 ? '' : 's'}`] : []),
         ].join(' · ')
         li.append(span('part-type', p.type), span('part-meta', meta))

@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path'
 import type { Mood, Musicianism } from 'mood'
 import type { Lyrics } from 'song'
 import type { Choir } from 'vocals'
-import type { MotifId, PatternId, Tune } from 'melody'
+import type { Tune } from 'melody'
 
 /**
  * Where a Song stands: which one it is, where it began, how long it lasts, the Arrangement it is made as, and the musicianism strategy it uses,
@@ -38,8 +38,6 @@ export type SongPlace = {
   lasts: number
   arrangement?: string
   musicianism?: Musicianism
-  pattern?: PatternId
-  motif?: MotifId
 }
 
 export type Page = {

@@ -21,12 +21,14 @@ export type CardSinger = {
   backstory: string
 }
 
-/** One part of a Song, as the structure drilldown shows it: its kind, length, and any own pace or mode. */
+/** One part of a Song, as the structure drilldown shows it: its kind, length, and any own pace, mode, pattern, or motif. */
 export type CardPart = {
   type: string
   seconds: number
   tempo?: number | null
   mode?: string
+  pattern?: string
+  motif?: string
   lines: number
   iteration: number
 }
@@ -108,6 +110,8 @@ export function cardOf(session: Session, intro?: string): Card {
       seconds: Math.round(part.seconds),
       ...(part.tempo !== undefined ? { tempo: part.tempo } : {}),
       ...(part.mode ? { mode: part.mode } : {}),
+      ...(part.pattern && part.pattern !== 'free' ? { pattern: part.pattern } : {}),
+      ...(part.motif && part.motif !== 'free' ? { motif: part.motif } : {}),
       lines: part.lines?.length ?? 0,
       iteration: index + 1,
     })),
@@ -283,15 +287,24 @@ const motifDescriptions: Record<string, string> = {
   riff: 'recurring melodic riff',
 }
 
-/** Resolves a Song's harmonic pattern from its explicit field (or legacy Perspectives), defaulting to `free`. */
+/** Resolves a Song's harmonic pattern(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
 export function patternOf(
   perspectives?: readonly { slug?: string; variant?: string }[],
   explicit?: string,
+  parts?: readonly { pattern?: string }[],
 ): { pattern: string; label: string } {
   const format = (id: string) => ({
     pattern: id,
     label: patternDescriptions[id] ? `${id}\n${patternDescriptions[id]}` : id,
   })
+  const partPatterns: string[] = []
+  for (const part of parts ?? []) {
+    if (part.pattern && part.pattern !== 'free' && part.pattern in patternDescriptions && !partPatterns.includes(part.pattern)) {
+      partPatterns.push(part.pattern)
+    }
+  }
+  if (partPatterns.length === 1) return format(partPatterns[0]!)
+  if (partPatterns.length > 1) return { pattern: partPatterns.join(' → '), label: partPatterns.join(' → ') }
   if (explicit && explicit in patternDescriptions) return format(explicit)
   for (const p of perspectives ?? []) {
     if (p.variant && p.variant in patternDescriptions) return format(p.variant)
@@ -304,15 +317,24 @@ export function patternOf(
   return format('free')
 }
 
-/** Resolves a Song's melodic motif from its explicit field (or legacy Perspectives), defaulting to `free`. */
+/** Resolves a Song's melodic motif(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
 export function motifOf(
   perspectives?: readonly { slug?: string; variant?: string }[],
   explicit?: string,
+  parts?: readonly { motif?: string }[],
 ): { motif: string; label: string } {
   const format = (id: string) => ({
     motif: id,
     label: motifDescriptions[id] ? `${id}\n${motifDescriptions[id]}` : id,
   })
+  const partMotifs: string[] = []
+  for (const part of parts ?? []) {
+    if (part.motif && part.motif !== 'free' && part.motif in motifDescriptions && !partMotifs.includes(part.motif)) {
+      partMotifs.push(part.motif)
+    }
+  }
+  if (partMotifs.length === 1) return format(partMotifs[0]!)
+  if (partMotifs.length > 1) return { motif: partMotifs.join(' → '), label: partMotifs.join(' → ') }
   if (explicit && explicit in motifDescriptions) return format(explicit)
   for (const p of perspectives ?? []) {
     if (p.slug === 'melody-motif-hook' && p.variant && p.variant in motifDescriptions) return format(p.variant)
@@ -433,8 +455,8 @@ export function moodSectionOf(card: Card): { preview: string; rows: [string, str
 
 /** The collapsible composition section (the plan): arrangement, pattern, motif, harmony, perspectives, and human-readable tides. */
 export function compositionSectionOf(card: Card): { preview: string; rows: [string, string][] } {
-  const { label: patternLabel } = patternOf(card.perspectives, card.pattern)
-  const { label: motifLabel } = motifOf(card.perspectives, card.motif)
+  const { label: patternLabel } = patternOf(card.perspectives, card.pattern, card.parts)
+  const { label: motifLabel } = motifOf(card.perspectives, card.motif, card.parts)
   const heard = card.perspectives.length
     ? card.perspectives.map(({ title, variant }) => (variant ? `${title}: ${variant}` : title)).join('\n')
     : ''
@@ -522,6 +544,8 @@ export function partsOf(card: Card): { summary: string; items: { label: string; 
       `${Math.max(1, Math.round(part.seconds))}s`,
       ...(showPace ? [pace] : []),
       ...(part.mode && part.mode !== card.mode ? [part.mode] : []),
+      ...(part.pattern && part.pattern !== 'free' ? [part.pattern] : []),
+      ...(part.motif && part.motif !== 'free' ? [part.motif] : []),
       ...(part.lines > 0 ? [`${part.lines} line${part.lines === 1 ? '' : 's'}`] : []),
     ].join(' · ')
     return { label: part.type, meta }

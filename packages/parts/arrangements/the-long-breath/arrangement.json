@@ -2,14 +2,14 @@
   "id": "the-long-breath",
   "title": "The Long Breath",
   "instances": [
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.2, "ceiling": 5, "travel": 2 } },
-    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.5, "ceiling": 3 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.2, "ceiling": 5, "travel": 2, "pattern": "drone" } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.5, "ceiling": 3, "pattern": "drone" } },
     { "name": "bridge-1", "part": "bridge" },
-    { "name": "chorus", "part": "chorus", "ending": "half" },
+    { "name": "chorus", "part": "chorus", "parameters": { "pattern": "pop-4", "motif": "abab", "bounce": 0.55 }, "ending": "half" },
     { "name": "bridge-2", "part": "bridge", "seconds": 12 },
-    { "name": "verse-3", "part": "verse", "parameters": { "wordiness": 0.75, "ceiling": 1 } },
-    { "name": "chorus", "part": "chorus", "ending": "half" },
-    { "name": "final-chorus", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 2 }, "ending": "full" }
+    { "name": "verse-3", "part": "verse", "parameters": { "wordiness": 0.75, "ceiling": 1, "pattern": "shuttle" } },
+    { "name": "chorus", "part": "chorus", "parameters": { "pattern": "pop-4", "motif": "abab", "bounce": 0.75, "ceiling": 0 }, "ending": "half" },
+    { "name": "final-chorus", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 2, "pattern": "folk", "bounce": 0.32 }, "ending": "full" }
   ],
   "tempo": [
     { "bpm": "mood" },

@@ -132,27 +132,28 @@ const modeNames: Record<string, string> = {
 /** A mode's name as music says it; one the song learns later is named as it is written, capitalized. */
 export const modeName = (mode: string) => modeNames[mode] ?? mode.charAt(0).toUpperCase() + mode.slice(1)
 
-/** Summarizes a Session's tempo variations, musicianism, active tracks, and part kinds into searchable metadata words. */
+/** Summarizes a Session's tempo variations, musicianism, per-part patterns/motifs, active tracks, and part kinds into searchable metadata words. */
 function metaOf(session: Session): string {
   const tokens = new Set<string>()
   tokens.add(musicianismOf(session.perspectives, session.musicianism).strategy)
-  const resolvedPattern = patternOf(session.perspectives, session.pattern).pattern
-  const resolvedMotif = motifOf(session.perspectives, session.motif).motif
-  if (resolvedPattern !== 'free') tokens.add(resolvedPattern)
-  if (resolvedMotif !== 'free') tokens.add(resolvedMotif)
+  const allParts = (session.iterations ?? []).flatMap((it) => it.parts ?? [])
+  const resolvedPattern = patternOf(session.perspectives, session.pattern, allParts).pattern
+  const resolvedMotif = motifOf(session.perspectives, session.motif, allParts).motif
+  if (resolvedPattern !== 'free' && !resolvedPattern.includes('→')) tokens.add(resolvedPattern)
+  if (resolvedMotif !== 'free' && !resolvedMotif.includes('→')) tokens.add(resolvedMotif)
   const baseTempo = Math.round(session.tempo)
   if (Number.isFinite(baseTempo) && baseTempo > 0) tokens.add(`${baseTempo} bpm`)
   for (const track of session.tracks ?? []) tokens.add(track)
-  for (const it of session.iterations ?? []) {
-    for (const part of it.parts ?? []) {
-      tokens.add(part.type)
-      if (part.tempo === null) tokens.add('free time')
-      else if (typeof part.tempo === 'number' && Number.isFinite(part.tempo)) tokens.add(`${Math.round(part.tempo)} bpm`)
-      if (part.mode) {
-        tokens.add(part.mode)
-        tokens.add(modeName(part.mode))
-      }
+  for (const part of allParts) {
+    tokens.add(part.type)
+    if (part.tempo === null) tokens.add('free time')
+    else if (typeof part.tempo === 'number' && Number.isFinite(part.tempo)) tokens.add(`${Math.round(part.tempo)} bpm`)
+    if (part.mode) {
+      tokens.add(part.mode)
+      tokens.add(modeName(part.mode))
     }
+    if (part.pattern && part.pattern !== 'free') tokens.add(part.pattern)
+    if (part.motif && part.motif !== 'free') tokens.add(part.motif)
   }
   return [...tokens].join(' ')
 }

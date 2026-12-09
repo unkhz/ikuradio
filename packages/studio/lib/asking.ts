@@ -154,9 +154,10 @@ export function kindOf(regions: readonly Region[], index: number): Kind {
 
 /** The parts of an iteration as `perform` walks them: each region, with the words its field has in the Lyrics. Wordless and silent parts have none. */
 export const partsOf = (regions: readonly Region[], lyrics: Lyrics, parts?: ReadonlyMap<string, Part>) =>
-  regions.map(({ part, field, words, index, parameters, voice, ending, tempo, seconds }) => {
+  regions.map(({ name, part, field, words, index, parameters, voice, ending, tempo, seconds }) => {
     const partObj = parts?.get(part)
     return {
+      name,
       type: part,
       content: field ? (lyricsOf(lyrics, field) ?? '') : '',
       index,

@@ -135,7 +135,7 @@ describe('what the timeline asks the Studio to make', () => {
     expect(pass!.guides).toHaveLength(8)
     expect(pass!.beds).toHaveLength(8)
     expect(pass!.regions.map(({ tempo }) => tempo)).toEqual([72, 72, 72, 72, null, 96, 96, 72])
-    expect(pass!.regions[0]!.parameters).toEqual({ wordiness: 0.2, ceiling: 5, travel: 2 })
+    expect(pass!.regions[0]!.parameters).toEqual({ wordiness: 0.2, ceiling: 5, travel: 2, pattern: 'drone' })
     expect(pass!.regions[3]!.ending).toBe('half')
     expect(pass!.regions[7]!.ending).toBe('full')
     expect(sourceOf(pass!, pass!.beds.find(({ key }) => key === 'bed:chorus:96')!)).toMatchObject({ name: 'chorus', index: 6, tempo: 96 })

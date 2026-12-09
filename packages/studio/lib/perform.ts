@@ -42,13 +42,23 @@ import {
   type TwoVoiceGuide,
 } from 'melody'
 import { blend, composeScat, countSyllables, fullness, hasSpecialWord, humanize, isIpaScatToken, keepsPace, quickest, record, resolveAllSyllables, resolveLineSyllables, resolveSinger, speakInto, takeFile, throatScore, type SpeechSpec, type Take, type Throat } from 'vocals'
-import type { ParameterMap, Part as PartDef, WordMode } from 'parts'
-import { usualVoice, type Melody, type VoiceTone } from 'perspectives'
+import type { WordMode } from 'parts'
+import { usualVoice, type VoiceTone } from 'perspectives'
 import type { Iteration } from './compose.js'
 import { stressedLine } from './stressed.js'
 import { twoVoices } from './guide.js'
 import { sungAs, sungMidi, writeSections, type Fitted, type Unwritten, type Written } from './written.js'
 import { progressionOf } from './progression.js'
+import {
+  endingFor,
+  melodyFor,
+  progressionFor,
+  resolveInstances,
+  type PerformedPart,
+  type ResolvedInstance,
+} from './resolve.js'
+
+export { endingFor, melodyFor, progressionFor, type PerformedPart, type ResolvedInstance }
 
 export type SungLine = {
   part: string
@@ -93,6 +103,14 @@ export type SungLine = {
   quickest?: number
   /** For a line written over its section's guide: the guide, and what the lead was written. */
   written?: Written
+  /** Effective musical mode of this part instance when it differs from the Song's base mode. */
+  mode?: ModeName
+  /** Effective cyclic harmonic pattern assigned to this part instance (omitted when `free`). */
+  pattern?: PatternId
+  /** Effective melodic motif assigned to this part instance (omitted when `free`). */
+  motif?: MotifId
+  /** Resolved progression assigned to this part instance (used by two-voice guide synthesis on wordless regions). */
+  resolvedProgression?: Progression
 }
 
 /** How often a bridge is hummed aloud, rather than only played, unless a Perspective says otherwise. */
@@ -120,79 +138,6 @@ export function scat(syllables: readonly string[], random: () => number) {
     return sung.join(' ')
   }
 }
-
-const numParam = (parameters: ParameterMap | undefined, key: string): number | undefined => {
-  const v = parameters?.[key]
-  return typeof v === 'number' && Number.isFinite(v) ? v : undefined
-}
-
-const strParam = (parameters: ParameterMap | undefined, key: string): string | undefined => {
-  const v = parameters?.[key]
-  return typeof v === 'string' && v.length > 0 ? v : undefined
-}
-
-/** Layers explicit melody parameters from an Arrangement instance over the iteration's Settings (Tides + Perspectives). */
-export function melodyFor(base: Melody, parameters?: ParameterMap): Melody {
-  if (!parameters) return base
-  const bounce = numParam(parameters, 'bounce') ?? base.bounce
-  const leap = numParam(parameters, 'leap') ?? base.leap
-  const blue = numParam(parameters, 'blue') ?? base.blue
-  const swing = numParam(parameters, 'swing') ?? base.swing
-  const push = numParam(parameters, 'push') ?? base.push
-  const repeat = numParam(parameters, 'repeat') ?? base.repeat
-  const bend = numParam(parameters, 'bend') ?? base.bend
-  const motif = (strParam(parameters, 'motif') as MotifId | undefined) ?? base.motif
-  return {
-    ceiling: numParam(parameters, 'ceiling') ?? base.ceiling,
-    span: numParam(parameters, 'span') ?? base.span,
-    travel: numParam(parameters, 'travel') ?? base.travel,
-    ...(bounce !== undefined ? { bounce } : {}),
-    ...(leap !== undefined ? { leap } : {}),
-    ...(blue !== undefined ? { blue } : {}),
-    ...(swing !== undefined ? { swing } : {}),
-    ...(push !== undefined ? { push } : {}),
-    ...(repeat !== undefined ? { repeat } : {}),
-    ...(bend !== undefined ? { bend } : {}),
-    ...(motif !== undefined ? { motif } : {}),
-  }
-}
-
-/** Layers explicit harmonic overrides (pattern, chordPace, departure, voicing, grounding, clarity, color) from an Arrangement instance over Tides + Perspectives. */
-export function progressionFor(base: Progression, parameters?: ParameterMap): Progression {
-  if (!parameters) return base
-  const clarity = numParam(parameters, 'clarity')
-  const grounding = numParam(parameters, 'grounding')
-  const color = numParam(parameters, 'color')
-  const chordPace = numParam(parameters, 'chordPace')
-  const departure = numParam(parameters, 'departure')
-  const voicing = numParam(parameters, 'voicing')
-  const pattern = strParam(parameters, 'pattern') as PatternId | undefined
-  if (
-    clarity === undefined &&
-    grounding === undefined &&
-    color === undefined &&
-    chordPace === undefined &&
-    departure === undefined &&
-    voicing === undefined &&
-    pattern === undefined
-  ) {
-    return base
-  }
-  return {
-    ...base,
-    ...(clarity !== undefined ? { clarity } : {}),
-    ...(grounding !== undefined ? { grounding } : {}),
-    ...(color !== undefined ? { color } : {}),
-    ...(chordPace !== undefined ? { chordPace } : {}),
-    ...(departure !== undefined ? { departure } : {}),
-    ...(voicing !== undefined ? { voicing } : {}),
-    ...(pattern !== undefined ? { pattern } : {}),
-  }
-}
-
-/** How a section ends: the Arrangement's explicit ending if set, else full for a chorus/refrain/outro or the last section, else half. */
-export const endingFor = (part: string, index: number, total: number, explicit?: 'full' | 'half'): 'full' | 'half' =>
-  explicit ?? (part === 'chorus' || part === 'refrain' || part === 'outro' || index === total - 1 ? 'full' : 'half')
 
 /** Applies a per-block `breath` preset (`soft`, `pressed`, or `plain`) on top of a singer's own throat. */
 export function throatForBreath(base: Throat | undefined, breath?: string): Throat | undefined {
@@ -262,70 +207,9 @@ export function applyVoiceTone(base: Throat | undefined, tone: VoiceTone | undef
   }
 }
 
-/** A compact suffix distinguishing a region whose melody parameters, tempo, cadence, or voice block overrides differ from the defaults, or empty when default. */
-function scopeOf(
-  parameters?: ParameterMap,
-  tempo?: number | null,
-  ending?: 'full' | 'half',
-  voice?: Readonly<Record<string, number | string>>,
-): string {
-  const parts: string[] = []
-  if (tempo !== undefined) parts.push(`bpm=${tempo === null ? 'free' : tempo}`)
-  if (ending !== undefined) parts.push(`end=${ending}`)
-  if (parameters) {
-    for (const key of [
-      'ceiling',
-      'span',
-      'travel',
-      'bounce',
-      'leap',
-      'blue',
-      'swing',
-      'push',
-      'repeat',
-      'bend',
-      'clarity',
-      'grounding',
-      'color',
-      'chordPace',
-      'departure',
-      'voicing',
-      'mode',
-      'pattern',
-      'motif',
-    ] as const) {
-      if (parameters[key] !== undefined) parts.push(`${key}=${parameters[key]}`)
-    }
-  }
-  if (voice) {
-    for (const key of ['singers', 'breath', 'humanness'] as const) {
-      if (voice[key] !== undefined) parts.push(`${key}=${voice[key]}`)
-    }
-  }
-  return parts.length ? `@${parts.join(',')}` : ''
-}
-
 /** Where a line stands in the song and what it says. The same line in the same place is sung the same. */
 export const lineKey = (part: string, index: number, lyrics: string, scope = '') =>
   `${part}${scope}:${index}:${lyrics}`
-
-export type PerformedPart = {
-  type: string
-  content: string
-  index: number
-  /** Word mode of the part (`written`, `spoken`, `none`, `silent`). Defaults from `type` when omitted. */
-  words?: WordMode
-  /** Part module instance when available, for custom phrases and durations. */
-  part?: PartDef
-  parameters?: ParameterMap
-  /** Per-block voice overrides (`singers`, `breath`, `humanness`). */
-  voice?: Readonly<Record<string, number | string>>
-  ending?: 'full' | 'half'
-  /** The region's resolved tempo: beats a minute, or null for free time. */
-  tempo?: number | null
-  /** Fixed duration in seconds, for a free-time region. */
-  seconds?: number
-}
 
 /**
  * Every line of an iteration, sung. `before` is the iteration before it, as
@@ -333,7 +217,7 @@ export type PerformedPart = {
  * it had there, and each section's guide toward its guide.
  */
 export async function perform(
-  { iteration, mood, choir, sung: tune, song, settings, rate }: Iteration,
+  { iteration, mood, choir, sung: tune, song, settings, perspectives, rate }: Iteration,
   before: readonly SungLine[],
   /** The regions of the iteration, in order, with the words each sings: what the timeline asks (./asking.ts). */
   parts: readonly PerformedPart[],
@@ -341,28 +225,37 @@ export async function perform(
   options: { record?: boolean } = {},
 ): Promise<SungLine[]> {
   const renderAudio = Boolean(options.record)
-  // the Song's Perspectives, as its hooks here follow them
-  const humanness = settings.humanness.scale
-  const bridging = settings['bridge-singers']
-  const { syllables: scatSyllables } = settings['bridge-voice']
-  const lang = settings.language?.code ?? 'en'
+  // Resolve every Part instance once up front (Song base → Arrangement story arc → Facets/Perspectives).
+  // Below this line, every Part performer reads ONLY from its own `ResolvedInstance`.
+  const instances = resolveInstances({ mood, choir, song, settings, perspectives }, parts)
+
+  const instanceTags = (inst: ResolvedInstance) => ({
+    ...(inst.mode !== mood.character.mode ? { mode: inst.mode } : {}),
+    ...(inst.progression.pattern && inst.progression.pattern !== 'free' ? { pattern: inst.progression.pattern } : {}),
+    ...(inst.melody.motif && inst.melody.motif !== 'free' ? { motif: inst.melody.motif } : {}),
+  })
 
   /**
    * Every singer's score for a line, from the lead's: the lead as it is, the
    * others beside it by the harmonizer, the same for the same line.
    */
-  const choirOf = (lead: Score, singers: typeof choir, named: string, chords?: ChordSource, sectionMode: ModeName = mood.character.mode): Score[] => {
-    const [first, ...others] = singers
+  const choirOf = (
+    lead: Score,
+    inst: ResolvedInstance,
+    named: string,
+    chords?: ChordSource,
+  ): Score[] => {
+    const [first, ...others] = inst.singers
     if (!first || others.length === 0) return [lead]
     return [
       lead,
       ...harmonizeChoir({
         lead,
-        leadKey: keyFor(first.body, sectionMode),
-        frame: keyFor('female', sectionMode),
-        keyOf: (body) => keyFor(body, sectionMode),
+        leadKey: keyFor(first.body, inst.mode),
+        frame: keyFor('female', inst.mode),
+        keyOf: (body) => keyFor(body, inst.mode),
         voices: others,
-        harmony: settings.harmony,
+        harmony: inst.harmony,
         random: wrongness(`harmony:${song.number}:${named}`),
         chords,
       }),
@@ -387,24 +280,15 @@ export async function perform(
     return phrases[index % phrases.length]!.notes.length
   }
 
-  const wordModeOf = (p: PerformedPart): WordMode =>
-    p.words ?? p.part?.words ?? (p.type === 'bridge' || p.type === 'interlude' ? 'none' : p.type === 'silence' ? 'silent' : p.type === 'spoken' ? 'spoken' : 'written')
-
-  const regionMelody = (part: string, parameters?: ParameterMap): Melody => {
-    const base = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
-    return melodyFor(base, parameters)
-  }
-
-  const phrasesFor = (p: PerformedPart, regionIdx: number): readonly Phrase[] | undefined => {
-    const custom = p.part
-      ? p.part.phrases(tune, { iteration, last: regionIdx === parts.length - 1, ...(p.ending ? { ending: p.ending } : {}) })
+  const phrasesFor = (inst: ResolvedInstance): readonly Phrase[] | undefined => {
+    const custom = inst.part
+      ? inst.part.phrases(tune, { iteration, last: inst.region === instances.length - 1, ending: inst.ending })
       : []
     const base = custom.length ? custom : undefined
-    const mel = regionMelody(p.type, p.parameters)
-    const effectiveBounce = mel.bounce ?? 0
-    const effectivePush = mel.push ?? 0
+    const effectiveBounce = inst.melody.bounce ?? 0
+    const effectivePush = inst.melody.push ?? 0
     if (effectiveBounce > 0 || effectivePush > 0) {
-      const source = base ?? (p.type === 'chorus' ? tune.chorus : tune.verse)
+      const source = base ?? (inst.type === 'chorus' ? tune.chorus : tune.verse)
       return shapePhrases(source, effectiveBounce, effectivePush)
     }
     return base
@@ -420,35 +304,31 @@ export async function perform(
 
   /**
    * A composed hummed bridge: binds the actual outgoing part (`fromNotes`, `fromChord`)
-   * to the actual incoming part (`toNotes`, `toChord`), with a Song-specific melodic
-   * archetype and two-voice guide so every Song's bridges feel genuinely composed.
+   * to the actual incoming part (`toNotes`, `toChord`), using ONLY the bridge's own
+   * assigned `ResolvedInstance` parameters.
    */
   const bridge = async (
-    section: number,
+    inst: ResolvedInstance,
     neighbor: BridgeNeighbor,
-    regionTempo?: number | null,
-    regionSeconds?: number,
-    regionIndex?: number,
-    parameters?: ParameterMap,
   ): Promise<Omit<SungLine, 'at'>> => {
-    const [lead] = choir
-    // the lead hums, or, in a Song heard that way, the whole choir in its harmonies
-    const hummers = bridging.choir ? choir : [lead]
-    const bridgeBpm = typeof regionTempo === 'number' ? regionTempo : mood.character.tempo
+    const section = inst.index
+    const hummers = inst.singers
+    const [lead] = hummers
+    const bridgeBpm = inst.bpm
+    const scatSyllables = inst.bridge.scat
     const useIpaScat = Boolean(scatSyllables?.length && scatSyllables.every(isIpaScatToken))
     const sound = scatSyllables?.length && !useIpaScat ? scat(scatSyllables, wrongness(`scat:${song.number}:${section}`)) : hum
 
-    const bridgeProg = await progressionOf(progressionFor(settings.progression.bridge, parameters), {
+    const bridgeProg = await progressionOf(inst.progression, {
       part: 'bridge',
       place: section,
       song: song.number,
     })
-    const bridgeMel = regionMelody('bridge', parameters)
-    const bridgeMode = (strParam(parameters, 'mode') as ModeName | undefined) ?? mood.character.mode
-    const leadKey = keyFor(lead.body, bridgeMode)
-    const [lowMidi, highMidi] = vocalRange[lead.body]
+    const bridgeMode = inst.mode
+    const leadKey = keyFor(lead!.body, bridgeMode)
+    const [lowMidi, highMidi] = vocalRange[lead!.body]
     const minSwingBeats = rate ? ((bridgeBpm / 60) / rate) * 1.02 : 0
-    const requestedBars = numParam(parameters, 'bars')
+    const requestedBars = inst.extras.bars
     const targetBeats = requestedBars !== undefined && requestedBars >= 1 ? Math.round(requestedBars * 4) : bridgeBeats
     const previousGuide = before.find((l) => l.written?.section === `bridge:${section}`)?.written?.guide
 
@@ -469,7 +349,7 @@ export async function perform(
       ending: 'half',
       progression: bridgeProg,
       previousGuide,
-      melody: bridgeMel,
+      melody: inst.melody,
       random: wrongness(`bridge:compose:${iteration}:${section}`),
       minSwingBeats,
     })
@@ -484,10 +364,10 @@ export async function perform(
     const bridgeChords: ChordSource = chordsHeard(bridgeGuide, modes[bridgeMode], { offset: 0, bpm: bridgeBpm, lineBpm: bridgeBpm })
 
     // a bridge in free time lasts its own seconds: scale its notes to span them smoothly
-    if (regionTempo === null && regionSeconds !== undefined && regionSeconds > 0) {
+    if (inst.tempo === null && inst.seconds !== undefined && inst.seconds > 0) {
       const current = scoreSeconds(led)
       if (current > 0) {
-        const scale = regionSeconds / current
+        const scale = inst.seconds / current
         led = { ...led, notes: led.notes.map(([pitch, beats]) => [pitch, beats * scale] as [number, number]) }
       }
     }
@@ -496,23 +376,23 @@ export async function perform(
       const scatted = composeScat(scatSyllables, led.notes, wrongness(`scat:${song.number}:${section}`))
       led = { ...led, lyrics: scatted.lyrics, syllables: scatted.syllables }
     }
-    const scores = choirOf(led, hummers, `bridge:${section}`, bridgeChords)
+    const scores = choirOf(led, inst, `bridge:${section}`, bridgeChords)
     const hums = hummers.map((voice, v) => {
       const score = scores[v]!
       const take = {
         // the lead's take is named as it always was
-        ...humanize(score, v === 0 ? `${iteration}:bridge:${section}` : `${iteration}:bridge:${section}:${v}`, humanness, rate),
+        ...humanize(score, v === 0 ? `${iteration}:bridge:${section}` : `${iteration}:bridge:${section}:${v}`, inst.humanness, rate),
         ...voice.throat,
       }
       // a hum that would come too quickly is never sung: the iteration fails, and is made again
       keepsPace(take, rate, `the bridge ${section} of iteration ${iteration}, voice ${v}`)
       return { voice, v, score, take }
     })
-    const { score, take } = hums[0]
+    const { score, take } = hums[0]!
     const seconds = scoreSeconds(score)
     const [lastPitch, lastBeats] = score.notes.at(-1) ?? [0, 0]
     const rest = lastPitch === 0 ? lastBeats : 0
-    const heard = wrongness(`hum:${iteration}:${section}`)() < bridging.humming
+    const heard = wrongness(`hum:${iteration}:${section}`)() < inst.bridge.humming
     let file = ''
     const voices: SungLine['voices'] = []
     const recordings: string[] = []
@@ -551,10 +431,11 @@ export async function perform(
       onChord: 0,
       run: 1,
       progression: bridgeProg,
+      ...(bridgeMode !== mood.character.mode ? { mode: bridgeMode } : {}),
     }
     return {
       part: 'bridge',
-      ...(regionIndex !== undefined ? { region: regionIndex } : {}),
+      region: inst.region,
       words: 'none',
       index: section,
       lyrics: '',
@@ -565,31 +446,23 @@ export async function perform(
       enters: take.t0,
       voiced: heard ? seconds - (rest * 60) / score.bpm : 0,
       ...(heard ? {} : { unheard: true }),
-      ...(bridgeWritten ? { written: bridgeWritten } : {}),
+      written: bridgeWritten,
+      ...instanceTags(inst),
     }
-  }
-
-  /** Who sings this line: per-block `singers` override if set (`solo`, `duet`, `choir`), else classic rule. */
-  const singersOf = (part: string, voice?: Readonly<Record<string, number | string>>) => {
-    const pick = voice?.singers
-    if (pick === 'solo') return choir.slice(0, 1)
-    if (pick === 'duet') return choir.slice(0, Math.min(2, choir.length))
-    if (pick === 'choir') return choir
-    return part === 'chorus' || part === 'refrain' || part === 'outro' || settings.choir.verses ? choir : choir.slice(0, 1)
   }
 
   /** A line fitted to its bars: the lead's score, to its tune, and the words' stresses. */
   const fit = async (
-    part: string,
+    inst: ResolvedInstance,
     index: number,
     line: string,
-    bpm = mood.character.tempo,
     explicit?: readonly Phrase[],
-    voice?: Readonly<Record<string, number | string>>,
-    push = 0,
   ): Promise<Fitted & { hummed: boolean }> => {
+    const part = inst.type
+    const bpm = inst.bpm
+    const push = inst.melody.push ?? 0
     // a line with nothing a throat can sing is hummed: one "ooh" for every note of its tune
-    let syllables = await countSyllables(line, lang).catch(() => 0)
+    let syllables = await countSyllables(line, inst.lang).catch(() => 0)
     let words = line
     let hummed = false
     if (syllables < 1) {
@@ -600,9 +473,9 @@ export async function perform(
     // the words with their stress, for fitting them bar by bar
     const stressed: Syllables[] | undefined = hummed
       ? undefined
-      : await stressedLine(line, syllables, { lang })
+      : await stressedLine(line, syllables, { lang: inst.lang })
     const explicitSyllables =
-      !hummed && lang !== 'fi' && hasSpecialWord(words)
+      !hummed && inst.lang !== 'fi' && hasSpecialWord(words)
         ? await resolveLineSyllables(words).catch(() => undefined)
         : undefined
     let score = setLine({
@@ -611,8 +484,8 @@ export async function perform(
       line: index,
       lyrics: words,
       syllables,
-      singer: singersOf(part, voice)[0]!.body,
-      character: { ...mood.character, tempo: bpm },
+      singer: inst.singers[0]!.body,
+      character: { ...mood.character, mode: inst.mode, tempo: bpm },
       tune,
       rate,
       words: stressed,
@@ -627,23 +500,17 @@ export async function perform(
   }
 
   const sing = async (
-    part: string,
+    inst: ResolvedInstance,
     index: number,
     line: string,
     fitted: Promise<Fitted & { hummed: boolean }>,
     written?: Written,
-    bpm = mood.character.tempo,
-    key = lineKey(part, index, line),
+    key = lineKey(inst.type, index, line, inst.scope),
     explicit?: readonly Phrase[],
-    voice?: Readonly<Record<string, number | string>>,
-    regionIndex?: number,
-    melody?: Melody,
   ): Promise<Omit<SungLine, 'at'>> => {
     const { score: tuned, hummed } = await fitted
-    const voices = singersOf(part, voice)
-    const effectiveHumanness = typeof voice?.humanness === 'number' ? humanness * voice.humanness : humanness
-    const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
-    const sectionMode: ModeName = written?.mode ?? mood.character.mode
+    const voices = inst.singers
+    const sectionMode: ModeName = written?.mode ?? inst.mode
     const leadKey = keyFor(voices[0]!.body, sectionMode)
     const preLed = written
       ? written.midi
@@ -660,7 +527,7 @@ export async function perform(
       | undefined
     if (!hummed && hasMelismaCandidate(preLed)) {
       const leadProfile = resolveSinger(voices[0])
-      const baseSyls = preLed.syllables ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
+      const baseSyls = preLed.syllables ?? (await resolveAllSyllables(line, inst.lang).catch(() => undefined))
       if (baseSyls && baseSyls.length === preLed.notes.filter(([m]) => m > 0).length) {
         melismaOpt = {
           syllables: baseSyls,
@@ -673,25 +540,25 @@ export async function perform(
     const { scores } = realizeLine({
       tuned,
       written,
-      mode: mood.character.mode,
-      sectionBpm: bpm,
+      mode: inst.mode,
+      sectionBpm: inst.bpm,
       leadBody: voices[0]!.body,
       harmonyVoices: voices.slice(1),
-      harmony: settings.harmony,
+      harmony: inst.harmony,
       harmonyRandom: wrongness(`harmony:${song.number}:${key}`),
-      swing: melody?.swing ?? 0,
+      swing: inst.melody.swing ?? 0,
       rate,
       melisma: melismaOpt,
     })
-    const effectiveBlue = Math.max(melody?.blue ?? 0, melody?.bend ?? 0)
+    const effectiveBlue = Math.max(inst.melody.blue ?? 0, inst.melody.bend ?? 0)
     const takes = voices.map((singer, v) => {
       const score = scores[v]!
-      const roleTone = v === 0 ? settings.voice?.lead : settings.voice?.harmony
-      const humanized = humanize(score, `${iteration}:${key}:${v}`, effectiveHumanness, rate)
+      const roleTone = v === 0 ? inst.voiceTone?.lead : inst.voiceTone?.harmony
+      const humanized = humanize(score, `${iteration}:${key}:${v}`, inst.humanness, rate)
       const vibrato = roleTone && roleTone.vibratoDepth !== 1
         ? Math.round(clamp(humanized.vibrato * roleTone.vibratoDepth, 0, 110) * 100) / 100
         : humanized.vibrato
-      const shapedThroat = applyVoiceTone(throatForBreath(singer.throat, breathPreset), roleTone)
+      const shapedThroat = applyVoiceTone(throatForBreath(singer.throat, inst.breath), roleTone)
       const blueThroat =
         v === 0 && effectiveBlue > 0
           ? {
@@ -712,7 +579,7 @@ export async function perform(
       keepsPace(take, rate, `"${line}" in iteration ${iteration}, voice ${v}`)
       const fastest = quickest(take)
       // non-English takes pass `lang` directly to Chimera's built-in language front end
-      const sungTake = lang !== 'en' && !hummed ? { ...take, lang } : take
+      const sungTake = inst.lang !== 'en' && !hummed ? { ...take, lang: inst.lang } : take
       return { voice: singer, score, take: sungTake, fastest }
     })
 
@@ -759,8 +626,8 @@ export async function perform(
     const headroom = Math.min(1, fullness / Math.max(total, 1))
     const own = sung.map((s) => ({ ...s, gain: Math.round(s.gain * headroom * 1000) / 1000 }))
     return {
-      part,
-      ...(regionIndex !== undefined ? { region: regionIndex } : {}),
+      part: inst.type,
+      region: inst.region,
       words: 'written',
       index,
       lyrics: line,
@@ -770,29 +637,26 @@ export async function perform(
       seconds: scoreSeconds(score),
       enters: take.t0,
       voiced: scoreSeconds(score) - rest,
-      ...grownOf(part, index, score, explicit),
+      ...grownOf(inst.type, index, score, explicit),
       quickest: Math.round(fastest * 1000) / 1000,
       ...(written ? { written } : {}),
+      ...instanceTags(inst),
     }
   }
 
   /** Speaks one line through Chimera's speaking throat, returning exact audio duration and speech spec for Receivers. */
   const speakLine = async (
-    part: string,
+    inst: ResolvedInstance,
     index: number,
     line: string,
-    parameters?: ParameterMap,
-    voice?: Readonly<Record<string, number | string>>,
-    regionIndex?: number,
   ): Promise<Omit<SungLine, 'at'>> => {
-    const [lead] = choir
-    const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
-    const throat = throatForBreath(lead!.throat, breathPreset)
+    const [lead] = inst.singers
+    const throat = throatForBreath(lead!.throat, inst.breath)
     const speech: SpeechSpec = {
       text: line,
       body: lead!.body,
-      ...(lang !== 'en' ? { lang } : {}),
-      rate: numParam(parameters, 'rate') ?? 0.92,
+      ...(inst.lang !== 'en' ? { lang: inst.lang } : {}),
+      rate: inst.extras.rate ?? 0.92,
       ...(throat?.pressure !== undefined ? { pressure: throat.pressure } : {}),
       ...(throat?.tension !== undefined ? { tension: throat.tension } : {}),
       ...(throat?.breathiness !== undefined ? { breathiness: throat.breathiness } : {}),
@@ -800,8 +664,8 @@ export async function perform(
     const said = await speakInto(speech)
     const pause = 0.35
     return {
-      part,
-      ...(regionIndex !== undefined ? { region: regionIndex } : {}),
+      part: inst.type,
+      region: inst.region,
       words: 'spoken',
       index,
       lyrics: line,
@@ -818,45 +682,38 @@ export async function perform(
   const songFlowVariant = flowVariantOf(`${song.number}:${mood.character.mode}`)
 
   /**
-   * Performs one fast-paced rhythmic spoken-word (`flow`) line using `uni`'s
-   * speech rules through Chimera's `notes` engine: zero vibrato, crisp consonants,
-   * continuous elastic cadence across barlines, non-rising intra-word F0 declination,
-   * and optional deep hype-voice rhyme punches on the final 1–2 words.
+   * Performs one fast-paced rhythmic spoken-word (`flow`) line using ONLY its
+   * assigned `ResolvedInstance` parameters.
    */
   const flowLine = async (
-    part: string,
+    inst: ResolvedInstance,
     index: number,
     line: string,
     lineCount: number,
-    bpm = mood.character.tempo,
-    parameters?: ParameterMap,
-    voice?: Readonly<Record<string, number | string>>,
-    regionIndex?: number,
     preResolvedSyls?: Awaited<ReturnType<typeof resolveAllSyllables>>,
     sectionBeat = 0,
     isLastLine = index >= lineCount - 1,
     preScored?: ReturnType<typeof scoreFlowLine>,
   ): Promise<Omit<SungLine, 'at'>> => {
-    const baseSyls = preResolvedSyls ?? (await resolveAllSyllables(line, lang).catch(() => undefined))
+    const baseSyls = preResolvedSyls ?? (await resolveAllSyllables(line, inst.lang).catch(() => undefined))
     if (!baseSyls?.length) {
-      return speakLine(part, index, line, parameters, voice, regionIndex)
+      return speakLine(inst, index, line)
     }
 
-    const voices = singersOf(part, voice)
+    const voices = inst.singers
     const lead = voices[0]!
-    const breathPreset = typeof voice?.breath === 'string' ? voice.breath : undefined
-    const leadKey = keyFor(lead.body, mood.character.mode)
-    const sectionSeed = `${song.number}:${iteration}:${part}:${regionIndex ?? 0}`
+    const leadKey = keyFor(lead.body, inst.mode)
+    const sectionSeed = `${song.number}:${iteration}:${inst.type}:${inst.region}`
     const scored =
       preScored ??
       scoreFlowLine({
         lyrics: line,
         syllables: baseSyls,
-        bpm,
+        bpm: inst.bpm,
         body: lead.body,
         tonic: leadKey.tonic,
-        lang,
-        pace: numParam(parameters, 'pace') ?? 1.0,
+        lang: inst.lang,
+        pace: inst.extras.pace ?? 1.0,
         lineIndex: index,
         lineCount,
         sectionBeat,
@@ -865,7 +722,7 @@ export async function perform(
         variant: songFlowVariant,
       })
 
-    const leadThroat = applyVoiceTone(throatForBreath(lead.throat, breathPreset), settings.voice?.lead)
+    const leadThroat = applyVoiceTone(throatForBreath(lead.throat, inst.breath), inst.voiceTone?.lead)
     const leadTake: Take = {
       ...scored.lead,
       ...(leadThroat ?? {}),
@@ -883,7 +740,7 @@ export async function perform(
     ]
 
     // Optional Hype / Call-and-Response voice punching ONLY the final 1–2 rhyme words
-    const hypeParam = numParam(parameters, 'hype') ?? 0.55
+    const hypeParam = inst.extras.hype ?? 0.55
     const effectiveHype = Math.min(1, hypeParam * songFlowVariant.hypeDensity * 1.45)
     if (voices.length > 1 && effectiveHype > 0.02) {
       const hypeRand = wrongness(`flow-hype-pick:${sectionSeed}:${index}`)
@@ -901,17 +758,17 @@ export async function perform(
             scored,
             syllables: baseSyls,
             lyrics: line,
-            bpm,
+            bpm: inst.bpm,
             hypeBody: secondary.singer.body,
             leadBody: lead.body,
             tonic: leadKey.tonic,
-            lang,
+            lang: inst.lang,
             seed: `${sectionSeed}:${index}`,
           })
           if (hypeScore) {
             const baseHypeThroat = applyVoiceTone(
-              throatForBreath(secondary.singer.throat, breathPreset ?? 'pressed'),
-              settings.voice?.harmony,
+              throatForBreath(secondary.singer.throat, inst.breath ?? 'pressed'),
+              inst.voiceTone?.harmony,
             )
             const hypeTake: Take = {
               ...hypeScore,
@@ -967,8 +824,8 @@ export async function perform(
     const recordings = renderAudio ? [...new Set([...sung.map((s) => s.file), file])].filter(Boolean) : []
     const fastest = quickest(leadTake)
     return {
-      part,
-      ...(regionIndex !== undefined ? { region: regionIndex } : {}),
+      part: inst.type,
+      region: inst.region,
       words: 'written',
       index,
       lyrics: line,
@@ -979,6 +836,7 @@ export async function perform(
       enters: leadTake.t0,
       voiced: Math.max(0.2, scoreSeconds(scored.lead) - rest),
       quickest: Math.round(fastest * 1000) / 1000,
+      ...instanceTags(inst),
     }
   }
 
@@ -989,36 +847,14 @@ export async function perform(
       .split('\n')
       .map((line, index) => ({ line, index }))
       .filter(({ line }) => line.trim())
-  const regionBpmOf = (tempo?: number | null) => (typeof tempo === 'number' ? tempo : mood.character.tempo)
-  const regionScope = (
-    part: string,
-    index: number,
-    parameters?: ParameterMap,
-    tempo?: number | null,
-    explicit?: 'full' | 'half',
-    voice?: Readonly<Record<string, number | string>>,
-  ) => {
-    const resolvedEnding = endingFor(part, index, parts.length, explicit)
-    const defaultEnding = endingFor(part, index, parts.length)
-    return scopeOf(
-      parameters,
-      tempo !== undefined && tempo !== mood.character.tempo ? tempo : undefined,
-      resolvedEnding !== defaultEnding ? resolvedEnding : undefined,
-      voice,
-    )
-  }
 
-  for (const [s, one] of parts.entries()) {
-    if (wordModeOf(one) !== 'written' || one.type === 'flow') continue
-    const { type: part, content, parameters, tempo, ending, voice } = one
-    const bpm = regionBpmOf(tempo)
-    const scope = regionScope(part, s, parameters, tempo, ending, voice)
-    const explicit = phrasesFor(one, s)
-    const effectivePush = regionMelody(part, parameters).push ?? 0
-    for (const { line, index } of linesOf(content)) {
-      const key = lineKey(part, index, line, scope)
+  for (const inst of instances) {
+    if (inst.words !== 'written' || inst.type === 'flow') continue
+    const explicit = phrasesFor(inst)
+    for (const { line, index } of linesOf(inst.content)) {
+      const key = lineKey(inst.type, index, line, inst.scope)
       if (fits.has(key)) continue
-      const fitting = fit(part, index, line, bpm, explicit, voice, effectivePush)
+      const fitting = fit(inst, index, line, explicit)
       // a line that cannot be fitted fails the iteration when it is sung, not before
       fitting.catch(() => {})
       fits.set(key, fitting)
@@ -1030,46 +866,26 @@ export async function perform(
   if (twoVoices) {
     const counted = new Map<string, number>()
     const unwritten: Unwritten[] = []
-    for (const [s, one] of parts.entries()) {
-      const { type: part, content, parameters, ending, tempo, voice } = one
-      const n = counted.get(part) ?? 0
-      counted.set(part, n + 1)
-      if (wordModeOf(one) !== 'written' || part === 'flow') continue
-      const bpm = regionBpmOf(tempo)
-      const scope = regionScope(part, s, parameters, tempo, ending, voice)
-      const progSetting = progressionFor(
-        settings.progression[part as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse,
-        parameters,
-      )
-      const nextMusical = parts.slice(s + 1).find((p) => {
-        const wm = wordModeOf(p)
-        return wm !== 'silent' && wm !== 'spoken'
-      })
-      const nextProg = nextMusical
-        ? (settings.progression[nextMusical.type as 'verse' | 'chorus' | 'bridge'] ?? settings.progression.verse)
-        : undefined
-      const resolvedEnding = endingFor(part, s, parts.length, ending)
-      const nextShift = nextProg ? (nextProg.shift ?? 0) : undefined
-      const melSetting = settings.melody[part as 'verse' | 'chorus' | 'bridge'] ?? settings.melody.verse
-      const regionMode = strParam(parameters, 'mode') as ModeName | undefined
-      const effectiveMode: ModeName = regionMode && regionMode in modes ? regionMode : mood.character.mode
-      const regionKeys = linesOf(content).map(({ line, index }) => lineKey(part, index, line, scope))
-      regionLineKeys.set(s, { keys: regionKeys, mode: effectiveMode, shift: progSetting.shift ?? 0 })
+    for (const inst of instances) {
+      const n = counted.get(inst.type) ?? 0
+      counted.set(inst.type, n + 1)
+      if (inst.words !== 'written' || inst.type === 'flow') continue
+      const nextMusical = instances.slice(inst.region + 1).find((p) => p.words !== 'silent' && p.words !== 'spoken')
+      const nextShift = nextMusical ? (nextMusical.progression.shift ?? 0) : undefined
+      const regionKeys = linesOf(inst.content).map(({ line, index }) => lineKey(inst.type, index, line, inst.scope))
+      regionLineKeys.set(inst.region, { keys: regionKeys, mode: inst.mode, shift: inst.progression.shift ?? 0 })
       unwritten.push({
-        name: `${part}:${n}`,
-        // a chorus or refrain comes home, and so does the iteration, unless the Arrangement says otherwise
-        ending: resolvedEnding,
-        ...(regionMode && regionMode in modes ? { mode: regionMode } : {}),
-        ...(part === 'pre-chorus' ? { role: 'pre-chorus' as const } : part === 'bridge' ? { role: 'bridge' as const } : {}),
-        ...(bpm !== mood.character.tempo ? { bpm } : {}),
-        // which chords: the part's progression, coming home to a favourite if a Perspective says so
-        progression: await progressionOf(progSetting, { part, place: n, song: song.number }),
-        ...(resolvedEnding === 'half' && nextShift !== undefined && nextShift !== (progSetting.shift ?? 0) ? { nextShift } : {}),
-        // how high and how far the part's melody goes: Tides and Perspectives, with any explicit per-instance override layered on top
-        melody: melodyFor(melSetting, parameters),
+        name: `${inst.type}:${n}`,
+        ending: inst.ending,
+        ...(inst.mode !== mood.character.mode ? { mode: inst.mode } : {}),
+        ...(inst.type === 'pre-chorus' ? { role: 'pre-chorus' as const } : inst.type === 'bridge' ? { role: 'bridge' as const } : {}),
+        ...(inst.bpm !== mood.character.tempo ? { bpm: inst.bpm } : {}),
+        progression: await progressionOf(inst.progression, { part: inst.type, place: n, song: song.number }),
+        ...(inst.ending === 'half' && nextShift !== undefined && nextShift !== (inst.progression.shift ?? 0) ? { nextShift } : {}),
+        melody: inst.melody,
         lines: await Promise.all(
-          linesOf(content).map(async ({ line, index }) => {
-            const key = lineKey(part, index, line, scope)
+          linesOf(inst.content).map(async ({ line, index }) => {
+            const key = lineKey(inst.type, index, line, inst.scope)
             return { key, index, fitted: await fits.get(key)! }
           }),
         ),
@@ -1111,14 +927,17 @@ export async function perform(
     }
   }
 
-  for (const [s, one] of parts.entries()) {
-    const { type: part, content, index: section, parameters, tempo, seconds, ending, voice } = one
-    const mode = wordModeOf(one)
-    if (mode === 'silent') {
-      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? mood.character.tempo, parameters ?? {}) ?? numParam(parameters, 'seconds') ?? 4
+  for (const inst of instances) {
+    const s = inst.region
+    if (inst.words === 'silent') {
+      const dur =
+        inst.seconds ??
+        inst.part?.durationSeconds?.(inst.tempo ?? inst.bpm, inst.extras.seconds !== undefined ? { seconds: inst.extras.seconds } : {}) ??
+        inst.extras.seconds ??
+        4
       order.push(
         Promise.resolve({
-          part,
+          part: inst.type,
           region: s,
           words: 'silent',
           index: 0,
@@ -1134,12 +953,12 @@ export async function perform(
       )
       continue
     }
-    if (mode === 'spoken') {
-      const spokenLines = linesOf(content)
+    if (inst.words === 'spoken') {
+      const spokenLines = linesOf(inst.content)
       if (spokenLines.length === 0) {
         order.push(
           Promise.resolve({
-            part,
+            part: inst.type,
             region: s,
             words: 'spoken',
             index: 0,
@@ -1147,7 +966,7 @@ export async function perform(
             file: '',
             voices: [],
             recordings: [],
-            seconds: seconds ?? 2,
+            seconds: inst.seconds ?? 2,
             enters: 0,
             voiced: 0,
             unheard: true,
@@ -1156,18 +975,18 @@ export async function perform(
         continue
       }
       for (const { line, index } of spokenLines) {
-        order.push(speakLine(part, index, line, parameters, voice, s))
+        order.push(speakLine(inst, index, line))
       }
       continue
     }
-    if (part === 'bridge') {
+    if (inst.type === 'bridge') {
       let prevEdge: ReturnType<typeof regionWrittenEdge>
       for (let p = s - 1; p >= 0; p--) {
         prevEdge = regionWrittenEdge(p)
         if (prevEdge) break
       }
       let nextEdge: ReturnType<typeof regionWrittenEdge>
-      for (let n = s + 1; n < parts.length; n++) {
+      for (let n = s + 1; n < instances.length; n++) {
         nextEdge = regionWrittenEdge(n)
         if (nextEdge) break
       }
@@ -1179,17 +998,19 @@ export async function perform(
         ...(nextEdge?.shift !== undefined ? { nextShift: nextEdge.shift } : {}),
       }
       const key = lineKey('bridge', s, '')
-      if (!takes.has(key)) takes.set(key, bridge(section, neighbor, tempo, seconds, s, parameters))
+      if (!takes.has(key)) takes.set(key, bridge(inst, neighbor))
       order.push(takes.get(key)!)
       continue
     }
-    if (mode === 'none') {
+    if (inst.words === 'none') {
       // wordless musical section (e.g. `interlude`): fixed bars or free-time seconds; guide & bed carry the sound
-      const bpm = regionBpmOf(tempo)
-      const dur = seconds ?? one.part?.durationSeconds?.(tempo ?? bpm, parameters ?? {}) ?? ((numParam(parameters, 'bars') ?? 8) * 4 * 60) / bpm
+      const dur =
+        inst.seconds ??
+        inst.part?.durationSeconds?.(inst.tempo ?? inst.bpm, inst.extras.bars !== undefined ? { bars: inst.extras.bars } : {}) ??
+        ((inst.extras.bars ?? 8) * 4 * 60) / inst.bpm
       order.push(
         Promise.resolve({
-          part,
+          part: inst.type,
           region: s,
           words: 'none',
           index: 0,
@@ -1201,19 +1022,19 @@ export async function perform(
           enters: 0,
           voiced: 0,
           unheard: true,
+          resolvedProgression: inst.progression,
+          ...instanceTags(inst),
         }),
       )
       continue
     }
-    const bpm = regionBpmOf(tempo)
-    const scope = regionScope(part, s, parameters, tempo, ending, voice)
-    const explicit = phrasesFor(one, s)
-    const writtenLines = linesOf(content)
+    const explicit = phrasesFor(inst)
+    const writtenLines = linesOf(inst.content)
     if (writtenLines.length === 0) {
       // keep 1-to-1 alignment with regions when an extra written part has no lines yet (e.g. iteration 1)
       order.push(
         Promise.resolve({
-          part,
+          part: inst.type,
           region: s,
           words: 'written',
           index: 0,
@@ -1221,22 +1042,22 @@ export async function perform(
           file: '',
           voices: [],
           recordings: [],
-          seconds: seconds ?? 2,
+          seconds: inst.seconds ?? 2,
           enters: 0,
           voiced: 0,
           unheard: true,
+          ...instanceTags(inst),
         }),
       )
       continue
     }
-    if (part === 'flow') {
+    if (inst.type === 'flow') {
       // Score the entire `flow` section sequentially with a rolling `sectionBeat` cursor so
       // lines enjamb continuously across barlines and only the final line snaps to a bar boundary.
-      const resolvedAll = await Promise.all(writtenLines.map(({ line }) => resolveAllSyllables(line, lang).catch(() => undefined)))
-      const voices = singersOf(part, voice)
-      const lead = voices[0]!
-      const leadKey = keyFor(lead.body, mood.character.mode)
-      const sectionSeed = `${song.number}:${iteration}:${part}:${s}`
+      const resolvedAll = await Promise.all(writtenLines.map(({ line }) => resolveAllSyllables(line, inst.lang).catch(() => undefined)))
+      const lead = inst.singers[0]!
+      const leadKey = keyFor(lead.body, inst.mode)
+      const sectionSeed = `${song.number}:${iteration}:${inst.type}:${s}`
       let sectionBeat = 0
       for (let i = 0; i < writtenLines.length; i++) {
         const { line, index } = writtenLines[i]!
@@ -1246,11 +1067,11 @@ export async function perform(
           ? scoreFlowLine({
               lyrics: line,
               syllables: baseSyls,
-              bpm,
+              bpm: inst.bpm,
               body: lead.body,
               tonic: leadKey.tonic,
-              lang,
-              pace: numParam(parameters, 'pace') ?? 1.0,
+              lang: inst.lang,
+              pace: inst.extras.pace ?? 1.0,
               lineIndex: index,
               lineCount: writtenLines.length,
               sectionBeat,
@@ -1260,18 +1081,17 @@ export async function perform(
             })
           : undefined
         if (preScored) sectionBeat += preScored.beats
-        const key = lineKey(part, index, line, `${scope || 'base'}@r${s}@b${Math.round(sectionBeat * 4)}`)
+        const key = lineKey(inst.type, index, line, `${inst.scope}@r${s}@b${Math.round(sectionBeat * 4)}`)
         if (!takes.has(key)) {
-          takes.set(key, flowLine(part, index, line, writtenLines.length, bpm, parameters, voice, s, baseSyls, sectionBeat - (preScored?.beats ?? 0), isLastLine, preScored))
+          takes.set(key, flowLine(inst, index, line, writtenLines.length, baseSyls, sectionBeat - (preScored?.beats ?? 0), isLastLine, preScored))
         }
         order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
       }
       continue
     }
-    const regionMel = regionMelody(part, parameters)
     for (const { line, index } of writtenLines) {
-      const key = lineKey(part, index, line, scope)
-      if (!takes.has(key)) takes.set(key, sing(part, index, line, fits.get(key)!, written.get(key), bpm, key, explicit, voice, s, regionMel))
+      const key = lineKey(inst.type, index, line, inst.scope)
+      if (!takes.has(key)) takes.set(key, sing(inst, index, line, fits.get(key)!, written.get(key), key, explicit))
       order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
     }
   }

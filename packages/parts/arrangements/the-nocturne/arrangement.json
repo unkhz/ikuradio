@@ -4,13 +4,13 @@
   "instances": [
     { "name": "stillness", "part": "silence", "parameters": { "seconds": 2.5 } },
     { "name": "prelude", "part": "spoken", "parameters": { "lines": 2, "rate": 0.82 } },
-    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.2, "ceiling": 6, "travel": 2 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.2, "ceiling": 6, "travel": 2, "pattern": "drone", "leap": 0.1 } },
     { "name": "breath-1", "part": "silence", "parameters": { "seconds": 3 } },
     { "name": "drift", "part": "interlude", "parameters": { "bars": 6 } },
     { "name": "reflection", "part": "spoken", "parameters": { "lines": 3, "rate": 0.8 } },
-    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 5, "travel": 1 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.25, "ceiling": 5, "travel": 1, "pattern": "free", "leap": 0.22 } },
     { "name": "breath-2", "part": "silence", "parameters": { "seconds": 2.5 } },
-    { "name": "refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.25 }, "ending": "full" }
+    { "name": "refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.25, "pattern": "folk", "motif": "aabb", "leap": 0.38 }, "ending": "full" }
   ],
   "tempo": [
     { "bpm": 62 },
