@@ -46,4 +46,10 @@ export interface ArchiveStore {
    * whole or not at all. Returns whether it was there to copy.
    */
   copyOut(key: string, file: string): Promise<boolean>
+  /**
+   * Removes unrevealed Songs from the Archive (their Session & intro JSONs,
+   * index entries, and worn slugs) and bumps `version.json` so Radio instances
+   * drop stale catalog/cache entries promptly.
+   */
+  rewind?(songs: readonly string[]): Promise<{ removed: string[]; version: string }>
 }

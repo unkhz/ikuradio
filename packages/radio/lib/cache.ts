@@ -262,6 +262,20 @@ export class SongCache {
     return new Set((this.db.query('select song from songs').all() as { song: string }[]).map(({ song }) => song))
   }
 
+  /** Drops Songs that are no longer listed in the Archive (e.g. an unrevealed Song rewound to be remade). */
+  prune(keep: ReadonlySet<string>): number {
+    const rows = this.db.query('select rowid, song from songs').all() as { rowid: number; song: string }[]
+    const drop = rows.filter(({ song }) => !keep.has(song))
+    if (!drop.length) return 0
+    this.db.transaction(() => {
+      for (const { rowid, song } of drop) {
+        this.db.query('delete from songs_fts where rowid = ?').run(rowid)
+        this.db.query('delete from songs where song = ?').run(song)
+      }
+    })()
+    return drop.length
+  }
+
   /** Keeps a Song, or keeps it again as it is now. */
   async add(song: CachedSong) {
     this.db.transaction(() => {

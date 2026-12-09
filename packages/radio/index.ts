@@ -306,7 +306,17 @@ async function syncCalendar() {
   const calendar = defaultShow.calendar
   if (!calendar) return
   const index = await read<ArchiveIndex>(paths.index)
-  if (!index?.songs?.length) return
+  if (!index?.songs) return
+  const listed = new Set(index.songs)
+  let removed = 0
+  for (const song of [...calendarCatalog.keys()]) {
+    if (!listed.has(song)) {
+      calendarCatalog.delete(song)
+      summaries.delete(song)
+      cards.delete(song)
+      removed++
+    }
+  }
   let added = 0
   for (const song of index.songs) {
     if (!/^[1-9]\d{0,399}$/.test(song)) continue
@@ -326,8 +336,9 @@ async function syncCalendar() {
     })
     added++
   }
-  if (added) {
-    console.log(`Calendar indexed ${added} more Song${added === 1 ? '' : 's'} (${calendarCatalog.size} of ${calendar.doors} ready in Archive)`)
+  if (added || removed) {
+    if (removed) console.log(`Calendar pruned ${removed} removed Song${removed === 1 ? '' : 's'} (${calendarCatalog.size} of ${calendar.doors} ready in Archive)`)
+    if (added) console.log(`Calendar indexed ${added} more Song${added === 1 ? '' : 's'} (${calendarCatalog.size} of ${calendar.doors} ready in Archive)`)
     void keepCache()
   }
 }
@@ -371,6 +382,10 @@ async function keepCache() {
       return found
     }
     const source = defaultShow.calendar ? calendarAll() : tactus.history
+    if (defaultShow.calendar) {
+      const pruned = cache.prune(new Set(source.map((a) => a.song)))
+      if (pruned) console.log(`the cache pruned ${pruned} rewound Song${pruned === 1 ? '' : 's'}`)
+    }
     const added = await cache.fill(source, readFresh)
     if (added) console.log(`the cache keeps ${added} more Songs`)
     // Detect newly named Songs AND rewritten Songs whose slug changed in names.json

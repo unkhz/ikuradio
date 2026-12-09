@@ -148,9 +148,41 @@ export class BucketStore implements ArchiveStore {
   }
 
   /** Stamps the Archive with a new version: the moment, a little chance, and optionally the rewritten Song number. */
-  async stamp(song?: string) {
+  async stamp(song?: string): Promise<string> {
     const version = `${new Date().toISOString()}-${Math.random().toString(36).slice(2, 8)}`
     await this.put(paths.version, JSON.stringify({ version, ...(song ? { song } : {}) }), 'application/json')
+    return version
+  }
+
+  /**
+   * Removes unrevealed Songs from the Archive (Session + intro JSONs, index
+   * entries, and worn slugs) and stamps `version.json` so Radio drops stale
+   * catalog/card/SQLite entries on its next poll.
+   */
+  async rewind(songs: readonly string[]): Promise<{ removed: string[]; version: string }> {
+    const drop = new Set(songs.map((s) => s.trim()).filter(Boolean))
+    const removed: string[] = []
+    for (const song of drop) {
+      for (const k of [paths.session(song), paths.intro(song)]) {
+        if (await this.exists(k)) {
+          const full = this.keyOf(k)
+          await this.patiently(`delete ${full}`, () => this.client.delete(full))
+          if (k === paths.session(song)) removed.push(song)
+        }
+      }
+    }
+    const { songs: listed } = await this.index()
+    const nextSongs = listed.filter((s) => !drop.has(s))
+    if (nextSongs.length !== listed.length) {
+      await this.put(paths.index, JSON.stringify({ songs: nextSongs }), 'application/json')
+    }
+    const worn = await this.names()
+    const nextNames = Object.fromEntries(Object.entries(worn).filter(([, s]) => !drop.has(s)))
+    if (Object.keys(nextNames).length !== Object.keys(worn).length) {
+      await this.put(paths.names, JSON.stringify(nextNames), 'application/json')
+    }
+    const version = await this.stamp()
+    return { removed, version }
   }
 
   async putDiary({ writing, books }: { writing: string; books: string[] }) {

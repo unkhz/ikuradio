@@ -12,6 +12,7 @@ const kept = (seed?: Record<string, string>) => {
   const store = new BucketStore({ url: bucket, accessKeyId: 'k', secretAccessKey: 's' })
   ;(store as unknown as { client: unknown }).client = {
     write: async (key: string, body: string) => void things.set(key, body),
+    delete: async (key: string) => void things.delete(key),
     exists: async (key: string) => things.has(key),
     file: (key: string) => ({
       json: async () => {
@@ -206,5 +207,26 @@ describe('an intro made after its Song', () => {
     expect(await client.file(paths.intro('9')).json()).toEqual(record)
     expect(paths.intro('9')).toBe('sessions/intro-9.json')
     expect(await store.index()).toEqual(before)
+  })
+})
+
+describe('rewinding unrevealed Songs in the Archive', () => {
+  it('deletes Sessions and intros, removes index and name entries, and stamps version.json', async () => {
+    const store = kept()
+    await store.putSession(song('9', 'Keep Me'))
+    await store.putSession(song('10', 'Drop Ten'))
+    await store.putSession(song('11', 'Drop Eleven'))
+    await store.putIntro({ song: '11', seconds: 10, recording: { id: 'x.m4a', at: -10, kind: 'bed', gain: 0.4, seconds: 10, fade: 2 } })
+
+    const res = await store.rewind(['10', '11'])
+    expect(res.removed.sort()).toEqual(['10', '11'])
+    expect(res.version).toBeTruthy()
+    expect(await store.index()).toEqual({ songs: ['9'] })
+    expect(await store.names()).toEqual({ 'keep-me': '9' })
+    expect(await store.session('9')).toBeDefined()
+    expect(await store.session('10')).toBeUndefined()
+    expect(await store.session('11')).toBeUndefined()
+    const client = (store as unknown as { client: { file: (key: string) => { json: () => Promise<{ version?: string }> } } }).client
+    expect((await client.file(paths.version).json()).version).toBe(res.version)
   })
 })

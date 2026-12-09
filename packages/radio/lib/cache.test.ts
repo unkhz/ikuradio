@@ -118,6 +118,11 @@ describe('the cache', () => {
     db.setArchiveVersion('2026-12-06T20:40:28Z-abc123')
     expect(db.archiveVersion()).toBe('2026-12-06T20:40:28Z-abc123')
     expect((await db.page({ q: 'sparkling' }, 0, 10, now)).total).toBe(1)
+
+    // Pruning rewound Songs removes both the row and its FTS5 entry
+    expect(db.prune(new Set())).toBe(1)
+    expect((await db.held()).size).toBe(0)
+    expect((await db.page({ q: 'sparkling' }, 0, 10, now)).total).toBe(0)
   })
 
   it('pages the Songs received newest first, the one on now marked, nothing before its time', async () => {
