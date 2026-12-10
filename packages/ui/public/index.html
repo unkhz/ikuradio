@@ -769,62 +769,7 @@
         border-color: var(--glow);
         outline: none;
       }
-      #search-filters summary {
-        color: var(--edge);
-        font-size: 0.8em;
-        cursor: pointer;
-        list-style: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-        user-select: none;
-      }
-      #search-filters summary::-webkit-details-marker {
-        display: none;
-      }
-      #search-filters summary::before {
-        content: '▸';
-        color: var(--weather);
-        transition: transform 0.2s;
-      }
-      #search-filters[open] summary::before {
-        transform: rotate(90deg);
-      }
-      #search-filters summary:hover,
-      #search-filters summary:focus-visible {
-        color: var(--chorus);
-        outline: none;
-      }
-      #search-filters .filter-fields {
-        display: grid;
-        gap: 0.4rem;
-        margin-top: 0.35rem;
-      }
-      #song-search label {
-        display: grid;
-        gap: 0.15rem;
-      }
-      #song-search label span {
-        color: var(--edge);
-        font-size: 0.8em;
-      }
-      #song-search select {
-        width: 100%;
-        min-height: 44px;
-        box-sizing: border-box;
-        font: inherit;
-        color: var(--words);
-        background: var(--hull);
-        border: 2px dotted #34434f;
-        border-radius: 0.4rem;
-        padding: 0.3rem 0.5rem;
-      }
-      @media (min-width: 600px) {
-        #search-filters .filter-fields {
-          grid-template-columns: 1fr 1fr;
-        }
-      }
-      /* what the search shows, each part with its own way out */
+      /* what the search shows, with a way out */
       #song-found {
         margin: 0 0 0.5rem;
         color: var(--chorus);
@@ -1196,13 +1141,6 @@
       </header>
       <form id="song-search" hidden>
         <input id="search-text" name="q" type="search" placeholder="search name, weather, band, arrangement, mode, thought…" autocomplete="off" spellcheck="false" aria-label="Search Songs by metadata" />
-        <details id="search-filters">
-          <summary>filters</summary>
-          <div class="filter-fields">
-            <label><span>mode</span><select id="search-mode" name="mode"></select></label>
-            <label><span>heard</span><select id="search-heard" name="heard"></select></label>
-          </div>
-        </details>
       </form>
       <p id="song-found" hidden></p>
       <div id="song-window">

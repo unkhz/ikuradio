@@ -91,7 +91,7 @@ describe('the cache', () => {
     const again = async (song: string) => (reads.push(song), song === '2' ? ({ ...sessions[song]!, name: "A chorus coming home, the Song's 2nd birth" } as unknown as Session) : sessions[song])
     expect(await db.renamed(new Set(['2', '3']), again)).toBe(1)
     expect(reads.sort()).toEqual(['2', '3'])
-    const page = await db.page({ mode: 'dorian' }, 0, 10, now)
+    const page = await db.page({ q: 'dorian' }, 0, 10, now)
     expect(page.songs.find((s) => s.song === '2')).toMatchObject({ name: "A chorus coming home, the Song's 2nd birth", slug: 'a-chorus-coming-home-the-songs-2nd-birth' })
     expect(page.songs.find((s) => s.song === '3')).not.toHaveProperty('name')
   })
@@ -136,41 +136,15 @@ describe('the cache', () => {
     expect((await db.page({}, 0, 10, t0 + 9 * minute)).total).toBe(2)
   })
 
-  it('finds by mode, by a way of hearing, plainly, and by both', async () => {
+  it('finds by mode, perspective title, plainly, and combined text terms via FTS5 without separate dropdown indexes', async () => {
     await db.fill(airings, async (song) => sessions[song])
-    const found = async (search: { mode?: string; heard?: string }) => (await db.page(search, 0, 10, now)).songs.map((s) => s.song)
-    expect(await found({ mode: 'dorian' })).toEqual(['5', '3', '2'])
-    expect(await found({ heard: home.slug })).toEqual(['5', '4', '2'])
-    expect(await found({ heard: 'plainly' })).toEqual(['6', '3', '1'])
-    expect(await found({ mode: 'aeolian', heard: home.slug })).toEqual(['4'])
-    expect(await found({ mode: 'aeolian', heard: 'nobody' })).toEqual([])
-  })
-
-  it('counts each filter given the other, keeping what finds nothing with its 0', async () => {
-    await db.fill(airings, async (song) => sessions[song])
-    const all = await db.options({}, now)
-    expect(all.modes).toEqual([
-      { value: 'aeolian', label: 'Aeolian', count: 3 },
-      { value: 'dorian', label: 'Dorian', count: 3 },
-    ])
-    expect(all.heard).toEqual([
-      { value: 'plainly', label: 'plainly', count: 3 },
-      { value: home.slug, label: 'A chorus coming home', count: 3 },
-      { value: lone.slug, label: 'A lone singer', count: 1 },
-    ])
-    expect(all.any).toEqual({ mode: 6, heard: 6 })
-    const dorian = await db.options({ mode: 'dorian' }, now)
-    expect(dorian.heard.map((o) => o.count)).toEqual([1, 2, 0])
-    expect(dorian.any.heard).toBe(3)
-    const lonely = await db.options({ heard: lone.slug }, now)
-    expect(lonely.modes.map((o) => o.count)).toEqual([1, 0])
-    expect(lonely.any.mode).toBe(1)
-  })
-
-  it('names a Perspective by its newest title', async () => {
-    await db.fill(airings, async (song) => sessions[song])
-    await db.add(cachedFrom(session('dorian', [{ slug: home.slug, title: 'Choruses coming home' }]), { song: '7', begins: now - 1000, seconds: 480 }))
-    expect((await db.options({}, now)).heard.find((o) => o.value === home.slug)?.label).toBe('Choruses coming home')
+    const found = async (q: string) => (await db.page({ q }, 0, 10, now)).songs.map((s) => s.song).sort()
+    expect(await found('dorian')).toEqual(['2', '3', '5'])
+    expect(await found('"chorus coming home"')).toEqual(['2', '4', '5'])
+    expect(await found('plainly')).toEqual(['1', '3', '6'])
+    expect(await found('aeolian homecoming')).toEqual(['4'])
+    expect(await found('lone singer')).toEqual(['4'])
+    expect(await found('aeolian nobody')).toEqual([])
   })
 
   it('drops and makes its tables again when their shape changes, and keeps them when it has not', async () => {
@@ -187,17 +161,17 @@ describe('the cache', () => {
     const huge = '123456789012345678901234567890'
     await db.add(cachedFrom(session('lydian'), { song: huge, begins: now - 1000, seconds: 300 }))
     await db.add(cachedFrom(session('lydian'), { song: '99', begins: now - 1000, seconds: 300 }))
-    expect((await db.page({ mode: 'lydian' }, 0, 2, now)).songs.map((s) => s.song)).toEqual([huge, '99'])
+    expect((await db.page({ q: 'lydian' }, 0, 2, now)).songs.map((s) => s.song)).toEqual([huge, '99'])
   })
 
   it('keeps a Song by the name it was given, and the list shows it with the slug its name makes', async () => {
     const named = { mode: 'lydian', tempo: 80, mood: ['snow'], choir: 'a man', name: 'A long, slow thaw' } as unknown as Session
     await db.add(cachedFrom(named, { song: '77', begins: now - 400_000, seconds: 300 }))
-    const found = (await db.page({ mode: 'lydian' }, 0, 10, now)).songs.find((s) => s.song === '77')
+    const found = (await db.page({ q: 'lydian' }, 0, 10, now)).songs.find((s) => s.song === '77')
     expect(found).toEqual({ song: '77', begins: now - 400_000, seconds: 300, on: false, mood: ['snow'], name: 'A long, slow thaw', slug: 'a-long-slow-thaw' })
     // a Song that was renamed wears the new slug, and sheds the old
     await db.add(cachedFrom({ ...named, name: 'The thaw, long and slow' } as unknown as Session, { song: '77', begins: now - 400_000, seconds: 300 }))
-    const again = (await db.page({ mode: 'lydian' }, 0, 10, now)).songs.find((s) => s.song === '77')
+    const again = (await db.page({ q: 'lydian' }, 0, 10, now)).songs.find((s) => s.song === '77')
     expect(again).toMatchObject({ name: 'The thaw, long and slow', slug: 'the-thaw-long-and-slow' })
   })
 
@@ -214,22 +188,20 @@ describe('the cache', () => {
     for (const end of ['', '-wal', '-shm']) await Bun.file(`${file}${end}`).delete().catch(() => {})
   })
 
-  it('caps visible songs and filter counts strictly to maxSong in calendar mode (never marking any song live)', async () => {
+  it('caps visible songs and search results strictly to maxSong in calendar mode (never marking any song live)', async () => {
     await db.fill(airings, async (song) => sessions[song])
-    // 0 revealed doors → empty page and empty filter options
+    // 0 revealed doors → empty page
     const none = await db.page({}, 0, 10, t0 - minute, { maxSong: 0n })
     expect(none.total).toBe(0)
     expect(none.songs).toEqual([])
-    expect((await db.options({}, t0 - minute, { maxSong: 0n })).any).toEqual({ mode: 0, heard: 0 })
 
     // 3 revealed doors → only songs 1..3 visible even if begins is in the future, none marked `on: true`
     const three = await db.page({}, 0, 10, t0 - minute, { maxSong: 3n })
     expect(three.total).toBe(3)
     expect(three.songs.map((s) => s.song)).toEqual(['3', '2', '1'])
     expect(three.songs.every((s) => s.on === false)).toBe(true)
-    const opts = await db.options({}, t0 - minute, { maxSong: 3n })
-    expect(opts.any).toEqual({ mode: 3, heard: 3 })
-    expect(opts.heard.some((o) => o.value === lone.slug)).toBe(false)
+    // Song 4 (lone singer) is past maxSong=3 and must not appear in search results
+    expect((await db.page({ q: 'lone' }, 0, 10, t0 - minute, { maxSong: 3n })).total).toBe(0)
   })
 })
 
@@ -312,10 +284,5 @@ describe('free-text weighted metadata search (FTS5)', () => {
     expect((await db.page({ q: '"long breath" kraut' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
     expect((await db.page({ q: 'free time drone' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
     expect((await db.page({ q: 'echo sea' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
-
-    // Filter option counts adapt dynamically to `q`
-    const opts = await db.options({ q: 'storm' }, end)
-    expect(opts.any.mode).toBe(4)
-    expect(opts.modes).toEqual([{ value: 'dorian', label: 'Dorian', count: 4 }])
   })
 })

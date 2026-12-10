@@ -10,7 +10,7 @@ slug: rebuildable-indexes
 
 As the Archive grows past 5,000 Songs and heads toward 50,000+, several shortcuts that worked at a few hundred Songs have become real UX and cost bottlenecks:
 
-1. **Slow filter options & serial UI waterfall.** `GET /songs/options` takes ~3 seconds at ~4,250 cached Songs because `SongCache.options()` executes a correlated `O(N²)` subquery to resolve each Perspective's newest title alongside six other scans, with zero caching. Because `bun:sqlite` is synchronous, every call blocks the Radio's event loop for seconds. On top of that, the Receiver waits for `/songs/options` to finish before requesting `/songs/page`, so opening the Songs dialog or changing any filter stalls for ~3 seconds even though `/songs/page` itself answers in ~50 ms.
+1. **Obsolete dropdown filters & slow `/songs/options` waterfall.** `GET /songs/options` takes ~3 seconds at ~4,250 cached Songs because `SongCache.options()` executes a correlated `O(N²)` subquery to resolve each Perspective's newest title alongside six other scans, blocking the single-threaded Bun event loop on every open/filter change while the UI waits serially before calling `/songs/page`. Meanwhile the Song model has grown from 2 properties (`mode`, `perspectives`) to ~20 searchable properties (name, mood, sound/band, arrangement, musicianism, patterns, motifs, tempo, tracks, parts, choir, thought, etc.), making the two hardcoded dropdowns obsolete. Text-only full-text search is both simpler UX and eliminates `/songs/options`, `song_perspectives`, and `songs_mode` entirely.
 2. **Linear scans in `Tactus`.** `tactus.history` and `tactus.encores` allocate and filter the entire airings array on every property read (invoked multiple times per HTTP request), `tactus.next` scans linearly from index `0` even though future airings live at the tail, and `memory/tactus.jsonl` grows unbounded on disk with every encore.
 3. **Unconditional manifest polling & full-table sync.** The Radio downloads the entire `names.json` (~158 KB and growing linearly) every 60 seconds and scans all cached rows even when nothing changed, polls `index.json` every 2 seconds whenever `tactus.next` is empty, and rebuilds `/sitemap.xml` from scratch on every crawler request.
 4. **Volatile intro tracking & S3 re-probe storms.** `Introduced` keeps known intros only in RAM. Every Radio restart re-fetches every aired Song's DJ declaration, and every 10 minutes it re-probes every Song that still has no intro (~1,000 older Songs × 144/day = 140,000+ wasted 404/403 requests/day).
@@ -27,7 +27,7 @@ The architecture stays strictly self-hostable on any S3-compatible object store 
 - **Durable sources of truth (never solely in a database):**
   - **Object storage (`ARCHIVE_*`):** `sessions/<song>.json`, `recordings/*`, `sessions/<song>/dj/rezzy.json`, `diary/*`, `thoughts/*`, and Archive manifests (`index.json`, `names.json`, `version.json`).
   - **Live airing log (`memory/tactus.jsonl`, optionally mirrored to object storage):** The only live state not present in `sessions/<song>.json` is the timestamp each Song actually began airing (`begins`) and encore history. Keeping `tactus.jsonl` as a tiny append-only log ensures live airing order and timestamps are never owned solely by the Radio's index database. (Calendar Shows derive `begins` deterministically from `revealTimeOf()` and need no airing log.)
-- **Radio's index database (`DATABASE_URL` → PostgreSQL, or `CACHE_PATH` → SQLite fallback):** A pure materialized index of metadata, search tokens, perspective titles, and intro status. It requires **no database backups** — dropping it triggers an automatic background rebuild from the Archive and `tactus.jsonl`.
+- **Radio's index database (`DATABASE_URL` → PostgreSQL, or `CACHE_PATH` → SQLite fallback):** A pure materialized index of Song metadata, full-text search tokens, and intro status. It requires **no database backups** — dropping it triggers an automatic background rebuild from the Archive and `tactus.jsonl`.
 - **Studio's local index cache (`STUDIO_CACHE_PATH` → local SQLite):** A pure writer-side cache of known Sessions, taken slugs, intro status, and shelved diary books beside Studio's `memory/` directory. Deleting it triggers a clean re-hydration from the Archive.
 
 ### Explicit Non-Goals
@@ -36,22 +36,17 @@ The architecture stays strictly self-hostable on any S3-compatible object store 
 
 ---
 
-## Phase 1 — Immediate UX, `Tactus`, & Conditional Polling
+## Phase 1 — Text-Only Search, `Tactus`, & Conditional Polling
 
 Zero new infrastructure; eliminates the ~3-second Songs stall and cuts idle network/CPU waste immediately.
 
-### 1.1 Parallelize Songs UI requests
-- **Files:** `packages/ui/public/index.js`
-- Decouple `loadPage(0)` from `loadOptions()` when opening the Songs dialog (`#open-songs`) and when changing search/filter values (`choose()`).
-- Both requests fire in parallel: the list renders as soon as `/songs/page` resolves (~50 ms), and filter counts fill in without blocking the rows.
+### 1.1 Remove `mode` and `heard` dropdowns (text-only search)
+- **Files:** `packages/ui/public/index.html`, `packages/ui/shows/joulu/index.html`, `packages/ui/shows/joulu/theme.css`, `packages/ui/public/index.js`, `packages/radio/index.ts`, `packages/radio/lib/cache.ts`, `packages/radio/lib/cache.test.ts`, `packages/shows/demo.ts`
+- Remove `<details id="search-filters">` (`#search-mode` and `#search-heard`) and associated CSS from main and Show UIs.
+- Remove `GET /songs/options`, `SongCache.options()`, `loadOptions()`, and `fillFilter()`. Opening the Songs dialog or typing a query calls `GET /songs/page` directly in a single ~50 ms request, and uses the response's `searched: true` flag to show the search box.
+- Drop the obsolete `song_perspectives` table and `songs_mode` index from SQLite (`schemaVersion = 4`); keep all ~20 properties (including mode names, perspective titles/slugs/`plainly`, musicianism, patterns, motifs, arrangement, tracks, tempo, choir, mood, thought) indexed in the full-text search index (`songs_fts` in SQLite; GIN `tsvector` in PostgreSQL).
 
-### 1.2 Fix `O(N²)` SQL in `SongCache.options()`
-- **Files:** `packages/radio/lib/cache.ts`, `packages/radio/lib/cache.test.ts`
-- Replace the correlated `s.begins = (select max(t.begins) ...)` subquery with a single grouped query (or a maintained `perspective_titles(slug primary key, title, begins)` table updated inside `add()`/`prune()`/`refresh()`).
-- Add composite index `song_perspectives(slug, song)` and `songs(begins desc, song)`.
-- Memoize unfiltered `options()` in memory, invalidated on any cache write (`add`, `prune`, `refresh`) or reveal ceiling change.
-
-### 1.3 `O(1)` / tail-first `Tactus` & log compaction
+### 1.2 `O(1)` / tail-first `Tactus` & log compaction
 - **Files:** `packages/radio/lib/tactus.ts`, `packages/radio/lib/tactus.test.ts`, `packages/radio/index.ts`
 - Maintain incremental `live: Airing[]`, `encoreList: Airing[]`, and `liveIndex: Map<string, number>` updated only in the constructor and `announce()`.
   - `history` and `encores` return cached readonly views instead of allocating filtered copies on every access.
@@ -59,7 +54,7 @@ Zero new infrastructure; eliminates the ~3-second Songs stall and cuts idle netw
   - `after(song)` resolves via `liveIndex.get(song)` in `O(1)` when present.
 - Compact `memory/tactus.jsonl` atomically (write temp file + rename) on startup or periodically when pruned encores exceed a threshold, keeping every live airing forever while bounding encore history on disk as well as in RAM.
 
-### 1.4 Conditional S3 fetches, bounded RAM maps, & cached sitemap
+### 1.3 Conditional S3 fetches, bounded RAM maps, & cached sitemap
 - **Files:** `packages/radio/index.ts`
 - Track HTTP `ETag` per manifest URL (`index.json`, `names.json`, `version.json`) and send `If-None-Match`, returning a `'not-modified'` sentinel on `304`.
 - In `keepCache()`:
@@ -69,7 +64,8 @@ Zero new infrastructure; eliminates the ~3-second Songs stall and cuts idle netw
 - Cache the rendered `/sitemap.xml` string in memory, keyed by `(origin, introducedCount, namesEtag, revealedCeiling)`.
 
 ### Phase 1 Acceptance Criteria
-- Opening Songs or switching filters renders rows in <100 ms; `/songs/options` completes in <20 ms at 5,000+ Songs.
+- Opening Songs or typing a search renders rows in a single `/songs/page` request (<100 ms); `/songs/options`, `song_perspectives`, and `songs_mode` are gone.
+- Full-text search matches across all Song metadata properties (mode, perspectives/`plainly`, arrangement, musicianism, patterns, motifs, mood, band, choir, tempo, tracks, thought, Song number).
 - `Tactus` getters perform zero full-array allocations on steady-state requests.
 - Idle Radio generates `304` responses (0 body bytes, 0 full-table SQL scans) on unchanged manifests.
 
@@ -87,12 +83,12 @@ Allows any multi-show or production deployment to back the Radio's disposable in
 - Define a shared async `SongStore` interface covering:
   - `prepare()`, `close()`
   - `held()`, `addBatch(songs)`, `prune(keep)`, `fill(...)`, `renamed(...)`, `refresh(...)`
-  - `page(search, offset, count, now, scope)`, `options(search, now, scope)`
+  - `page(search, offset, count, now, scope)`
   - `archiveVersion()`, `setArchiveVersion(v)`
   - Intro tracking: `introducedSongs()`, `introsToCheck(songs, now, retryPolicy)`, `recordIntroCheck(song, hasIntro, checkedAt)`
 
 ### 2.2 PostgreSQL schema (multi-show, rebuildable)
-Every table is scoped by `show text not null` so one PostgreSQL database cleanly serves any number of Shows (`main`, `joulu`, etc.) with zero cross-show leakage:
+Every table is scoped by `show text not null` so one PostgreSQL database cleanly serves any number of Shows (`main`, `joulu`, etc.) with zero cross-show leakage. With text-only search, no separate `mode` index or `song_perspectives` join table is needed — GIN handles all ~20 Song properties:
 
 ```sql
 create table if not exists radio_cache_meta (
@@ -103,41 +99,20 @@ create table if not exists radio_cache_meta (
 );
 
 create table if not exists radio_songs (
-  show              text not null,
-  song              text not null,
-  sortable          text not null,
-  begins            bigint not null,
-  seconds           double precision not null,
-  mode              text not null,
-  tempo             integer not null,
-  mood              jsonb not null,
-  arrangement       text not null,
-  arrangement_title text not null,
-  name              text,
-  slug              text,
-  sound             text,
-  choir             text,
-  thought           text,
-  tracks            jsonb,
-  meta              text,
-  search_doc        tsvector not null,
+  show        text not null,
+  song        text not null,
+  sortable    text not null,
+  begins      bigint not null,
+  seconds     double precision not null,
+  mood        jsonb not null,
+  name        text,
+  slug        text,
+  search_doc  tsvector not null,
   primary key (show, song)
 );
-create index if not exists radio_songs_begins on radio_songs (show, begins desc);
-create index if not exists radio_songs_mode on radio_songs (show, mode);
+create index if not exists radio_songs_begins on radio_songs (show, begins desc, sortable desc);
 create index if not exists radio_songs_sortable on radio_songs (show, sortable);
 create index if not exists radio_songs_search on radio_songs using gin (search_doc);
-
-create table if not exists radio_song_perspectives (
-  show    text not null,
-  song    text not null,
-  slug    text not null,
-  title   text not null,
-  variant text,
-  primary key (show, song, slug),
-  foreign key (show, song) references radio_songs (show, song) on delete cascade
-);
-create index if not exists radio_song_perspectives_slug on radio_song_perspectives (show, slug);
 
 create table if not exists radio_song_intros (
   show       text not null,
@@ -148,8 +123,7 @@ create table if not exists radio_song_intros (
 );
 ```
 
-- **Search:** `search_doc` combines weighted `setweight(to_tsvector('simple', ...), 'A'..'D')` (matching the existing column weight hierarchy and handling both English and Finnish words cleanly without dropping diacritics or Finnish stems) plus exact Song number boost.
-- **Options:** Latest perspective title uses `select distinct on (p.slug) p.slug, p.title from radio_song_perspectives p join radio_songs s ... order by p.slug, s.begins desc` (single index scan, async, <5 ms).
+- **Search:** `search_doc` combines weighted `setweight(to_tsvector('simple', ...), 'A'..'D')` across all Song metadata fields (Song number, title, mood, sound/band, arrangement, mode, perspectives/`plainly`, choir, musicianism, patterns, motifs, tempo, tracks, parts, thought — matching the existing weight hierarchy and handling both English and Finnish words cleanly without dropping diacritics) plus exact Song number boost.
 - **Schema evolution:** Additive migrations where safe (`create table if not exists`, `alter table ... add column if not exists`); only drop-and-rebuild a Show's rows on an incompatible schema version bump.
 - **Batched backfill:** Both SQLite and PostgreSQL insert fetched Sessions in chunked transactions (e.g. batches of 50) instead of one transaction per Song.
 
@@ -207,6 +181,6 @@ Eliminates redundant cross-network S3 reads and bucket listings on the publishin
 
 ## Rollout Order
 
-1. **Phase 1** → Ship immediately; verify `/songs/options` latency, UI responsiveness, `Tactus` tests, and `304` polling logs.
+1. **Phase 1** → Ship text-only search (drop dropdowns, `/songs/options`, `song_perspectives`, `songs_mode`), `Tactus` optimizations, and `ETag` polling; verify UI responsiveness, tests, and `304` polling logs.
 2. **Phase 2** → Ship `SongStore` + PostgreSQL backend + persisted intro tracking; verify dual-backend tests and zero-rebuild restarts; wire `DATABASE_URL` in deployment separately.
 3. **Phase 3** → Ship `StudioCache` across Studio, Intro, Rewind, and Heart; verify 0 `ListObjectsV2` intro runs and clean delete-and-rebuild recovery.

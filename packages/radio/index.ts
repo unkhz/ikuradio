@@ -11,8 +11,7 @@
 //                   and the versions: the Radio's release, and the Archive's
 //   GET /songs      Songs that have aired, newest first, for looking back
 //   GET /songs/page every Song received, the one on now first, a slice at a time,
-//                   found by mode and by how it was heard (?mode=dorian&heard=plainly|<slug>)
-//   GET /songs/options  both filters' options, each counted given the other
+//                   searched across all Song metadata (?q=<text>)
 //   GET /songs/after?song=<n>  what follows Song n for someone hearing Songs again: the next aired, or live
 //   GET /pulse      whether the song is alive (200) or not (503)
 //   GET /           the Receiver, for a browser
@@ -126,9 +125,6 @@ async function preparedAhead(maxSong: bigint, liveCeiling: bigint, nowMs: number
 }
 
 function matchesPreparedSearch(session: Session, search: Search): boolean {
-  if (search.mode && session.mode !== search.mode) return false
-  if (search.heard === 'plainly' && (session.perspectives?.length ?? 0) > 0) return false
-  if (search.heard && search.heard !== 'plainly' && !(session.perspectives ?? []).some((p) => p.slug === search.heard)) return false
   if (search.q) {
     const needle = search.q.toLowerCase()
     const haystack = [
@@ -141,7 +137,9 @@ function matchesPreparedSearch(session: Session, search: Search): boolean {
       session.mode,
       session.choir ?? '',
       session.thought ?? '',
-      ...(session.perspectives ?? []).flatMap((p) => [p.title, p.variant ?? '', p.slug]),
+      ...(session.perspectives?.length
+        ? session.perspectives.flatMap((p) => [p.title, p.variant ?? '', p.slug])
+        : ['plainly']),
     ]
       .join(' ')
       .toLowerCase()
@@ -484,16 +482,10 @@ setInterval(() => void learnIntros(), 10 * 60_000)
 setInterval(keepCache, 60_000)
 
 
-/** What a search asks for, if it asks for something that could be there. */
-const searchOf = (url: URL) => {
+/** What a search asks for: a free-text query `q`, if given. */
+const searchOf = (url: URL): Search => {
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 160)
-  const mode = url.searchParams.get('mode') ?? ''
-  const heard = url.searchParams.get('heard') ?? ''
-  return {
-    ...(q ? { q } : {}),
-    ...(/^[a-z][a-z-]{0,39}$/.test(mode) ? { mode } : {}),
-    ...(/^[a-z0-9-]{1,100}$/.test(heard) ? { heard } : {}),
-  }
+  return q ? { q } : {}
 }
 
 
@@ -848,27 +840,6 @@ async function answer(request: Request): Promise<Response> {
       return json({ ...next, name: held.name, slug: held.slug })
     }
     return json(next)
-  }
-
-  if (url.pathname === '/songs/options') {
-    if (cache && cached) {
-      try {
-        const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
-        const now = cal ? cal.now : Date.now()
-        const live = !show.calendar ? liveRevealOf(tactus.history, now, url.searchParams.get('reveal')) : undefined
-        const scope = show.calendar
-          ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) }
-          : live?.preview && live.ceiling <= live.liveCeiling
-            ? { maxSong: live.ceiling, live: true }
-            : undefined
-        return json(await cache.options(searchOf(url), now, scope))
-      } catch (error) {
-        console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
-        cached = false
-      }
-    }
-    // without its cache the Radio offers no search, and the page hides it
-    return json({ error: 'no search without the cache' }, 503)
   }
 
   if (url.pathname === '/songs/page') {

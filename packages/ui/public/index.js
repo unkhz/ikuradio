@@ -111,7 +111,7 @@ function applyTactusState(tactus) {
     if (changed) {
       // Invalidate cached songs dialog so newly revealed doors appear immediately
       Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
-      if (typeof songsDialog !== 'undefined' && songsDialog?.open) loadOptions()
+      if (typeof songsDialog !== 'undefined' && songsDialog?.open) drawSongs()
       if ((typeof listening === 'undefined' || !listening) && !idleCtrl?.isIdle()) {
         if (!replay && !playlist) {
           tellReplay()
@@ -137,7 +137,7 @@ function applyTactusState(tactus) {
     const current = tactus.revealed ?? tactus.playing?.song
     if (liveRevealedSong !== undefined && current !== undefined && current !== liveRevealedSong) {
       Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
-      if (typeof songsDialog !== 'undefined' && songsDialog?.open) loadOptions()
+      if (typeof songsDialog !== 'undefined' && songsDialog?.open) drawSongs()
     }
     if (current !== undefined) liveRevealedSong = current
   }
@@ -3113,29 +3113,25 @@ function signalReset() {
 // and is moved, never scrolled: by the wheel, a finger, the keys, or the
 // buttons at its corners. The page in view is fetched, and the one after it.
 //
-// They can be searched, by two filters that know each other: the mode a Song
-// was sung in, and how it was heard. Each filter's options are counted given
-// the other, and one that would find nothing is shown with its 0 and cannot
-// be chosen, so a search never leads nowhere. What is chosen is kept in the
-// address, so a search can be passed on. A Radio without its cache offers no
-// search, and the filters are not shown.
+// They can be searched across all metadata (name, weather, band, arrangement,
+// mode, perspectives, choir, tempo, tracks, thought, Song number) via a single
+// free-text query kept in the address (`?q=…`). A Radio without its cache offers
+// no search, and the search box stays hidden until `/songs/page` answers with
+// `searched: true`.
 const rowPx = 52
 const received = { total: undefined, rows: [], asked: new Set(), at: 0 }
 let firstShown = 0 // the first row in the window
 
-/** What is searched for, from the address: free-text metadata query `q`, a mode, and how a Song was heard (`plainly` or a Perspective's slug). */
+/** What is searched for, from the address: free-text metadata query `q`. */
 const asking = new URLSearchParams(location.search)
-const search = { q: (asking.get('q') || '').trim(), mode: asking.get('mode') || '', heard: asking.get('heard') || '' }
-/** The filters' options, as the Radio last counted them; undefined while it offers no search. */
-let searching
+const search = { q: (asking.get('q') || '').trim() }
+/** Whether the Radio's cache answered `/songs/page` with search enabled. */
+let searching = false
 const searchInput = document.getElementById('search-text')
-const searchFilters = document.getElementById('search-filters')
 if (searchInput) searchInput.value = search.q
-if (searchFilters && (search.mode || search.heard)) searchFilters.open = true
 
-/** The search as the Radio is asked it, `&q=…&mode=…&heard=…`, empty without its cache. */
-const searchQuery = () =>
-  searching ? ['q', 'mode', 'heard'].filter((k) => search[k]).map((k) => `&${k}=${encodeURIComponent(search[k])}`).join('') : ''
+/** The search as the Radio is asked it (`&q=…`). */
+const searchQuery = () => (search.q ? `&q=${encodeURIComponent(search.q)}` : '')
 
 /** The height the search takes above the list, when it is shown. */
 const searchPx = () =>
@@ -3147,93 +3143,39 @@ const searchPx = () =>
 /** How many rows fit in the window, from the dialog's height and what the search takes of it. */
 const pageRows = () => Math.max(3, Math.floor((Math.min(640, innerHeight - 64) - 72 - searchPx()) / rowPx))
 
-/** Asks the Radio for both filters' options, counted given `q` and the other filter, and shows them; hides them if it offers none. */
-async function loadOptions() {
-  const params = new URLSearchParams()
-  for (const key of ['q', 'mode', 'heard']) if (search[key]) params.set(key, search[key])
-  const stamp = params.toString()
-  try {
-    const response = await fetch(withReveal(`${radio}/songs/options?${stamp}`))
-    if (!response.ok) throw new Error(`${response.status}`)
-    const data = await response.json()
-    // an older options response arriving after the search moved on is ignored
-    const current = new URLSearchParams()
-    for (const key of ['q', 'mode', 'heard']) if (search[key]) current.set(key, search[key])
-    if (current.toString() !== stamp) return
-    searching = data
-  } catch {
-    searching = undefined
-  }
-  drawSearch()
-}
-
-/** What a choice in the address is called when no Song received knows it: its name is the machinery's, and is not shown. */
-const unknownWay = 'nothing received'
-
-/** One filter's options: "any", then each with its count, those that would find nothing shown but not chosen. */
-function fillFilter(select, options, any, chosen) {
-  const choices = [{ value: '', label: any.label, count: any.count }, ...options]
-  // a choice in the address that the Songs no longer know is kept, with its 0, so it can be seen and cleared
-  if (chosen && !choices.some((o) => o.value === chosen)) choices.push({ value: chosen, label: unknownWay, count: 0 })
-  select.replaceChildren(
-    ...choices.map(({ value, label, count }) => {
-      const option = Object.assign(document.createElement('option'), { value, textContent: `${label} (${count.toLocaleString('en')})` })
-      option.disabled = count === 0 && value !== chosen && value !== ''
-      option.selected = value === chosen
-      return option
-    }),
-  )
-}
-
-/** Shows the search bar, filters, and the line that says what they find, or hides them both. */
+/** Shows the search bar and result count summary, or hides them when the Radio has no search cache. */
 function drawSearch() {
   const form = document.getElementById('song-search')
   const found = document.getElementById('song-found')
   form.hidden = !searching
   if (!searching) {
     found.hidden = true
-    return drawSongs()
+    return
   }
   if (searchInput && document.activeElement !== searchInput && searchInput.value !== search.q) searchInput.value = search.q
-  fillFilter(document.getElementById('search-mode'), searching.modes, { label: 'any mode', count: searching.any.mode }, search.mode)
-  fillFilter(document.getElementById('search-heard'), searching.heard, { label: 'any way', count: searching.any.heard }, search.heard)
-  const named = (options, value) => options.find((o) => o.value === value)?.label ?? unknownWay
-  const parts = [
-    search.q && { key: 'q', label: `"${search.q}"` },
-    search.mode && { key: 'mode', label: named(searching.modes, search.mode) },
-    search.heard && { key: 'heard', label: named(searching.heard, search.heard) },
-  ].filter(Boolean)
-  found.hidden = parts.length === 0
-  if (parts.length) {
-    const out = (key, label) =>
-      Object.assign(document.createElement('button'), { type: 'button', textContent: '×', ariaLabel: `Clear ${label}`, onclick: () => choose({ [key]: '' }) })
-    const pieces = []
-    for (const [i, { key, label }] of parts.entries()) {
-      if (i) pieces.push(document.createTextNode(' · '))
-      pieces.push(document.createTextNode(label), out(key, label))
-    }
+  found.hidden = !search.q
+  if (search.q) {
     const count = received.total
-    const ranked = search.q ? ', by relevance' : ''
-    pieces.push(document.createTextNode(count === undefined ? ': …' : `: ${count.toLocaleString('en')} Song${count === 1 ? '' : 's'}${ranked}`))
-    const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'clear', textContent: 'clear', onclick: () => choose({ q: '', mode: '', heard: '' }) })
-    found.replaceChildren(...pieces, clear)
+    const label = `"${search.q}"`
+    const countText = count === undefined ? ': …' : `: ${count.toLocaleString('en')} Song${count === 1 ? '' : 's'}, by relevance`
+    const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'clear', textContent: 'clear', onclick: () => choose({ q: '' }) })
+    found.replaceChildren(document.createTextNode(`${label}${countText}`), clear)
   }
-  drawSongs()
 }
 
-/** Chooses in the search: the address remembers it, the list starts again from the top, and filters are counted again. */
+/** Updates the search query: remembers it in the address and loads matching rows immediately from the top. */
 function choose(changes) {
   if ('q' in changes) changes = { ...changes, q: String(changes.q ?? '').trim() }
   Object.assign(search, changes)
   if (searchInput && 'q' in changes && document.activeElement !== searchInput) searchInput.value = search.q
-  if (searchFilters && (search.mode || search.heard)) searchFilters.open = true
   const address = new URLSearchParams(location.search)
-  for (const key of ['q', 'mode', 'heard']) search[key] ? address.set(key, search[key]) : address.delete(key)
+  search.q ? address.set('q', search.q) : address.delete('q')
   const query = address.toString()
   history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}`)
   Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: Date.now() })
   firstShown = 0
-  loadOptions()
+  drawSearch()
+  drawSongs()
 }
 let typingSearch
 searchInput?.addEventListener('input', () => {
@@ -3243,9 +3185,6 @@ searchInput?.addEventListener('input', () => {
     if (next !== search.q) choose({ q: next })
   }, 180)
 })
-searchFilters?.addEventListener('toggle', () => drawSongs())
-document.getElementById('search-mode').addEventListener('change', (event) => choose({ mode: event.target.value }))
-document.getElementById('search-heard').addEventListener('change', (event) => choose({ heard: event.target.value }))
 document.getElementById('song-search').addEventListener('submit', (event) => {
   event.preventDefault()
   clearTimeout(typingSearch)
@@ -3264,9 +3203,11 @@ async function loadPage(page) {
     const found = await fetch(withReveal(`${radio}/songs/page?offset=${page * size}&count=${size}${query}`)).then((r) => r.json())
     // a page asked for before the search changed is not this search's
     if (query !== searchQuery()) return
+    const hadSearch = searching
+    searching = !!found.searched
     const counted = received.total
     received.total = found.total
-    if (counted !== found.total && searching) drawSearch()
+    if (hadSearch !== searching || (counted !== found.total && searching)) drawSearch()
     found.songs.forEach((song, i) => (received.rows[found.offset + i] = song))
     drawSongs()
   } catch {
@@ -3313,7 +3254,7 @@ function drawSongs() {
   document.getElementById('song-window').style.height = `${size * rowPx}px`
   firstShown = Math.max(0, Math.min(firstShown, Math.max(0, total - size)))
   if (received.total === 0) {
-    const nothing = search.q ? 'no Song received matches that' : searchQuery() ? 'no Song received was heard that way' : 'nothing received yet'
+    const nothing = search.q ? 'no Song received matches that' : 'nothing received yet'
     list.replaceChildren(Object.assign(document.createElement('li'), { className: 'unknown', textContent: nothing }))
   } else {
     const shown = Math.min(size, received.total === undefined ? size : total - firstShown)
@@ -3588,7 +3529,8 @@ document.getElementById('open-songs').addEventListener('click', () => {
   freshen()
   firstShown = 0
   songsDialog.showModal()
-  loadOptions()
+  drawSearch()
+  drawSongs()
 })
 document.getElementById('close-songs').addEventListener('click', () => songsDialog.close())
 songsDialog.addEventListener('close', () => idleCtrl?.flushPendingWake())

@@ -835,56 +835,6 @@ p.weather {
   border-color: var(--glow);
   outline: none;
 }
-#search-filters summary {
-  color: var(--edge);
-  font-size: 0.8em;
-  cursor: pointer;
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  user-select: none;
-}
-#search-filters summary::-webkit-details-marker {
-  display: none;
-}
-#search-filters summary::before {
-  content: '▸';
-  color: var(--weather);
-  transition: transform 0.2s;
-}
-#search-filters[open] summary::before {
-  transform: rotate(90deg);
-}
-#search-filters .filter-fields {
-  display: grid;
-  gap: 0.4rem;
-  margin-top: 0.35rem;
-}
-#song-search label {
-  display: grid;
-  gap: 0.15rem;
-}
-#song-search label span {
-  color: var(--edge);
-  font-size: 0.8em;
-}
-#song-search select {
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  font: inherit;
-  color: var(--words);
-  background: var(--hull);
-  border: 2px dotted var(--seam);
-  border-radius: 0.4rem;
-  padding: 0.3rem 0.5rem;
-}
-@media (min-width: 600px) {
-  #search-filters .filter-fields {
-    grid-template-columns: 1fr 1fr;
-  }
-}
 #song-found {
   margin: 0 0 0.5rem;
   color: var(--chorus);

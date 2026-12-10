@@ -13,7 +13,7 @@ import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
-export const schemaVersion = 3
+export const schemaVersion = 4
 
 /** A Song as the list shows it and the search finds it. */
 export type CachedSong = {
@@ -44,8 +44,8 @@ export type CachedSong = {
   perspectives: { slug: string; title: string; variant?: string }[]
 }
 
-/** What the search asks for: free-text metadata query `q`, a mode, and how it was heard (`plainly` or a Perspective's slug). */
-export type Search = { q?: string; mode?: string; heard?: string }
+/** What the search asks for: a free-text metadata query `q`. */
+export type Search = { q?: string }
 
 /** Optional visibility scope: when `maxSong` is set, only Songs `1..maxSong` are visible (`live: true` keeps `on` status for live Shows). */
 export type CacheScope = { maxSong?: bigint; live?: boolean }
@@ -101,9 +101,6 @@ export function ftsQueryOf(raw?: string): { match: string; exactSong?: string } 
   const exactSong = /^\d{1,400}$/.test(digitsOnly) ? digitsOnly : undefined
   return { match: terms.join(' '), ...(exactSong ? { exactSong } : {}) }
 }
-
-/** One option of a filter, counted given the other filter. */
-export type Option = { value: string; label: string; count: number }
 
 /** How music names each mode. */
 const modeNames: Record<string, string> = {
@@ -216,29 +213,12 @@ export class SongCache {
           sortable text not null,
           begins integer not null,
           seconds real not null,
-          mode text not null,
-          tempo integer not null,
           mood text not null,
-          arrangement text not null,
-          arrangement_title text not null,
           name text,
-          slug text,
-          sound text,
-          choir text,
-          thought text,
-          tracks text,
-          meta text
+          slug text
         );
-        create index songs_mode on songs (mode);
-        create index songs_begins on songs (begins desc);
-        create table song_perspectives (
-          song text not null references songs (song) on delete cascade,
-          slug text not null,
-          title text not null,
-          variant text,
-          primary key (song, slug)
-        );
-        create index song_perspectives_slug on song_perspectives (slug);
+        create index songs_begins on songs (begins desc, sortable desc);
+        create index songs_sortable on songs (sortable);
         create virtual table songs_fts using fts5(
           song,
           name,
@@ -286,32 +266,18 @@ export class SongCache {
       }
       const inserted = this.db
         .query(
-          `insert into songs (song, sortable, begins, seconds, mode, tempo, mood, arrangement, arrangement_title, name, slug, sound, choir, thought, tracks, meta)
-           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `insert into songs (song, sortable, begins, seconds, mood, name, slug)
+           values (?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           song.song,
           sortable(song.song),
           song.begins,
           song.seconds,
-          song.mode,
-          song.tempo,
           JSON.stringify(song.mood),
-          song.arrangement,
-          song.arrangementTitle,
           song.name ?? null,
           song.slug ?? null,
-          song.sound ?? null,
-          song.choir ?? null,
-          song.thought ?? null,
-          song.tracks?.length ? JSON.stringify(song.tracks) : null,
-          song.meta ?? null,
         )
-      for (const p of song.perspectives) {
-        this.db
-          .query('insert or ignore into song_perspectives (song, slug, title, variant) values (?, ?, ?, ?)')
-          .run(song.song, p.slug, p.title, p.variant ?? null)
-      }
       const perspectiveText = song.perspectives.length
         ? song.perspectives.map(({ title, variant, slug }) => [title, variant, slug].filter(Boolean).join(' ')).join(' ')
         : 'plainly'
@@ -471,9 +437,9 @@ export class SongCache {
     return { sql: `${alias}.begins <= ?`, values: [now] }
   }
 
-  /** The search, as a FROM+WHERE clause on `songs s` and its values: received by `now` (or within `scope`), matching `q` (if any), in the mode, heard that way. */
+  /** The search, as a FROM+WHERE clause on `songs s` and its values: received by `now` (or within `scope`), matching `q` (if any). */
   private filter(
-    { q, mode, heard }: Search,
+    { q }: Search,
     now: number,
     scope?: CacheScope,
   ): { from: string; where: string; values: (string | number)[]; fts?: { match: string; exactSong?: string } } {
@@ -483,9 +449,6 @@ export class SongCache {
     const parts = [vis.sql]
     const values: (string | number)[] = [...vis.values]
     if (fts) parts.push('songs_fts match ?'), values.push(fts.match)
-    if (mode) parts.push('s.mode = ?'), values.push(mode)
-    if (heard === 'plainly') parts.push('not exists (select 1 from song_perspectives p where p.song = s.song)')
-    else if (heard) parts.push('exists (select 1 from song_perspectives p where p.song = s.song and p.slug = ?)'), values.push(heard)
     return { from, where: parts.join(' and '), values, ...(fts ? { fts } : {}) }
   }
 
@@ -532,52 +495,6 @@ export class SongCache {
           ...(row.slug ? { name: row.name ?? undefined, slug: row.slug } : {}),
         }
       }),
-    }
-  }
-
-  /**
-   * Both filters' options, each counted given the other and any free-text query `q`: the modes
-   * the Songs received were sung in, and the ways they were heard, plainly first and then each
-   * Perspective by its newest title. An option that finds nothing is still listed with its 0.
-   */
-  async options(
-    { q, mode, heard }: Search,
-    now = Date.now(),
-    scope?: CacheScope,
-  ): Promise<{ modes: Option[]; heard: Option[]; any: { mode: number; heard: number } }> {
-    const byHeard = this.filter({ q, heard }, now, scope)
-    const byMode = this.filter({ q, mode }, now, scope)
-    const visS = this.visible('s', now, scope)
-    const visT = this.visible('t', now, scope)
-    const modeCounts = new Map(
-      (this.db.query(`select s.mode as mode, count(*) as n from ${byHeard.from} where ${byHeard.where} group by s.mode`).all(...byHeard.values) as { mode: string; n: number }[]).map(
-        ({ mode: m, n }) => [m, n],
-      ),
-    )
-    const modes = (this.db.query(`select distinct s.mode from songs s where ${visS.sql}`).all(...visS.values) as { mode: string }[])
-      .map(({ mode: m }) => ({ value: m, label: modeName(m), count: modeCounts.get(m) ?? 0 }))
-      .sort((a, b) => a.label.localeCompare(b.label))
-    const heardCounts = new Map(
-      (
-        this.db
-          .query(`select p.slug as slug, count(distinct s.song) as n from ${byMode.from} join song_perspectives p on p.song = s.song where ${byMode.where} group by p.slug`)
-          .all(...byMode.values) as { slug: string; n: number }[]
-      ).map(({ slug, n }) => [slug, n]),
-    )
-    // each Perspective by the title it had when it was last heard
-    const titles = this.db
-      .query(
-        `select p.slug as slug, p.title as title from song_perspectives p join songs s on s.song = p.song
-         where ${visS.sql} and s.begins = (select max(t.begins) from songs t join song_perspectives q on q.song = t.song where q.slug = p.slug and ${visT.sql})`,
-      )
-      .all(...visS.values, ...visT.values) as { slug: string; title: string }[]
-    const ways = [...new Map(titles.map(({ slug, title }) => [slug, title]))]
-      .map(([slug, title]) => ({ value: slug, label: title, count: heardCounts.get(slug) ?? 0 }))
-      .sort((a, b) => a.label.localeCompare(b.label))
-    return {
-      modes,
-      heard: [{ value: 'plainly', label: 'plainly', count: this.count({ q, mode, heard: 'plainly' }, now, scope) }, ...ways],
-      any: { mode: this.count({ q, heard }, now, scope), heard: this.count({ q, mode }, now, scope) },
     }
   }
 

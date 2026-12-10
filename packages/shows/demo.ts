@@ -249,10 +249,6 @@ export async function createDemoHandler(requestedId = 'joulu') {
       return json({ total: list.length, offset: 0, songs: list })
     }
 
-    if (url.pathname === '/songs/options') {
-      return json({ error: 'demo search uses song list' }, 503)
-    }
-
     if (url.pathname === '/songs/after') {
       const asked = url.searchParams.get('song') ?? ''
       const idx = sessions.findIndex((s) => s.song === asked)
