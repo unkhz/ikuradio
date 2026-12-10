@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Session } from 'archive'
 import { cachedFrom, SongCache } from './cache.js'
-import { PostgresSongStore } from './postgres.js'
+import { postgresConfigFromEnv, PostgresSongStore } from './postgres.js'
 import { foldDiacritics, pgSearchDocPartsOf, pgSearchQueryOf, type SongStore } from './store.js'
 
 const minute = 60_000
@@ -22,6 +22,28 @@ const mkSession = (overrides: Partial<Session> = {}): Session =>
   }) as unknown as Session
 
 describe('PostgreSQL GIN search compiler (pure)', () => {
+  it('resolves PostgreSQL connection config from DATABASE_URL or standard libpq PG* env vars', () => {
+    expect(postgresConfigFromEnv({})).toBeUndefined()
+    expect(postgresConfigFromEnv({ DATABASE_URL: 'postgres://u:p@h:5432/db' })).toBe('postgres://u:p@h:5432/db')
+    expect(
+      postgresConfigFromEnv({
+        PGHOST: 'ikuradio-pg',
+        PGPORT: 5432,
+        PGDATABASE: 'ikuradio',
+        PGUSER: 'radio',
+        PGPASSWORD: 'p@ss/word#1?%',
+        PGSSLMODE: 'require',
+      }),
+    ).toEqual({
+      hostname: 'ikuradio-pg',
+      port: 5432,
+      database: 'ikuradio',
+      username: 'radio',
+      password: 'p@ss/word#1?%',
+      tls: 'require',
+    })
+  })
+
   it('folds Finnish diacritics cleanly for ASCII and Unicode equivalence', () => {
     expect(foldDiacritics('Tähtien Talo · Hämärä Jää')).toBe('tahtien talo · hamara jaa')
   })

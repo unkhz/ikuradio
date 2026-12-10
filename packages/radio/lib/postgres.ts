@@ -21,6 +21,41 @@ import {
 /** Incompatible schema bump clears only this Show's `radio_songs` rows and rebuilds them. */
 export const pgSchemaVersion = '1'
 
+export type PostgresSslMode = 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+
+export type PostgresConnection =
+  | string
+  | {
+      hostname: string
+      port?: number
+      database: string
+      username: string
+      password?: string
+      tls?: PostgresSslMode
+    }
+
+/** Resolves a PostgreSQL connection from `DATABASE_URL` or standard libpq `PGHOST` env vars. */
+export function postgresConfigFromEnv(env: {
+  DATABASE_URL?: string
+  PGHOST?: string
+  PGPORT?: number
+  PGDATABASE?: string
+  PGUSER?: string
+  PGPASSWORD?: string
+  PGSSLMODE?: PostgresSslMode
+}): PostgresConnection | undefined {
+  if (env.DATABASE_URL) return env.DATABASE_URL
+  if (!env.PGHOST) return undefined
+  return {
+    hostname: env.PGHOST,
+    port: env.PGPORT ?? 5432,
+    database: env.PGDATABASE ?? 'ikuradio',
+    username: env.PGUSER ?? 'postgres',
+    ...(env.PGPASSWORD !== undefined ? { password: env.PGPASSWORD } : {}),
+    tls: env.PGSSLMODE ?? 'prefer',
+  }
+}
+
 const upsertSongSql = `
   insert into radio_songs (show, song, sortable, begins, seconds, mood, name, slug, search_doc)
   values (
@@ -72,8 +107,8 @@ export class PostgresSongStore implements SongStore {
   readonly sql: SQL
   readonly show: string
 
-  constructor(url: string, show = 'main') {
-    this.sql = new SQL(url)
+  constructor(connection: PostgresConnection, show = 'main') {
+    this.sql = typeof connection === 'string' ? new SQL(connection) : new SQL({ adapter: 'postgres', ...connection })
     this.show = show
   }
 

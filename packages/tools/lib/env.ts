@@ -46,10 +46,17 @@ const envSchema = z.object({
   CACHE_PATH: z.string().default(':memory:'),
   /**
    * Optional PostgreSQL connection URL for the Radio's rebuildable index store.
-   * When set, Radio stores its per-Show search and intro indexes in PostgreSQL
-   * instead of local SQLite; when unset, Radio falls back to SQLite (`CACHE_PATH`).
+   * When set (or when `PGHOST` is set), Radio stores its per-Show search and intro
+   * indexes in PostgreSQL instead of local SQLite; when unset, Radio falls back to SQLite (`CACHE_PATH`).
    */
   DATABASE_URL: z.string().min(1).optional(),
+  /** Standard libpq PostgreSQL host (alternative to `DATABASE_URL`, e.g. for operator-generated Secrets). */
+  PGHOST: z.string().min(1).optional(),
+  PGPORT: z.coerce.number().int().min(1).max(65535).optional(),
+  PGDATABASE: z.string().min(1).optional(),
+  PGUSER: z.string().min(1).optional(),
+  PGPASSWORD: z.string().optional(),
+  PGSSLMODE: z.enum(['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']).optional(),
   /** How many Songs the Studio keeps ready ahead of the one the Radio plays. */
   SONGS_AHEAD: z.coerce.number().int().min(1).default(2),
   /**

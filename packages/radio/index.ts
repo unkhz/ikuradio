@@ -44,7 +44,7 @@ import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVer
 import { endOf, rememberedOf, Tactus, type Airing } from './lib/tactus.js'
 import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
 import { parseSearchQuery, SongCache, type Search, type SearchField } from './lib/cache.js'
-import { PostgresSongStore } from './lib/postgres.js'
+import { postgresConfigFromEnv, PostgresSongStore } from './lib/postgres.js'
 import type { SongStore } from './lib/store.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
@@ -52,7 +52,9 @@ import { Introduced, sitemapOf } from './lib/sitemap.js'
 import { aboutOf, cardOf, excerptOf, headlineOf, playlistExcerptOf, speak, speakPlaylist, type Card, type PlaylistEntry } from './lib/speaks.js'
 import { decodePlaylist, playlistAsked, playlistJsonAsked } from './lib/playlist.js'
 
-const { SERVER_PORT, CACHE_PATH, DATABASE_URL } = getEnv()
+const env = getEnv()
+const { SERVER_PORT, CACHE_PATH } = env
+const pgConfig = postgresConfigFromEnv(env)
 
 const memory = 'memory/tactus.jsonl'
 
@@ -438,14 +440,14 @@ async function syncCalendar() {
 // to the Tactus without search.
 const cache: SongStore | undefined = (() => {
   try {
-    if (DATABASE_URL) return new PostgresSongStore(DATABASE_URL, defaultShow.id)
+    if (pgConfig) return new PostgresSongStore(pgConfig, defaultShow.id)
     return new SongCache(CACHE_PATH)
   } catch (error) {
     console.warn(`the cache of the Songs received cannot be kept: ${(error as Error).message}`)
     return undefined
   }
 })()
-const cacheKind = DATABASE_URL ? `PostgreSQL (${defaultShow.id})` : `SQLite (${CACHE_PATH})`
+const cacheKind = pgConfig ? `PostgreSQL (${defaultShow.id})` : `SQLite (${CACHE_PATH})`
 /** Whether the cache answered last time it was asked. */
 let cached = false
 let keeping = false

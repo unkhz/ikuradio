@@ -1,0 +1,43 @@
+# Rebuildable PostgreSQL index store for ikuradio (shared across Shows,
+# partitioned by `show`). Every table here is a disposable index derived from
+# the Archive and Tactus — WAL archiving and logical backups are explicitly
+# disabled so this cluster never requires a backup secret or touches another
+# app's S3 bucket in the shared `apps` namespace.
+apiVersion: acid.zalan.do/v1
+kind: postgresql
+metadata:
+  name: ikuradio-pg
+  namespace: apps
+  labels:
+    app.kubernetes.io/part-of: ikuradio
+spec:
+  teamId: acid
+  numberOfInstances: 1
+  enableLogicalBackup: false
+  volume:
+    size: 1Gi
+  users:
+    radio:
+      - nosuperuser
+  databases:
+    ikuradio: radio
+  postgresql:
+    version: "17"
+  # Override any namespace-scoped pod_environment_secret (e.g. postgres-backup-secret)
+  # so Spilo does not attempt WAL-G archiving for this disposable index database.
+  env:
+    - name: USE_WALG_BACKUP
+      value: "false"
+    - name: USE_WALG_RESTORE
+      value: "false"
+    - name: WAL_S3_BUCKET
+      value: ""
+    - name: BACKUP_SCHEDULE
+      value: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
