@@ -9,8 +9,4 @@ The work is performed in a loop. There are two entities working: a slightly mad 
 5. Push the commits you made to origin.
 6. Have a moment of silent meditation, minimum 1 hour, before continuing from the first step in the loop again.
 
-## Rules
-
-- Do NOT raise questions as part of the loop. The loop is autonomous. Log open questions and problems as issue records
-- Commit often, push at least once per loop iteration
-- Do NOT use MusicGen without a guiding audio input. It's really old model. Music produced without audio guide, which ties the tonality/rythm/groove to the Song, is simply going to be unusable slop without any relation to the Song. Guiding audio input is THE ONLY allowed way of using MusicGen in any scenario.
+See [AGENTS.md](./AGENTS.md) for project rules, workspace workflow, and required context.
