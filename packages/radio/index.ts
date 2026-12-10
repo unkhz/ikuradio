@@ -18,7 +18,7 @@
 //   GET /s/<n>/<slug>  the Receiver, tuned to Song n from its beginning: its only address
 //   GET /sitemap.xml  the address of every Song received that has its intro, and nothing else
 
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { normalize } from 'node:path'
 // The Receiver's page, built by packages/ui/build.ts before the Radio is: each
 // file named by a hash of what it holds, every one imported as a file, so the
@@ -43,7 +43,7 @@ import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
 import { endOf, rememberedOf, Tactus, type Airing } from './lib/tactus.js'
 import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
-import { SongCache, type Search } from './lib/cache.js'
+import { parseSearchQuery, SongCache, type Search, type SearchField } from './lib/cache.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
 import { Introduced, sitemapOf } from './lib/sitemap.js'
@@ -54,14 +54,20 @@ const { SERVER_PORT, CACHE_PATH } = getEnv()
 
 const memory = 'memory/tactus.jsonl'
 
-/** What the Radio remembers: every live Song it has ever announced, plus recent encores. */
+/** What the Radio remembers: every live Song it has ever announced, plus recent encores. Compacts pruned encores on boot. */
 async function remember(): Promise<Airing[]> {
   try {
     const parsed = (await readFile(memory, 'utf8'))
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Airing)
-    return rememberedOf(parsed)
+    const kept = rememberedOf(parsed)
+    if (parsed.length - kept.length >= 50) {
+      const tmp = `${memory}.${process.pid}.tmp`
+      await writeFile(tmp, `${kept.map((a) => JSON.stringify(a)).join('\n')}\n`)
+      await rename(tmp, memory)
+    }
+    return kept
   } catch {
     return []
   }
@@ -114,7 +120,7 @@ async function preparedAhead(maxSong: bigint, liveCeiling: bigint, nowMs: number
       if (!session || session.version !== sessionVersion) continue
       entry = { airing: { song, begins: nowMs, seconds: session.seconds }, session }
       aheadCatalog.set(song, entry)
-      summaries.set(song, {
+      rememberSummary(song, {
         mood: session.mood,
         ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
       })
@@ -124,26 +130,48 @@ async function preparedAhead(maxSong: bigint, liveCeiling: bigint, nowMs: number
   return out
 }
 
+function fieldTextOf(session: Session, field: SearchField): string {
+  switch (field) {
+    case 'song':
+      return session.song
+    case 'name':
+      return session.name ?? ''
+    case 'mood':
+      return (session.mood ?? []).join(' ')
+    case 'music':
+      return [session.sound ?? '', session.musicianism ?? '', session.pattern ?? '', session.motif ?? '', ...(session.tracks ?? [])].join(' ')
+    case 'arrangement':
+      return [session.arrangement ?? '', session.arrangementTitle ?? ''].join(' ')
+    case 'mode':
+      return session.mode ?? ''
+    case 'heard':
+      return session.perspectives?.length
+        ? session.perspectives.flatMap((p) => [p.title, p.variant ?? '', p.slug]).join(' ')
+        : 'plainly'
+    case 'choir':
+      return [session.choir ?? '', ...(session.singers ?? []).flatMap((s) => [s.name ?? '', s.id ?? ''])].join(' ')
+    case 'meta':
+      return [
+        session.lang === 'fi' ? 'fi finnish' : (session.lang ?? 'en english'),
+        session.musicianism ?? '',
+        session.pattern ?? '',
+        session.motif ?? '',
+        `${Math.round(session.tempo)} bpm`,
+        ...(session.tracks ?? []),
+      ].join(' ')
+    case 'thought':
+      return session.thought ?? ''
+  }
+}
+
 function matchesPreparedSearch(session: Session, search: Search): boolean {
-  if (search.q) {
-    const needle = search.q.toLowerCase()
-    const haystack = [
-      session.song,
-      session.name ?? '',
-      ...(session.mood ?? []),
-      session.sound ?? '',
-      session.arrangement ?? '',
-      session.arrangementTitle ?? '',
-      session.mode,
-      session.choir ?? '',
-      session.thought ?? '',
-      ...(session.perspectives?.length
-        ? session.perspectives.flatMap((p) => [p.title, p.variant ?? '', p.slug])
-        : ['plainly']),
-    ]
-      .join(' ')
-      .toLowerCase()
-    if (!haystack.includes(needle)) return false
+  const parsed = parseSearchQuery(search.q)
+  if (!parsed) return true
+  const allFields: SearchField[] = ['song', 'name', 'mood', 'music', 'arrangement', 'mode', 'heard', 'choir', 'meta', 'thought']
+  const fullText = allFields.map((f) => fieldTextOf(session, f)).join(' ').toLowerCase()
+  for (const clause of parsed.clauses) {
+    const hay = clause.field ? fieldTextOf(session, clause.field).toLowerCase() : fullText
+    if (!clause.values.some(({ text }) => hay.includes(text.toLowerCase()))) return false
   }
   return true
 }
@@ -173,6 +201,29 @@ function sessionUrl(path: string, base: string): string {
   const url = new URL(path, base)
   if (archiveVersion && path.startsWith('sessions/')) url.searchParams.set('v', archiveVersion)
   return url.href
+}
+
+/** Last seen HTTP ETag and cached body for conditional manifest reads (`If-None-Match` → 304). */
+const manifestEtags = new Map<string, { etag: string; value: unknown }>()
+
+async function readConditional<T>(path: string): Promise<{ status: 'ok'; value: T; etag?: string } | { status: 'not-modified'; value: T; etag: string } | { status: 'missing' }> {
+  const cachedEntry = manifestEtags.get(path)
+  try {
+    const response = await fetch(sessionUrl(path, reading), {
+      ...(cachedEntry ? { headers: { 'If-None-Match': cachedEntry.etag } } : {}),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (response.status === 304 && cachedEntry) {
+      return { status: 'not-modified', value: cachedEntry.value as T, etag: cachedEntry.etag }
+    }
+    if (!response.ok) return { status: 'missing' }
+    const value = (await response.json()) as T
+    const etag = response.headers.get('etag') ?? undefined
+    if (etag) manifestEtags.set(path, { etag, value })
+    return { status: 'ok', value, ...(etag ? { etag } : {}) }
+  } catch {
+    return { status: 'missing' }
+  }
 }
 
 async function read<T>(path: string): Promise<T | undefined> {
@@ -264,7 +315,8 @@ async function nextFavourite() {
  */
 async function listen() {
   if (tactus.next) return
-  const index = await read<ArchiveIndex>(paths.index)
+  const indexRes = await readConditional<ArchiveIndex>(paths.index)
+  const index = indexRes.status === 'missing' ? undefined : indexRes.value
   const found = index && (await nextPlayable(index.songs))
   const encore = !found && tactus.hungry ? await nextFavourite() : undefined
   const chosen = found ?? encore
@@ -281,8 +333,17 @@ async function listen() {
   )
 }
 
-/** What a list of Songs shows of each: its name and its weather, read once from its Session. */
+/** Bounded LRU of Song summaries (mood + name/slug) for fallback paging and `/songs/after`. */
 const summaries = new Map<string, { mood: string[]; name?: string; slug?: string }>()
+const keptSummaries = 500
+function rememberSummary(song: string, entry: { mood: string[]; name?: string; slug?: string }) {
+  summaries.delete(song)
+  summaries.set(song, entry)
+  if (summaries.size > keptSummaries) {
+    const oldest = summaries.keys().next().value
+    if (oldest !== undefined) summaries.delete(oldest)
+  }
+}
 /**
  * What a Song's page tells of it, by its number, for the Songs whose pages
  * were last asked for. Cleared on Archive version bumps or Song refreshes so
@@ -291,15 +352,22 @@ const summaries = new Map<string, { mood: string[]; name?: string; slug?: string
 const cards = new Map<string, { card: Card; introAsked: number }>()
 const keptCards = 500
 async function summary(song: string) {
-  if (!summaries.has(song)) {
-    const session = await read<Session>(paths.session(song))
-    if (session)
-      summaries.set(song, {
-        mood: session.mood,
-        ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
-      })
+  const existing = summaries.get(song)
+  if (existing) {
+    summaries.delete(song)
+    summaries.set(song, existing)
+    return existing
   }
-  return summaries.get(song)
+  const session = await read<Session>(paths.session(song))
+  if (session) {
+    const entry = {
+      mood: session.mood,
+      ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
+    }
+    rememberSummary(song, entry)
+    return entry
+  }
+  return undefined
 }
 
 /**
@@ -310,7 +378,10 @@ async function summary(song: string) {
 async function syncCalendar() {
   const calendar = defaultShow.calendar
   if (!calendar) return
-  const index = await read<ArchiveIndex>(paths.index)
+  const indexRes = await readConditional<ArchiveIndex>(paths.index)
+  if (indexRes.status === 'missing') return
+  if (indexRes.status === 'not-modified' && calendarCatalog.size > 0) return
+  const index = indexRes.value
   if (!index?.songs) return
   const listed = new Set(index.songs)
   let removed = 0
@@ -335,7 +406,7 @@ async function syncCalendar() {
       begins: revealTimeOf(calendar, n),
       seconds: session.seconds,
     })
-    summaries.set(song, {
+    rememberSummary(song, {
       mood: session.mood,
       ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
     })
@@ -362,21 +433,26 @@ const cache = (() => {
 /** Whether the cache answered last time it was asked. */
 let cached = false
 let keeping = false
+/** Tracks last synced source length and `names.json` ETag so idle ticks skip full SQLite scans. */
+let lastSyncedCount = -1
+let lastSyncedNamesEtag: string | undefined
 /** Readies the cache if it was away, and fills in every Song announced that it does not hold. */
-async function keepCache() {
+async function keepCache(force = false) {
   if (!cache || keeping) return
   keeping = true
   try {
     if (!cached) {
       await cache.prepare()
       cached = true
+      lastSyncedCount = -1
+      lastSyncedNamesEtag = undefined
       console.log('the cache of the Songs received is there')
     }
     const readFresh = async (song: string) => {
       const found = await read<Session>(paths.session(song))
       if (found) {
         cards.delete(song)
-        summaries.set(song, {
+        rememberSummary(song, {
           mood: found.mood,
           ...(found.name ? { name: found.name, slug: slugOf(found.name) } : {}),
         })
@@ -387,17 +463,21 @@ async function keepCache() {
       return found
     }
     const source = defaultShow.calendar ? calendarAll() : tactus.history
-    if (defaultShow.calendar) {
+    if (defaultShow.calendar && (force || source.length !== lastSyncedCount)) {
       const pruned = cache.prune(new Set(source.map((a) => a.song)))
       if (pruned) console.log(`the cache pruned ${pruned} rewound Song${pruned === 1 ? '' : 's'}`)
     }
-    const added = await cache.fill(source, readFresh)
-    if (added) console.log(`the cache keeps ${added} more Songs`)
-    // Detect newly named Songs AND rewritten Songs whose slug changed in names.json
-    const names = await read<Record<string, string>>(paths.names)
-    if (names) {
-      const found = await cache.renamed(names, readFresh)
+    if (force || source.length !== lastSyncedCount) {
+      const added = await cache.fill(source, readFresh)
+      if (added) console.log(`the cache keeps ${added} more Songs`)
+      lastSyncedCount = source.length
+    }
+    // Detect newly named Songs AND rewritten Songs whose slug changed in names.json (skipped when ETag matches last sync)
+    const namesRes = await readConditional<Record<string, string>>(paths.names)
+    if (namesRes.status !== 'missing' && (force || !namesRes.etag || namesRes.etag !== lastSyncedNamesEtag)) {
+      const found = await cache.renamed(namesRes.value, readFresh)
       if (found) console.log(`the cache updated names for ${found} Songs`)
+      lastSyncedNamesEtag = namesRes.etag
     }
     // When the Archive's version stamp changes (a Song was rewritten), refresh affected rows in SQLite
     if (archiveVersion && archiveVersion !== cache.archiveVersion()) {
@@ -451,7 +531,9 @@ function learnIntros() {
 let archiveVersion: string | null = null
 let archiveVersionSong: string | undefined
 async function readVersion() {
-  const stamp = await read<{ version?: string; song?: string }>(paths.version)
+  const res = await readConditional<{ version?: string; song?: string }>(paths.version)
+  if (res.status !== 'ok') return
+  const stamp = res.value
   if (!stamp?.version) return
   const changed = archiveVersion !== null && stamp.version !== archiveVersion
   archiveVersion = stamp.version
@@ -460,11 +542,14 @@ async function readVersion() {
     cards.clear()
     summaries.clear()
     aheadCatalog.clear()
+    manifestEtags.delete(paths.index)
+    manifestEtags.delete(paths.names)
+    sitemapCache = undefined
     if (defaultShow.calendar) {
       calendarCatalog.clear()
       await syncCalendar()
     }
-    void keepCache()
+    void keepCache(true)
   }
 }
 
@@ -500,6 +585,9 @@ const told = (airing: Airing | undefined, archive: string) =>
     mode: airing.mode ?? 'live',
     ...(airing.setup ? { setup: airing.setup } : {}),
   }
+
+/** Cached rendered `/sitemap.xml` body keyed by origin, intro count, names ETag, and revealed ceiling. */
+let sitemapCache: { key: string; xml: string } | undefined
 
 const open = {
   'Access-Control-Allow-Origin': '*',
@@ -960,14 +1048,20 @@ async function answer(request: Request): Promise<Response> {
     await Promise.race([firstIntros, new Promise((resolve) => setTimeout(resolve, 20_000))])
     // a Radio that has only just begun has not yet asked: an empty list now would be taken (and kept) for the whole list, so it says 'later'
     if (!learnedOnce) return new Response(null, { status: 503, headers: { 'Retry-After': '30', 'Cache-Control': 'no-store' } })
-    const names = await read<Record<string, string>>(paths.names)
-    const slugs = new Map<string, string>()
-    for (const [slug, song] of Object.entries(names ?? {})) slugs.set(song, slug)
+    const namesRes = await readConditional<Record<string, string>>(paths.names)
+    const names = namesRes.status === 'missing' ? {} : namesRes.value
+    const namesTag = namesRes.status === 'missing' ? '' : (namesRes.etag ?? String(Object.keys(names).length))
     const origin = `${request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)}://${request.headers.get('host') ?? url.host}`
     const received = show.calendar
       ? calendarRevealed(show.calendar, calendarNow()).map((a) => a.song)
       : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
-    return new Response(sitemapOf(origin, received, introduced, slugs), {
+    const cacheKey = `${origin}|${introduced.size}|${namesTag}|${received.length}|${received.at(-1) ?? ''}`
+    if (!sitemapCache || sitemapCache.key !== cacheKey) {
+      const slugs = new Map<string, string>()
+      for (const [slug, song] of Object.entries(names)) slugs.set(song, slug)
+      sitemapCache = { key: cacheKey, xml: sitemapOf(origin, received, introduced, slugs) }
+    }
+    return new Response(sitemapCache.xml, {
       headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
     })
   }

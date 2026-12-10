@@ -45,7 +45,7 @@ describe('cachedFrom', () => {
       arrangementTitle: 'The Song as it always was',
       sound: 'oud',
       choir: 'a woman, with a child',
-      meta: 'band 80 bpm',
+      meta: 'en english band 80 bpm',
       perspectives: [{ ...home, variant: 'x' }],
     })
   })
@@ -284,5 +284,104 @@ describe('free-text weighted metadata search (FTS5)', () => {
     expect((await db.page({ q: '"long breath" kraut' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
     expect((await db.page({ q: 'free time drone' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
     expect((await db.page({ q: 'echo sea' }, 0, 10, end)).songs.map((s) => s.song)).toEqual(['2014'])
+  })
+
+  it('supports key:value filters with official + friendly aliases, comma-separated OR lists, quotes, and safe unknown-key fallback', async () => {
+    expect(ftsQueryOf('heard:finnish choir:tessa music:concrete')).toEqual({
+      match: 'perspectives : "finnish"* choir : "tessa"* {sound meta} : "concrete"*',
+    })
+    expect(ftsQueryOf('music:concrete,imaginarium')).toEqual({
+      match: '({sound meta} : "concrete"* OR {sound meta} : "imaginarium"*)',
+    })
+    expect(ftsQueryOf('heard:"chorus coming home",finnish arr:"long breath"')).toEqual({
+      match: '(perspectives : "chorus coming home" OR perspectives : "finnish"*) arrangement : "long breath"',
+    })
+    expect(ftsQueryOf('song:2014')).toEqual({ match: 'song : "2014"*', exactSong: '2014' })
+    // Unknown prefixes like timestamps fall back cleanly without FTS5 syntax errors
+    expect(ftsQueryOf('2:30 unknown:val')).toEqual({ match: '"2" "30"* "unknown"* "val"*' })
+    expect(ftsQueryOf('mode: mode:,,,')).toBeUndefined()
+
+    const mk = (overrides: Partial<Session> & { song: string; begins: number }) =>
+      cachedFrom(
+        {
+          mode: 'dorian',
+          tempo: 96,
+          mood: ['mist'],
+          choir: 'a woman',
+          sound: 'piano',
+          perspectives: [],
+          ...overrides,
+        } as unknown as Session,
+        { song: overrides.song, begins: overrides.begins, seconds: 240 },
+      )
+
+    await db.add(
+      mk({
+        song: '1',
+        begins: t0 + 1 * minute,
+        name: 'Talvi',
+        lang: 'fi',
+        mode: 'aeolian',
+        musicianism: 'concrete',
+        arrangement: 'tiptap-joululaulu',
+        arrangementTitle: 'Tiptap Joululaulu',
+        mood: ['heavy snow', 'frost'],
+        choir: 'solo lead',
+        singers: [{ id: 'tessa', name: 'Tessa', body: 'female', harmony: 0 }],
+        perspectives: [{ slug: 'lang-finnish', title: 'Finnish song', facet: 'lang' }],
+      }),
+    )
+    await db.add(
+      mk({
+        song: '2',
+        begins: t0 + 2 * minute,
+        name: 'Clockwork Sea',
+        mode: 'dorian',
+        musicianism: 'imaginarium',
+        arrangement: 'the-long-breath',
+        arrangementTitle: 'The Long Breath',
+        mood: ['salt wind'],
+        choir: 'Leo',
+        singers: [{ id: 'leo', name: 'Leo', body: 'male', harmony: 0 }],
+        perspectives: [{ slug: 'progression-chorus-homecoming', title: 'A chorus coming home', facet: 'progression' }],
+      }),
+    )
+    await db.add(
+      mk({
+        song: '3',
+        begins: t0 + 3 * minute,
+        name: 'Plain Drift',
+        mode: 'lydian',
+        musicianism: 'band',
+        sound: 'warm organ',
+        mood: ['amber dusk'],
+        choir: 'Mira',
+        singers: [{ id: 'mira', name: 'Mira', body: 'female', harmony: 0 }],
+        perspectives: [],
+      }),
+    )
+
+    const end = t0 + 20 * minute
+    const hits = async (q: string) => (await db.page({ q }, 0, 10, end)).songs.map((s) => s.song).sort()
+
+    // Official + friendly aliases
+    expect(await hits('heard:finnish choir:tessa music:concrete')).toEqual(['1'])
+    expect(await hits('perspective:finnish singer:tessa musicianism:concrete')).toEqual(['1'])
+    expect(await hits('weather:snow')).toEqual(['1'])
+    expect(await hits('mood:snow')).toEqual(['1'])
+    expect(await hits('arr:"long breath"')).toEqual(['2'])
+    expect(await hits('arrangement:"long breath"')).toEqual(['2'])
+    expect(await hits('band:organ')).toEqual(['3'])
+    expect(await hits('lang:fi')).toEqual(['1'])
+    expect(await hits('heard:plainly')).toEqual(['3'])
+
+    // Comma-separated OR lists (bare & quoted)
+    expect(await hits('music:concrete,imaginarium')).toEqual(['1', '2'])
+    expect(await hits('choir:tessa,mira')).toEqual(['1', '3'])
+    expect(await hits('heard:"chorus coming home",finnish')).toEqual(['1', '2'])
+    expect(await hits('mode:aeolian,lydian')).toEqual(['1', '3'])
+    expect(await hits('title:Talvi,Drift')).toEqual(['1', '3'])
+    // Column isolation: "snow" is in mood (song 1), not choir
+    expect(await hits('choir:snow')).toEqual([])
   })
 })

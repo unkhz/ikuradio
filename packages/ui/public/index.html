@@ -751,8 +751,14 @@
       #song-found[hidden] {
         display: none;
       }
+      .search-row {
+        display: flex;
+        gap: 0.35rem;
+        align-items: stretch;
+      }
       #search-text {
-        width: 100%;
+        flex: 1;
+        min-width: 0;
         min-height: 44px;
         box-sizing: border-box;
         font: inherit;
@@ -768,6 +774,47 @@
       #search-text:focus-visible {
         border-color: var(--glow);
         outline: none;
+      }
+      #search-help-btn {
+        flex: none;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0;
+        font: inherit;
+        color: var(--edge);
+        background: var(--hull);
+        border: 2px dotted #34434f;
+        border-radius: 0.4rem;
+        cursor: pointer;
+      }
+      #search-help-btn:hover,
+      #search-help-btn:focus-visible,
+      #search-help-btn[aria-expanded='true'] {
+        color: var(--glow);
+        border-color: var(--glow);
+        outline: none;
+      }
+      #search-help {
+        font-size: 0.8em;
+        line-height: 1.45;
+        color: var(--edge);
+        background: var(--hull);
+        border: 2px dotted #34434f;
+        border-radius: 0.4rem;
+        padding: 0.5rem 0.65rem;
+      }
+      #search-help[hidden] {
+        display: none;
+      }
+      #search-help p {
+        margin: 0 0 0.35rem;
+      }
+      #search-help p:last-child {
+        margin-bottom: 0;
+      }
+      #search-help code {
+        color: var(--chorus);
+        font-family: inherit;
       }
       /* what the search shows, with a way out */
       #song-found {
@@ -1140,7 +1187,14 @@
         <button id="close-songs" type="button" aria-label="Close">×</button>
       </header>
       <form id="song-search" hidden>
-        <input id="search-text" name="q" type="search" placeholder="search name, weather, band, arrangement, mode, thought…" autocomplete="off" spellcheck="false" aria-label="Search Songs by metadata" />
+        <div class="search-row">
+          <input id="search-text" name="q" type="search" placeholder="search text or key:value (e.g. choir:tessa music:concrete)…" autocomplete="off" spellcheck="false" aria-label="Search Songs by metadata" />
+          <button id="search-help-btn" type="button" aria-label="Search keys help" aria-expanded="false" aria-controls="search-help" title="Available search keys">?</button>
+        </div>
+        <div id="search-help" hidden>
+          <p>Filter with <code>key:value</code>, commas for OR, and quotes for phrases: <code>heard:finnish</code> <code>choir:tessa</code> <code>music:concrete,imaginarium</code> <code>arr:"long breath"</code></p>
+          <p>Keys: <code>name</code>/<code>title</code> · <code>mood</code>/<code>weather</code> · <code>music</code>/<code>musicianism</code>/<code>band</code>/<code>sound</code> · <code>arr</code>/<code>arrangement</code>/<code>form</code> · <code>mode</code>/<code>scale</code> · <code>heard</code>/<code>perspective</code> · <code>choir</code>/<code>singer</code>/<code>voice</code> · <code>pattern</code> · <code>motif</code> · <code>track</code> · <code>tempo</code> · <code>lang</code> · <code>thought</code> · <code>song</code></p>
+        </div>
       </form>
       <p id="song-found" hidden></p>
       <div id="song-window">

@@ -154,4 +154,18 @@ describe('what follows a Song heard again', () => {
       expect(encores.at(-1)!.begins).toBe(5500 * 1000 + 500)
     })
   })
+
+  it('reuses cached history/encores views without per-access array copies and scans next from the tail', () => {
+    let now = 5_000_000
+    const aired: Airing[] = []
+    for (let i = 1; i <= 5000; i++) aired.push({ song: String(i), begins: i * 1000, seconds: 1 })
+    const tactus = new Tactus(aired, () => now)
+    expect(tactus.history).toBe(tactus.history)
+    expect(tactus.encores).toBe(tactus.encores)
+    expect(tactus.next).toBeUndefined()
+    const announced = tactus.announce('5001', 300)!
+    expect(tactus.next).toEqual(announced)
+    expect(tactus.history.at(-1)?.song).toBe('5001')
+    expect(tactus.after('100')).toEqual({ song: '101' })
+  })
 })

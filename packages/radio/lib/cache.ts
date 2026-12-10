@@ -13,7 +13,7 @@ import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
-export const schemaVersion = 4
+export const schemaVersion = 5
 
 /** A Song as the list shows it and the search finds it. */
 export type CachedSong = {
@@ -57,49 +57,209 @@ export type CacheScope = { maxSong?: bigint; live?: boolean }
  */
 export const ftsWeights = [20, 12, 8, 7, 6, 5, 4.5, 3.5, 3, 2] as const
 
+/** Canonical search fields addressable via `key:value` syntax in free-text search. */
+export type SearchField =
+  | 'song'
+  | 'name'
+  | 'mood'
+  | 'music'
+  | 'arrangement'
+  | 'mode'
+  | 'heard'
+  | 'choir'
+  | 'meta'
+  | 'thought'
+
+/** Maps both official domain terms and friendly aliases to canonical search fields. */
+export const searchFieldAliases: Record<string, SearchField> = {
+  song: 'song',
+  num: 'song',
+  number: 'song',
+  name: 'name',
+  title: 'name',
+  mood: 'mood',
+  weather: 'mood',
+  music: 'music',
+  musicianism: 'music',
+  sound: 'music',
+  band: 'music',
+  arrangement: 'arrangement',
+  arr: 'arrangement',
+  form: 'arrangement',
+  mode: 'mode',
+  scale: 'mode',
+  heard: 'heard',
+  perspective: 'heard',
+  perspectives: 'heard',
+  choir: 'choir',
+  singer: 'choir',
+  singers: 'choir',
+  voice: 'choir',
+  voices: 'choir',
+  meta: 'meta',
+  pattern: 'meta',
+  motif: 'meta',
+  track: 'meta',
+  tracks: 'meta',
+  tempo: 'meta',
+  bpm: 'meta',
+  lang: 'meta',
+  language: 'meta',
+  thought: 'thought',
+  thoughts: 'thought',
+}
+
+const ftsColumnExpr: Record<SearchField, string> = {
+  song: 'song',
+  name: 'name',
+  mood: 'mood',
+  music: '{sound meta}',
+  arrangement: 'arrangement',
+  mode: 'mode',
+  heard: 'perspectives',
+  choir: 'choir',
+  meta: 'meta',
+  thought: 'thought',
+}
+
+/** One AND-ed clause of a parsed search query, with one or more comma-separated OR values. */
+export type SearchClause = {
+  field?: SearchField
+  values: { text: string; phrase: boolean }[]
+}
+
+/** Structured search AST shared by FTS5, PostgreSQL GIN, and in-memory preview matching. */
+export type ParsedSearch = {
+  clauses: SearchClause[]
+  exactSong?: string
+}
+
+const cleanPhrase = (raw: string) =>
+  raw
+    .replace(/[^\p{L}\p{N}\s'-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+const cleanBareParts = (raw: string) =>
+  raw
+    .split(/[^\p{L}\p{N}'-]+/u)
+    .map((part) => part.replace(/^['-]+|['-]+$/g, ''))
+    .filter(Boolean)
+
 /**
- * Turns a listener's free-text query into a safe SQLite FTS5 `MATCH` expression.
- * Supports quoted phrases (`"long breath"`), prefix matching on plain words (`kraut` → `"kraut"*`),
- * formatted Song numbers (`2,014` → `"2014"*`), and multi-word AND semantics.
- * Never throws on punctuation or malformed quotes; returns undefined if nothing searchable remains.
+ * Parses a listener's free-text query into structured clauses supporting:
+ * - Plain words and quoted phrases (`"long breath" dorian`)
+ * - Inclusive `key:value` filters with official + friendly aliases (`heard:finnish`, `choir:tessa`, `music:concrete`, `arr:"long breath"`, `weather:snow`)
+ * - Comma-separated OR lists within a key (`mode:dorian,aeolian`, `heard:"chorus coming home",finnish`)
+ * - Formatted Song numbers (`2,014` → exactSong `2014`)
+ * Unknown prefixes (like `2:30`) fall back safely to plain text and never throw.
  */
-export function ftsQueryOf(raw?: string): { match: string; exactSong?: string } | undefined {
+export function parseSearchQuery(raw?: string): ParsedSearch | undefined {
   if (!raw) return undefined
   const trimmed = raw.trim().slice(0, 160)
   if (!trimmed) return undefined
-  const terms: string[] = []
-  const tokenPattern = /"([^"]*)"|(\S+)/g
-  for (const hit of trimmed.matchAll(tokenPattern)) {
-    if (terms.length >= 12) break
-    const quoted = hit[1]
-    if (quoted !== undefined) {
-      const cleaned = quoted
-        .replace(/[^\p{L}\p{N}\s'-]+/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      if (cleaned) terms.push(`"${cleaned}"`)
+
+  const clauses: SearchClause[] = []
+  let i = 0
+  const n = trimmed.length
+
+  const readQuoted = (): string => {
+    i++ // skip opening quote
+    let out = ''
+    while (i < n && trimmed[i] !== '"') out += trimmed[i++]
+    if (i < n && trimmed[i] === '"') i++
+    return cleanPhrase(out)
+  }
+
+  while (i < n && clauses.length < 12) {
+    while (i < n && /\s/.test(trimmed[i]!)) i++
+    if (i >= n) break
+
+    if (trimmed[i] === '"') {
+      const cleaned = readQuoted()
+      if (cleaned) clauses.push({ values: [{ text: cleaned, phrase: true }] })
       continue
     }
-    const bare = hit[2]!
-    // formatted Song numbers like "2,014" → "2014"
+
+    // Check for `key:` prefix matching a known official or friendly alias
+    const rest = trimmed.slice(i)
+    const keyMatch = rest.match(/^([a-zA-Z]+):/)
+    const field = keyMatch ? searchFieldAliases[keyMatch[1]!.toLowerCase()] : undefined
+    if (keyMatch && field) {
+      i += keyMatch[0].length
+      const values: { text: string; phrase: boolean }[] = []
+      while (i < n && !/\s/.test(trimmed[i]!) && values.length < 12) {
+        if (trimmed[i] === ',') {
+          i++
+          continue
+        }
+        if (trimmed[i] === '"') {
+          const cleaned = readQuoted()
+          if (cleaned) values.push({ text: cleaned, phrase: true })
+        } else {
+          let token = ''
+          while (i < n && trimmed[i] !== ',' && !/\s/.test(trimmed[i]!)) token += trimmed[i++]
+          if (field === 'song' && /^\d[\d]*$/.test(token)) {
+            values.push({ text: token, phrase: false })
+          } else {
+            const parts = cleanBareParts(token)
+            if (parts.length === 1) values.push({ text: parts[0]!, phrase: false })
+            else if (parts.length > 1) values.push({ text: parts.join(' '), phrase: true })
+          }
+        }
+        if (i < n && trimmed[i] === ',') i++
+        else break
+      }
+      if (values.length > 0) clauses.push({ field, values })
+      continue
+    }
+
+    // Plain bare token (or unknown `foo:bar` fallback)
+    let bare = ''
+    while (i < n && !/\s/.test(trimmed[i]!)) bare += trimmed[i++]
     if (/^\d[\d,]*$/.test(bare)) {
       const digits = bare.replace(/,/g, '')
-      if (digits) terms.push(`"${digits}"*`)
+      if (digits) clauses.push({ values: [{ text: digits, phrase: false }] })
       continue
     }
-    const parts = bare
-      .split(/[^\p{L}\p{N}'-]+/u)
-      .map((part) => part.replace(/^['-]+|['-]+$/g, ''))
-      .filter(Boolean)
-    for (const part of parts) {
-      if (terms.length >= 12) break
-      terms.push(part.length >= 2 ? `"${part}"*` : `"${part}"`)
+    for (const part of cleanBareParts(bare)) {
+      if (clauses.length >= 12) break
+      clauses.push({ values: [{ text: part, phrase: false }] })
     }
   }
-  if (terms.length === 0) return undefined
+
+  if (clauses.length === 0) return undefined
   const digitsOnly = trimmed.replace(/,/g, '')
-  const exactSong = /^\d{1,400}$/.test(digitsOnly) ? digitsOnly : undefined
-  return { match: terms.join(' '), ...(exactSong ? { exactSong } : {}) }
+  let exactSong = /^\d{1,400}$/.test(digitsOnly) ? digitsOnly : undefined
+  if (
+    !exactSong &&
+    clauses.length === 1 &&
+    clauses[0]!.field === 'song' &&
+    clauses[0]!.values.length === 1 &&
+    /^\d{1,400}$/.test(clauses[0]!.values[0]!.text)
+  ) {
+    exactSong = clauses[0]!.values[0]!.text
+  }
+  return { clauses, ...(exactSong ? { exactSong } : {}) }
+}
+
+/**
+ * Turns a listener's free-text query into a safe SQLite FTS5 `MATCH` expression,
+ * supporting `key:value` column filters, comma-separated OR lists, quoted phrases,
+ * prefix matching, formatted Song numbers, and multi-term AND semantics.
+ */
+export function ftsQueryOf(raw?: string): { match: string; exactSong?: string } | undefined {
+  const parsed = parseSearchQuery(raw)
+  if (!parsed) return undefined
+  const formatVal = ({ text, phrase }: { text: string; phrase: boolean }) =>
+    phrase ? `"${text}"` : text.length >= 2 ? `"${text}"*` : `"${text}"`
+  const parts = parsed.clauses.map(({ field, values }) => {
+    if (!field) return formatVal(values[0]!)
+    const col = ftsColumnExpr[field]
+    const exprs = values.map((v) => `${col} : ${formatVal(v)}`)
+    return exprs.length === 1 ? exprs[0]! : `(${exprs.join(' OR ')})`
+  })
+  return { match: parts.join(' '), ...(parsed.exactSong ? { exactSong: parsed.exactSong } : {}) }
 }
 
 /** How music names each mode. */
@@ -129,9 +289,19 @@ const modeNames: Record<string, string> = {
 /** A mode's name as music says it; one the song learns later is named as it is written, capitalized. */
 export const modeName = (mode: string) => modeNames[mode] ?? mode.charAt(0).toUpperCase() + mode.slice(1)
 
-/** Summarizes a Session's tempo variations, musicianism, per-part patterns/motifs, active tracks, and part kinds into searchable metadata words. */
+/** Summarizes a Session's tempo variations, language, musicianism, per-part patterns/motifs, active tracks, and part kinds into searchable metadata words. */
 function metaOf(session: Session): string {
   const tokens = new Set<string>()
+  const lang = (session.lang ?? '').trim().toLowerCase()
+  if (lang === 'fi') {
+    tokens.add('fi')
+    tokens.add('finnish')
+  } else if (lang) {
+    tokens.add(lang)
+  } else {
+    tokens.add('en')
+    tokens.add('english')
+  }
   tokens.add(musicianismOf(session.perspectives, session.musicianism).strategy)
   const allParts = (session.iterations ?? []).flatMap((it) => it.parts ?? [])
   const resolvedPattern = patternOf(session.perspectives, session.pattern, allParts).pattern
@@ -155,11 +325,31 @@ function metaOf(session: Session): string {
   return [...tokens].join(' ')
 }
 
+/** Combines a Session's choir description with explicit singer names/ids so `choir:tessa` works reliably. */
+function choirOf(session: Session): string | undefined {
+  const parts: string[] = []
+  if (session.choir) parts.push(session.choir)
+  const seen = new Set(parts.map((p) => p.toLowerCase()))
+  for (const s of session.singers ?? []) {
+    for (const label of [s.name, s.id]) {
+      const cleaned = label?.trim()
+      if (!cleaned) continue
+      const low = cleaned.toLowerCase()
+      if (!seen.has(low) && !(session.choir?.toLowerCase().includes(low))) {
+        seen.add(low)
+        parts.push(cleaned)
+      }
+    }
+  }
+  return parts.length ? parts.join(' ') : undefined
+}
+
 /** A Song as the cache keeps it, from its Session and its airing. */
 export function cachedFrom(session: Session, airing: Airing): CachedSong {
   const arrangement = session.arrangement ?? 'the-song'
   const arrangementTitle = arrangementName(session.arrangement, session.arrangementTitle)
   const meta = metaOf(session)
+  const choir = choirOf(session)
   return {
     song: airing.song,
     begins: airing.begins,
@@ -171,7 +361,7 @@ export function cachedFrom(session: Session, airing: Airing): CachedSong {
     arrangementTitle,
     ...(session.name ? { name: session.name, slug: slugOf(session.name) } : {}),
     ...(session.sound ? { sound: session.sound } : {}),
-    ...(session.choir ? { choir: session.choir } : {}),
+    ...(choir ? { choir } : {}),
     ...(session.thought ? { thought: session.thought } : {}),
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
     ...(meta ? { meta } : {}),

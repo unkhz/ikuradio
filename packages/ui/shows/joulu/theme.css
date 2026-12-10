@@ -817,8 +817,14 @@ p.weather {
 #song-found[hidden] {
   display: none;
 }
+.search-row {
+  display: flex;
+  gap: 0.35rem;
+  align-items: stretch;
+}
 #search-text {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
   box-sizing: border-box;
   font: inherit;
@@ -834,6 +840,47 @@ p.weather {
 #search-text:focus-visible {
   border-color: var(--glow);
   outline: none;
+}
+#search-help-btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  color: var(--edge);
+  background: var(--hull);
+  border: 2px dotted var(--seam);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+#search-help-btn:hover,
+#search-help-btn:focus-visible,
+#search-help-btn[aria-expanded='true'] {
+  color: var(--glow);
+  border-color: var(--glow);
+  outline: none;
+}
+#search-help {
+  font-size: 0.8em;
+  line-height: 1.45;
+  color: var(--edge);
+  background: var(--hull);
+  border: 2px dotted var(--seam);
+  border-radius: 0.4rem;
+  padding: 0.5rem 0.65rem;
+}
+#search-help[hidden] {
+  display: none;
+}
+#search-help p {
+  margin: 0 0 0.35rem;
+}
+#search-help p:last-child {
+  margin-bottom: 0;
+}
+#search-help code {
+  color: var(--chorus);
+  font-family: inherit;
 }
 #song-found {
   margin: 0 0 0.5rem;

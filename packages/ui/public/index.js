@@ -3128,7 +3128,16 @@ const search = { q: (asking.get('q') || '').trim() }
 /** Whether the Radio's cache answered `/songs/page` with search enabled. */
 let searching = false
 const searchInput = document.getElementById('search-text')
+const searchHelpBtn = document.getElementById('search-help-btn')
+const searchHelp = document.getElementById('search-help')
 if (searchInput) searchInput.value = search.q
+searchHelpBtn?.addEventListener('click', () => {
+  if (!searchHelp) return
+  const open = searchHelp.hidden
+  searchHelp.hidden = !open
+  searchHelpBtn.setAttribute('aria-expanded', String(open))
+  drawSongs()
+})
 
 /** The search as the Radio is asked it (`&q=…`). */
 const searchQuery = () => (search.q ? `&q=${encodeURIComponent(search.q)}` : '')

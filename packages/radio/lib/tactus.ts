@@ -61,31 +61,59 @@ const order = (a: string, b: string) =>
   BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0
 
 export class Tactus {
+  private readonly live: Airing[] = []
+  private readonly encoreList: Airing[] = []
+  /** First occurrence index in `live` for each live Song number, for O(1) `after()` lookups. */
+  private readonly liveIndex = new Map<string, number>()
+
   constructor(
     private readonly aired: Airing[] = [],
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    for (const a of aired) this.track(a)
+  }
+
+  private track(airing: Airing) {
+    if (airing.mode === 'encore') {
+      this.encoreList.push(airing)
+      return
+    }
+    if (!airing.mode) {
+      if (!this.liveIndex.has(airing.song)) this.liveIndex.set(airing.song, this.live.length)
+      this.live.push(airing)
+    }
+  }
 
   /** The Song playing now, if one is. */
   get playing(): Airing | undefined {
     const now = this.now()
-    return this.aired.findLast((a) => a.begins <= now && now < endOf(a))
+    for (let i = this.aired.length - 1; i >= 0; i--) {
+      const a = this.aired[i]!
+      if (a.begins <= now) return now < endOf(a) ? a : undefined
+    }
+    return undefined
   }
 
-  /** The Song announced to begin after now, if one is. */
+  /** The Song announced to begin after now, if one is. Scans from the tail so steady-state is O(1). */
   get next(): Airing | undefined {
     const now = this.now()
-    return this.aired.find((a) => a.begins > now)
+    let earliest: Airing | undefined
+    for (let i = this.aired.length - 1; i >= 0; i--) {
+      const a = this.aired[i]!
+      if (a.begins <= now) break
+      earliest = a
+    }
+    return earliest
   }
 
   /** The Songs that have aired, the newest last: the live show, no encores. */
   get history(): readonly Airing[] {
-    return this.aired.filter((a) => !a.mode)
+    return this.live
   }
 
   /** The Airings that are encores, the newest last. */
   get encores(): readonly Airing[] {
-    return this.aired.filter((a) => a.mode === 'encore')
+    return this.encoreList
   }
 
   /** The mode the Tactus declares now: `encore` while a rerun is being aired, else `live`. */
@@ -113,17 +141,32 @@ export class Tactus {
    */
   after(song: string): { song: string } | { live: true } {
     const now = this.now()
-    const live = this.history
-    const at = live.findIndex((a) => a.song === song)
-    const later = at >= 0 ? live.slice(at + 1) : live.filter((a) => order(a.song, song) > 0)
-    const next = later.find((a) => a.song !== song)
+    const live = this.live
+    const at = this.liveIndex.get(song)
+    let next: Airing | undefined
+    if (at !== undefined) {
+      for (let i = at + 1; i < live.length; i++) {
+        if (live[i]!.song !== song) {
+          next = live[i]
+          break
+        }
+      }
+    } else {
+      for (let i = 0; i < live.length; i++) {
+        if (order(live[i]!.song, song) > 0) {
+          next = live[i]
+          break
+        }
+      }
+    }
     return next && endOf(next) <= now ? { song: next.song } : { live: true }
   }
 
   /** The Songs that could be announced next, of those the Archive has, in order. */
   candidates(songs: readonly string[]): string[] {
-    const last = this.history.at(-1)
-    return [...songs].sort(order).filter((s) => !last || order(s, last.song) > 0)
+    const last = this.live.at(-1)
+    const newer = last ? songs.filter((s) => order(s, last.song) > 0) : [...songs]
+    return newer.sort(order)
   }
 
   /** Which Song should be announced next, of those the Archive has. */
@@ -142,6 +185,7 @@ export class Tactus {
     const begins = last ? Math.max(endOf(last), soonest) : soonest
     const airing: Airing = { song, begins, seconds, ...(encore ? { mode: 'encore' as const, setup: encore.setup } : {}) }
     this.aired.push(airing)
+    this.track(airing)
     return airing
   }
 

@@ -40,11 +40,13 @@ The architecture stays strictly self-hostable on any S3-compatible object store 
 
 Zero new infrastructure; eliminates the ~3-second Songs stall and cuts idle network/CPU waste immediately.
 
-### 1.1 Remove `mode` and `heard` dropdowns (text-only search)
+### 1.1 Remove `mode` and `heard` dropdowns + add `key:value` search syntax
 - **Files:** `packages/ui/public/index.html`, `packages/ui/shows/joulu/index.html`, `packages/ui/shows/joulu/theme.css`, `packages/ui/public/index.js`, `packages/radio/index.ts`, `packages/radio/lib/cache.ts`, `packages/radio/lib/cache.test.ts`, `packages/shows/demo.ts`
 - Remove `<details id="search-filters">` (`#search-mode` and `#search-heard`) and associated CSS from main and Show UIs.
 - Remove `GET /songs/options`, `SongCache.options()`, `loadOptions()`, and `fillFilter()`. Opening the Songs dialog or typing a query calls `GET /songs/page` directly in a single ~50 ms request, and uses the response's `searched: true` flag to show the search box.
-- Drop the obsolete `song_perspectives` table and `songs_mode` index from SQLite (`schemaVersion = 4`); keep all ~20 properties (including mode names, perspective titles/slugs/`plainly`, musicianism, patterns, motifs, arrangement, tracks, tempo, choir, mood, thought) indexed in the full-text search index (`songs_fts` in SQLite; GIN `tsvector` in PostgreSQL).
+- Drop the obsolete `song_perspectives` table, `songs_mode` index, and duplicate non-display metadata columns from SQLite (`schemaVersion = 5`); keep all ~20 properties (including singer names/ids, language, mode names, perspective titles/slugs/`plainly`, musicianism, patterns, motifs, arrangement, tracks, tempo, choir, mood, thought) indexed in the full-text search index (`songs_fts` in SQLite; GIN `tsvector` in PostgreSQL).
+- Support inclusive `key:value` filtering in free-text search with official + friendly aliases (`heard`/`perspective`, `choir`/`singer`/`voice`, `music`/`musicianism`/`band`/`sound`, `arr`/`arrangement`/`form`, `mood`/`weather`, `mode`/`scale`, `name`/`title`, `pattern`, `motif`, `track`, `tempo`, `lang`, `thought`, `song`), comma-separated OR lists (`music:concrete,imaginarium`), and quoted phrases (`heard:"chorus coming home"`).
+- Add a `?` toggle button next to the search box showing the available keys and syntax examples.
 
 ### 1.2 `O(1)` / tail-first `Tactus` & log compaction
 - **Files:** `packages/radio/lib/tactus.ts`, `packages/radio/lib/tactus.test.ts`, `packages/radio/index.ts`
@@ -123,7 +125,7 @@ create table if not exists radio_song_intros (
 );
 ```
 
-- **Search:** `search_doc` combines weighted `setweight(to_tsvector('simple', ...), 'A'..'D')` across all Song metadata fields (Song number, title, mood, sound/band, arrangement, mode, perspectives/`plainly`, choir, musicianism, patterns, motifs, tempo, tracks, parts, thought — matching the existing weight hierarchy and handling both English and Finnish words cleanly without dropping diacritics) plus exact Song number boost.
+- **Search:** `search_doc` combines weighted `setweight(to_tsvector('simple', ...), 'A'..'D')` across all Song metadata fields plus field-tagged lexemes (`choir:tessa`, `heard:finnish`, `music:concrete`, etc.) so `parseSearchQuery()` compiles `key:value` filters, comma-separated OR lists, and quoted phrases straight into one single GIN index lookup — zero extra tables or B-tree indexes — with exact Song number boost.
 - **Schema evolution:** Additive migrations where safe (`create table if not exists`, `alter table ... add column if not exists`); only drop-and-rebuild a Show's rows on an incompatible schema version bump.
 - **Batched backfill:** Both SQLite and PostgreSQL insert fetched Sessions in chunked transactions (e.g. batches of 50) instead of one transaction per Song.
 
