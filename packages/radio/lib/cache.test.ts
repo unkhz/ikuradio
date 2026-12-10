@@ -113,14 +113,14 @@ describe('the cache', () => {
 
     // Same-name rewrite refreshed via archiveVersion + refresh()
     const revised = { ...newSession, tempo: 122, mood: ['sparkling bells'] } as unknown as Session
-    expect(db.archiveVersion()).toBeUndefined()
+    expect(await db.archiveVersion()).toBeUndefined()
     expect(await db.refresh(['7'], async () => revised)).toBe(1)
-    db.setArchiveVersion('2026-12-06T20:40:28Z-abc123')
-    expect(db.archiveVersion()).toBe('2026-12-06T20:40:28Z-abc123')
+    await db.setArchiveVersion('2026-12-06T20:40:28Z-abc123')
+    expect(await db.archiveVersion()).toBe('2026-12-06T20:40:28Z-abc123')
     expect((await db.page({ q: 'sparkling' }, 0, 10, now)).total).toBe(1)
 
     // Pruning rewound Songs removes both the row and its FTS5 entry
-    expect(db.prune(new Set())).toBe(1)
+    expect(await db.prune(new Set())).toBe(1)
     expect((await db.held()).size).toBe(0)
     expect((await db.page({ q: 'sparkling' }, 0, 10, now)).total).toBe(0)
   })

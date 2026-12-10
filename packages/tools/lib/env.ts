@@ -44,6 +44,12 @@ const envSchema = z.object({
    * from the Tactus and the Archive. Without it, the cache is kept in memory.
    */
   CACHE_PATH: z.string().default(':memory:'),
+  /**
+   * Optional PostgreSQL connection URL for the Radio's rebuildable index store.
+   * When set, Radio stores its per-Show search and intro indexes in PostgreSQL
+   * instead of local SQLite; when unset, Radio falls back to SQLite (`CACHE_PATH`).
+   */
+  DATABASE_URL: z.string().min(1).optional(),
   /** How many Songs the Studio keeps ready ahead of the one the Radio plays. */
   SONGS_AHEAD: z.coerce.number().int().min(1).default(2),
   /**

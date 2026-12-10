@@ -44,13 +44,15 @@ import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVer
 import { endOf, rememberedOf, Tactus, type Airing } from './lib/tactus.js'
 import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
 import { parseSearchQuery, SongCache, type Search, type SearchField } from './lib/cache.js'
+import { PostgresSongStore } from './lib/postgres.js'
+import type { SongStore } from './lib/store.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
 import { Introduced, sitemapOf } from './lib/sitemap.js'
 import { aboutOf, cardOf, excerptOf, headlineOf, playlistExcerptOf, speak, speakPlaylist, type Card, type PlaylistEntry } from './lib/speaks.js'
 import { decodePlaylist, playlistAsked, playlistJsonAsked } from './lib/playlist.js'
 
-const { SERVER_PORT, CACHE_PATH } = getEnv()
+const { SERVER_PORT, CACHE_PATH, DATABASE_URL } = getEnv()
 
 const memory = 'memory/tactus.jsonl'
 
@@ -252,6 +254,17 @@ async function sessionOf(song: string): Promise<{ found: Session } | 'missing' |
   }
 }
 
+/** Probes a Song's DJ intro declaration, distinguishing confirmed 404/403 missing from transient errors. */
+async function djOf(song: string): Promise<{ found: DjDeclaration } | 'missing' | 'unknown'> {
+  try {
+    const response = await fetch(sessionUrl(paths.dj('rezzy', song), reading), { signal: AbortSignal.timeout(10_000) })
+    if (response.ok) return { found: (await response.json()) as DjDeclaration }
+    return response.status === 404 || response.status === 403 ? 'missing' : 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
 /**
  * A Session, if the Archive still holds the Recordings it names: a Song it
  * can still play. Voices sung from takes are never in the Archive's
@@ -419,35 +432,54 @@ async function syncCalendar() {
   }
 }
 
-// The cache of the Songs received, for searching them. The song never waits
-// for it: it is filled in the background, and while it is away the list is
-// read from the Tactus, without search.
-const cache = (() => {
+// The rebuildable index store of the Songs received, for searching them and remembering
+// intro status across restarts. Uses PostgreSQL when `DATABASE_URL` is configured, else
+// SQLite at `CACHE_PATH`. The song never waits for it: while away, `/songs/page` falls back
+// to the Tactus without search.
+const cache: SongStore | undefined = (() => {
   try {
+    if (DATABASE_URL) return new PostgresSongStore(DATABASE_URL, defaultShow.id)
     return new SongCache(CACHE_PATH)
   } catch (error) {
-    console.warn(`the cache of the Songs received cannot be kept at ${CACHE_PATH}: ${(error as Error).message}`)
+    console.warn(`the cache of the Songs received cannot be kept: ${(error as Error).message}`)
     return undefined
   }
 })()
+const cacheKind = DATABASE_URL ? `PostgreSQL (${defaultShow.id})` : `SQLite (${CACHE_PATH})`
 /** Whether the cache answered last time it was asked. */
 let cached = false
 let keeping = false
-/** Tracks last synced source length and `names.json` ETag so idle ticks skip full SQLite scans. */
+let introsHydrated = false
+/** Tracks last synced source length and `names.json` ETag so idle ticks skip full DB scans. */
 let lastSyncedCount = -1
 let lastSyncedNamesEtag: string | undefined
+async function ensureCacheReady(): Promise<boolean> {
+  if (!cache) return false
+  if (!cached) {
+    await cache.prepare()
+    cached = true
+    lastSyncedCount = -1
+    lastSyncedNamesEtag = undefined
+    console.log(`the cache of the Songs received is there (${cacheKind})`)
+  }
+  if (!introsHydrated) {
+    const states = await cache.introStates()
+    if (states.size > 0) {
+      introduced.seed(states)
+      learnedOnce = true
+      console.log(`the cache remembered intro status for ${states.size} Songs (${introduced.size} for the sitemap)`)
+    }
+    introsHydrated = true
+  }
+  return true
+}
+
 /** Readies the cache if it was away, and fills in every Song announced that it does not hold. */
 async function keepCache(force = false) {
   if (!cache || keeping) return
   keeping = true
   try {
-    if (!cached) {
-      await cache.prepare()
-      cached = true
-      lastSyncedCount = -1
-      lastSyncedNamesEtag = undefined
-      console.log('the cache of the Songs received is there')
-    }
+    await ensureCacheReady()
     const readFresh = async (song: string) => {
       const found = await read<Session>(paths.session(song))
       if (found) {
@@ -464,7 +496,7 @@ async function keepCache(force = false) {
     }
     const source = defaultShow.calendar ? calendarAll() : tactus.history
     if (defaultShow.calendar && (force || source.length !== lastSyncedCount)) {
-      const pruned = cache.prune(new Set(source.map((a) => a.song)))
+      const pruned = await cache.prune(new Set(source.map((a) => a.song)))
       if (pruned) console.log(`the cache pruned ${pruned} rewound Song${pruned === 1 ? '' : 's'}`)
     }
     if (force || source.length !== lastSyncedCount) {
@@ -479,16 +511,16 @@ async function keepCache(force = false) {
       if (found) console.log(`the cache updated names for ${found} Songs`)
       lastSyncedNamesEtag = namesRes.etag
     }
-    // When the Archive's version stamp changes (a Song was rewritten), refresh affected rows in SQLite
-    if (archiveVersion && archiveVersion !== cache.archiveVersion()) {
+    // When the Archive's version stamp changes (a Song was rewritten), refresh affected rows in the index store
+    if (archiveVersion && archiveVersion !== (await cache.archiveVersion())) {
       const heldCount = (await cache.held()).size
       const targets = archiveVersionSong
         ? [archiveVersionSong]
         : heldCount <= 200
           ? undefined
-          : cache.newest(24)
+          : await cache.newest(24)
       const refreshed = await cache.refresh(targets, readFresh)
-      cache.setArchiveVersion(archiveVersion)
+      await cache.setArchiveVersion(archiveVersion)
       if (refreshed) console.log(`the cache refreshed ${refreshed} Songs for Archive version ${archiveVersion}`)
     }
   } catch (error) {
@@ -500,21 +532,39 @@ async function keepCache(force = false) {
 }
 
 /**
- * The Songs known to have their intro, for the sitemap. The Songs received are asked about, the
- * ones not yet known to have it, now and again: an intro is made after its Song has aired.
+ * The Songs known to have their intro, for the sitemap. Persisted in `SongStore` so restarts
+ * perform zero redundant probes and older intro-less Songs back off to daily re-checks.
  */
 const introduced = new Introduced()
-/** Whether the Songs have been asked about once, so that the sitemap is what is known and not what is yet to be learnt. */
+/** Whether the Songs have been asked about once (or hydrated from persistent store), so the sitemap is ready. */
 let learnedOnce = false
 let learning: Promise<void> | undefined
 function learnIntros() {
   learning ??= (async () => {
     try {
-      const received = defaultShow.calendar
-        ? calendarAll().map((a) => a.song)
-        : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= Date.now()).map((a) => a.song)
-      const learned = await introduced.learn(received, (song) => read<DjDeclaration>(paths.dj('rezzy', song)))
-      if (learned) console.log(`${learned} more Songs have their intro: ${introduced.size} for the sitemap`)
+      const now = Date.now()
+      const aired = defaultShow.calendar
+        ? calendarAll()
+        : tactus.history.filter((a) => a.mode !== 'encore' && a.begins <= now)
+      const beginsBySong = new Map<string, number>()
+      for (const a of aired) if (!beginsBySong.has(a.song)) beginsBySong.set(a.song, a.begins)
+      const learned = await introduced.learn(
+        aired.map((a) => a.song),
+        djOf,
+        {
+          now,
+          beginsBySong,
+          onBatch: async (checks) => {
+            if (cache && cached) {
+              await cache.recordIntroChecks(checks).catch(() => {})
+            }
+          },
+        },
+      )
+      if (learned) {
+        sitemapCache = undefined
+        console.log(`${learned} more Songs have their intro: ${introduced.size} for the sitemap`)
+      }
       learnedOnce = true
     } finally {
       learning = undefined
@@ -545,6 +595,7 @@ async function readVersion() {
     manifestEtags.delete(paths.index)
     manifestEtags.delete(paths.names)
     sitemapCache = undefined
+    introduced.resetBackoff()
     if (defaultShow.calendar) {
       calendarCatalog.clear()
       await syncCalendar()
@@ -561,10 +612,15 @@ if (defaultShow.calendar) {
   setInterval(listen, 2000)
 }
 setInterval(readVersion, 15_000)
+// Prepare the index store and hydrate persisted intro state (~ms) before starting background fill & intro checks.
+await ensureCacheReady().catch((error: Error) => {
+  console.warn(`the cache of the Songs received is away: ${error.message}`)
+  cached = false
+})
 void keepCache()
 const firstIntros = learnIntros()
 setInterval(() => void learnIntros(), 10 * 60_000)
-setInterval(keepCache, 60_000)
+setInterval(() => void keepCache(), 60_000)
 
 
 /** What a search asks for: a free-text query `q`, if given. */

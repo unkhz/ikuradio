@@ -11,6 +11,7 @@ import { Database } from 'bun:sqlite'
 import { slugOf, type Session } from 'archive'
 import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
+import type { IntroCheck, PageResult, SongStore } from './store.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
 export const schemaVersion = 5
@@ -372,7 +373,7 @@ export function cachedFrom(session: Session, airing: Airing): CachedSong {
 /** A Song number, padded so that numbers of any length sort as numbers do: by length, then by digits. */
 const sortable = (song: string) => `${String(song.length).padStart(4, '0')}:${song}`
 
-export class SongCache {
+export class SongCache implements SongStore {
   readonly db: Database
 
   /** `file` is where the cache is kept; `:memory:` keeps it in memory only. */
@@ -385,7 +386,10 @@ export class SongCache {
   async prepare() {
     const { user_version: kept } = this.db.query('pragma user_version').get() as { user_version: number }
     if (kept === schemaVersion) {
-      this.db.exec('create table if not exists cache_meta (key text primary key, value text not null);')
+      this.db.exec(`
+        create table if not exists cache_meta (key text primary key, value text not null);
+        create table if not exists song_intros (song text primary key, has_intro integer not null, checked_at integer not null);
+      `)
       return
     }
     this.db.transaction(() => {
@@ -422,6 +426,11 @@ export class SongCache {
           thought,
           tokenize='porter unicode61 remove_diacritics 2'
         );
+        create table if not exists song_intros (
+          song text primary key,
+          has_intro integer not null,
+          checked_at integer not null
+        );
         pragma user_version = ${schemaVersion};
       `)
     })()
@@ -433,7 +442,7 @@ export class SongCache {
   }
 
   /** Drops Songs that are no longer listed in the Archive (e.g. an unrevealed Song rewound to be remade). */
-  prune(keep: ReadonlySet<string>): number {
+  async prune(keep: ReadonlySet<string>): Promise<number> {
     const rows = this.db.query('select rowid, song from songs').all() as { rowid: number; song: string }[]
     const drop = rows.filter(({ song }) => !keep.has(song))
     if (!drop.length) return 0
@@ -441,63 +450,74 @@ export class SongCache {
       for (const { rowid, song } of drop) {
         this.db.query('delete from songs_fts where rowid = ?').run(rowid)
         this.db.query('delete from songs where song = ?').run(song)
+        this.db.query('delete from song_intros where song = ?').run(song)
       }
     })()
     return drop.length
   }
 
+  private upsertOne(song: CachedSong) {
+    const existing = this.db.query('select rowid from songs where song = ?').get(song.song) as { rowid: number } | null
+    if (existing) {
+      this.db.query('delete from songs_fts where rowid = ?').run(existing.rowid)
+      this.db.query('delete from songs where song = ?').run(song.song)
+    }
+    const inserted = this.db
+      .query(
+        `insert into songs (song, sortable, begins, seconds, mood, name, slug)
+         values (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        song.song,
+        sortable(song.song),
+        song.begins,
+        song.seconds,
+        JSON.stringify(song.mood),
+        song.name ?? null,
+        song.slug ?? null,
+      )
+    const perspectiveText = song.perspectives.length
+      ? song.perspectives.map(({ title, variant, slug }) => [title, variant, slug].filter(Boolean).join(' ')).join(' ')
+      : 'plainly'
+    const modeText = song.mode ? `${song.mode} ${modeName(song.mode)}` : ''
+    const arrangementText = `${song.arrangementTitle} ${song.arrangement}`
+    this.db
+      .query(
+        `insert into songs_fts (rowid, song, name, mood, sound, arrangement, mode, perspectives, choir, meta, thought)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        inserted.lastInsertRowid,
+        song.song,
+        song.name ?? '',
+        song.mood.join(' '),
+        song.sound ?? '',
+        arrangementText,
+        modeText,
+        perspectiveText,
+        song.choir ?? '',
+        song.meta ?? `${song.tempo} bpm`,
+        song.thought ?? '',
+      )
+  }
+
   /** Keeps a Song, or keeps it again as it is now. */
   async add(song: CachedSong) {
+    this.db.transaction(() => this.upsertOne(song))()
+  }
+
+  /** Keeps a batch of Songs in a single SQLite transaction. */
+  async addBatch(songs: readonly CachedSong[]) {
+    if (!songs.length) return
     this.db.transaction(() => {
-      const existing = this.db.query('select rowid from songs where song = ?').get(song.song) as { rowid: number } | null
-      if (existing) {
-        this.db.query('delete from songs_fts where rowid = ?').run(existing.rowid)
-        this.db.query('delete from songs where song = ?').run(song.song)
-      }
-      const inserted = this.db
-        .query(
-          `insert into songs (song, sortable, begins, seconds, mood, name, slug)
-           values (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          song.song,
-          sortable(song.song),
-          song.begins,
-          song.seconds,
-          JSON.stringify(song.mood),
-          song.name ?? null,
-          song.slug ?? null,
-        )
-      const perspectiveText = song.perspectives.length
-        ? song.perspectives.map(({ title, variant, slug }) => [title, variant, slug].filter(Boolean).join(' ')).join(' ')
-        : 'plainly'
-      const modeText = song.mode ? `${song.mode} ${modeName(song.mode)}` : ''
-      const arrangementText = `${song.arrangementTitle} ${song.arrangement}`
-      this.db
-        .query(
-          `insert into songs_fts (rowid, song, name, mood, sound, arrangement, mode, perspectives, choir, meta, thought)
-           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          inserted.lastInsertRowid,
-          song.song,
-          song.name ?? '',
-          song.mood.join(' '),
-          song.sound ?? '',
-          arrangementText,
-          modeText,
-          perspectiveText,
-          song.choir ?? '',
-          song.meta ?? `${song.tempo} bpm`,
-          song.thought ?? '',
-        )
+      for (const song of songs) this.upsertOne(song)
     })()
   }
 
   /**
    * Fills in every Song the Tactus has announced that the cache does not
-   * hold, reading each one's Session, `few` at a time. A Song whose Session
-   * cannot be read now is tried again next time. Returns how many it added.
+   * hold, reading each one's Session, `few` at a time, and committing in batches.
+   * A Song whose Session cannot be read now is tried again next time. Returns how many it added.
    */
   async fill(airings: readonly Airing[], session: (song: string) => Promise<Session | undefined>, few = 4): Promise<number> {
     const held = await this.held()
@@ -505,34 +525,44 @@ export class SongCache {
     for (const airing of airings) if (!held.has(airing.song) && !first.has(airing.song)) first.set(airing.song, airing)
     const missing = [...first.values()].reverse()
     let added = 0
+    const batchSize = Math.max(few * 4, 20)
+    const pending: CachedSong[] = []
     for (let i = 0; i < missing.length; i += few) {
-      await Promise.all(
+      const fetched = await Promise.all(
         missing.slice(i, i + few).map(async (airing) => {
           const found = await session(airing.song).catch(() => undefined)
-          if (!found) return
-          await this.add(cachedFrom(found, airing))
-          added++
+          return found ? cachedFrom(found, airing) : undefined
         }),
       )
+      for (const item of fetched) if (item) pending.push(item)
+      if (pending.length >= batchSize) {
+        await this.addBatch(pending)
+        added += pending.length
+        pending.length = 0
+      }
+    }
+    if (pending.length) {
+      await this.addBatch(pending)
+      added += pending.length
     }
     return added
   }
 
   /** The Archive version stamp last synced into this cache DB, if any. */
-  archiveVersion(): string | undefined {
+  async archiveVersion(): Promise<string | undefined> {
     const row = this.db.query("select value from cache_meta where key = 'archive_version'").get() as { value: string } | null
     return row?.value
   }
 
   /** Records the Archive version stamp last synced into this cache DB. */
-  setArchiveVersion(version: string) {
+  async setArchiveVersion(version: string) {
     this.db
       .query("insert into cache_meta (key, value) values ('archive_version', ?) on conflict(key) do update set value = excluded.value")
       .run(version)
   }
 
   /** The newest `limit` Song numbers held in the cache. */
-  newest(limit: number): string[] {
+  async newest(limit: number): Promise<string[]> {
     return (
       this.db.query('select song from songs order by begins desc, sortable desc limit ?').all(limit) as { song: string }[]
     ).map(({ song }) => song)
@@ -574,15 +604,24 @@ export class SongCache {
       })
     }
     let updated = 0
+    const pending: CachedSong[] = []
     for (let i = 0; i < stale.length; i += few) {
-      await Promise.all(
+      const fetched = await Promise.all(
         stale.slice(i, i + few).map(async (held) => {
           const found = await session(held.song).catch(() => undefined)
-          if (!found?.name) return
-          await this.add(cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }))
-          updated++
+          return found?.name ? cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }) : undefined
         }),
       )
+      for (const item of fetched) if (item) pending.push(item)
+      if (pending.length >= 20) {
+        await this.addBatch(pending)
+        updated += pending.length
+        pending.length = 0
+      }
+    }
+    if (pending.length) {
+      await this.addBatch(pending)
+      updated += pending.length
     }
     return updated
   }
@@ -605,17 +644,49 @@ export class SongCache {
       }[]
     ).filter(({ song }) => !wanted || wanted.has(song))
     let refreshed = 0
+    const pending: CachedSong[] = []
     for (let i = 0; i < rows.length; i += few) {
-      await Promise.all(
+      const fetched = await Promise.all(
         rows.slice(i, i + few).map(async (held) => {
           const found = await session(held.song).catch(() => undefined)
-          if (!found) return
-          await this.add(cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }))
-          refreshed++
+          return found ? cachedFrom(found, { song: held.song, begins: held.begins, seconds: found.seconds ?? held.seconds }) : undefined
         }),
       )
+      for (const item of fetched) if (item) pending.push(item)
+      if (pending.length >= 20) {
+        await this.addBatch(pending)
+        refreshed += pending.length
+        pending.length = 0
+      }
+    }
+    if (pending.length) {
+      await this.addBatch(pending)
+      refreshed += pending.length
     }
     return refreshed
+  }
+
+  /** All previously recorded intro checks for this cache DB. */
+  async introStates(): Promise<Map<string, IntroCheck>> {
+    const rows = this.db.query('select song, has_intro, checked_at from song_intros').all() as {
+      song: string
+      has_intro: number
+      checked_at: number
+    }[]
+    const out = new Map<string, IntroCheck>()
+    for (const r of rows) out.set(r.song, { song: r.song, hasIntro: r.has_intro === 1, checkedAt: r.checked_at })
+    return out
+  }
+
+  /** Persists a batch of intro check outcomes in a single transaction. */
+  async recordIntroChecks(checks: readonly IntroCheck[]): Promise<void> {
+    if (!checks.length) return
+    const stmt = this.db.query(
+      'insert into song_intros (song, has_intro, checked_at) values (?, ?, ?) on conflict(song) do update set has_intro = excluded.has_intro, checked_at = excluded.checked_at',
+    )
+    this.db.transaction(() => {
+      for (const c of checks) stmt.run(c.song, c.hasIntro ? 1 : 0, c.checkedAt)
+    })()
   }
 
   /** Visibility predicate for `alias`: either calendar-capped (`maxSong`) or aired by `now`. */
@@ -660,7 +731,7 @@ export class SongCache {
     count: number,
     now = Date.now(),
     scope?: CacheScope,
-  ): Promise<{ total: number; offset: number; songs: { song: string; begins: number; seconds: number; on: boolean; mood: string[]; name?: string; slug?: string }[] }> {
+  ): Promise<PageResult> {
     const { from, where, values, fts } = this.filter(search, now, scope)
     const weightArgs = ftsWeights.join(', ')
     const order = fts

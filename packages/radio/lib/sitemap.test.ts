@@ -37,6 +37,77 @@ describe('which Songs have their intro', () => {
     expect(introduced.has('5')).toBe(false)
     expect(await introduced.learn(['5'], async () => said('5'))).toBe(1)
   })
+
+  it('hydrates from persisted intro states with 0 restart probes and backs off old missing intros to 24h', async () => {
+    const hour = 60 * 60_000
+    const minute = 60_000
+    const now = Date.parse('2026-12-10T12:00:00Z')
+    const beginsBySong = new Map<string, number>([
+      ['10', now - 10 * 24 * hour], // old song (>48h)
+      ['11', now - 2 * hour], // recent song (<48h)
+      ['12', now - 1 * hour], // new unprobed song
+    ])
+    const introduced = new Introduced()
+    introduced.seed(
+      new Map([
+        ['1', { song: '1', hasIntro: true, checkedAt: now - 30 * 24 * hour }],
+        ['10', { song: '10', hasIntro: false, checkedAt: now - 2 * hour }], // checked 2h ago → not due until 24h
+        ['11', { song: '11', hasIntro: false, checkedAt: now - 15 * minute }], // checked 15m ago → due (>9m)
+      ]),
+    )
+    expect(introduced.has('1')).toBe(true)
+    expect(introduced.size).toBe(1)
+    expect(introduced.tracked).toBe(3)
+
+    const probed: string[] = []
+    const persisted: { song: string; hasIntro: boolean; checkedAt: number }[] = []
+    const learned = await introduced.learn(
+      ['1', '10', '11', '12'],
+      async (song) => {
+        probed.push(song)
+        if (song === '11') return { found: said('11') }
+        if (song === '12') return 'missing'
+        return 'unknown'
+      },
+      {
+        now,
+        beginsBySong,
+        onBatch: (batch) => {
+          persisted.push(...batch)
+        },
+      },
+    )
+    // Song 1 already known, Song 10 backed off (old + checked 2h ago), so ONLY 11 and 12 are probed!
+    expect(probed.sort()).toEqual(['11', '12'])
+    expect(learned).toBe(1)
+    expect(introduced.has('11')).toBe(true)
+    expect(introduced.has('12')).toBe(false)
+    expect(persisted.sort((a, b) => a.song.localeCompare(b.song))).toEqual([
+      { song: '11', hasIntro: true, checkedAt: now },
+      { song: '12', hasIntro: false, checkedAt: now },
+    ])
+
+    // Transient 'unknown' error does NOT record backoff
+    const probedAgain: string[] = []
+    await introduced.learn(
+      ['13'],
+      async (song) => {
+        probedAgain.push(song)
+        return 'unknown'
+      },
+      { now, beginsBySong },
+    )
+    expect(probedAgain).toEqual(['13'])
+    expect(introduced.isDue('13', { now, beginsBySong })).toBe(true)
+
+    // 25 hours later, old Song 10 becomes due again
+    expect(introduced.isDue('10', { now: now + 23 * hour, beginsBySong })).toBe(true)
+    // resetBackoff() makes old songs due immediately while preserving known intros
+    introduced.resetBackoff()
+    expect(introduced.has('1')).toBe(true)
+    expect(introduced.has('11')).toBe(true)
+    expect(introduced.isDue('10', { now, beginsBySong })).toBe(true)
+  })
 })
 
 describe('the sitemap', () => {
