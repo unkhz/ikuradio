@@ -42,7 +42,7 @@ import {
 } from 'shows'
 import { addressAsked } from './lib/address.js'
 import { archiveAddress, isSynthesized, linkOf, paths, publicArchive, sessionVersion, slugOf, type ArchiveIndex, type DjDeclaration, type Session } from 'archive'
-import { endOf, Tactus, type Airing } from './lib/tactus.js'
+import { endOf, rememberedOf, Tactus, type Airing } from './lib/tactus.js'
 import { afterInReveal, aheadSongIds, isLiveSongRevealed, liveLastRevealAt, liveRevealedCeiling, liveRevealOf, mergeAheadIntoPage } from './lib/reveal.js'
 import { SongCache, type Search } from './lib/cache.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
@@ -55,14 +55,14 @@ const { SERVER_PORT, CACHE_PATH } = getEnv()
 
 const memory = 'memory/tactus.jsonl'
 
-/** What the Radio remembers: every Song it has announced, and when. */
+/** What the Radio remembers: every live Song it has ever announced, plus recent encores. */
 async function remember(): Promise<Airing[]> {
   try {
-    return (await readFile(memory, 'utf8'))
+    const parsed = (await readFile(memory, 'utf8'))
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Airing)
-      .slice(-5000)
+    return rememberedOf(parsed)
   } catch {
     return []
   }

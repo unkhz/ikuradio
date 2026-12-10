@@ -3978,8 +3978,15 @@ async function readyReplay(index, visit) {
   openThroats()
   const tactus = await askRadio()
   // only what has been received may be heard again: nothing from the future
+  const revealedByCeiling =
+    !calendarMode &&
+    tactus.revealed &&
+    /^\d+$/.test(String(tactus.revealed)) &&
+    index >= 1n &&
+    index <= BigInt(tactus.revealed)
   const aired =
     tactus.playing?.song === song ||
+    revealedByCeiling ||
     (await fetch(withReveal(`${radio}/songs?before=${index + 1n}&count=1`))
       .then((r) => r.json())
       .then((found) => found.some((a) => a.song === song))

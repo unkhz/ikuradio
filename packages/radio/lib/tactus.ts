@@ -30,6 +30,27 @@ export type Airing = {
 /** When an Airing ends, in milliseconds since the epoch. */
 export const endOf = ({ begins, seconds }: Airing) => begins + seconds * 1000
 
+/**
+ * Keeps every live Airing ever recorded (so early Songs like Song 1 or Song 100
+ * never age out of history, search, or replay), while bounding retained encores
+ * to the most recent `maxEncores` in chronological order.
+ */
+export function rememberedOf(aired: readonly Airing[], maxEncores = 200): Airing[] {
+  let encores = 0
+  for (const a of aired) if (a.mode === 'encore') encores++
+  let skip = Math.max(0, encores - maxEncores)
+  if (skip === 0) return [...aired]
+  const out: Airing[] = []
+  for (const a of aired) {
+    if (a.mode === 'encore' && skip > 0) {
+      skip--
+      continue
+    }
+    out.push(a)
+  }
+  return out
+}
+
 /** How long Receivers are given to fetch a Song that arrived late, in milliseconds. */
 export const lead = 20_000
 

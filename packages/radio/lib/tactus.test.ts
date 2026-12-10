@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { endOf, grace, lead, Tactus } from './tactus.js'
+import { endOf, grace, lead, rememberedOf, Tactus, type Airing } from './tactus.js'
 
 describe('Tactus', () => {
   it('begins the first Song when Receivers have had time to fetch it', () => {
@@ -132,6 +132,26 @@ describe('what follows a Song heard again', () => {
       expect(tactus.pulse().alive).toBe(true)
       now = 300_000 + grace
       expect(tactus.pulse().alive).toBe(false)
+    })
+  })
+
+  describe('rememberedOf', () => {
+    it('retains every live airing past 5,000+ songs while bounding old encores', () => {
+      const aired: Airing[] = []
+      for (let i = 1; i <= 5500; i++) {
+        aired.push({ song: String(i), begins: i * 1000, seconds: 300 })
+        if (i % 10 === 0) aired.push({ song: '100', begins: i * 1000 + 500, seconds: 300, mode: 'encore', setup: 'favourites' })
+      }
+      const kept = rememberedOf(aired, 200)
+      const live = kept.filter((a) => !a.mode)
+      const encores = kept.filter((a) => a.mode === 'encore')
+      expect(live).toHaveLength(5500)
+      expect(live[0]!.song).toBe('1')
+      expect(live[99]!.song).toBe('100')
+      expect(live.at(-1)!.song).toBe('5500')
+      expect(encores).toHaveLength(200)
+      expect(encores[0]!.begins).toBe(3510 * 1000 + 500)
+      expect(encores.at(-1)!.begins).toBe(5500 * 1000 + 500)
     })
   })
 })
