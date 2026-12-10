@@ -42,18 +42,31 @@ spec:
               value: https://hel1.your-objectstorage.com/ikuradio/
             - name: PUBLIC_ARCHIVE_URL
               value: https://archive.ikurad.io/
-            # the cache of the Songs received, for searching them: lost with
-            # the pod, and filled again from the Tactus and the Archive
-            - name: CACHE_PATH
-              value: /cache/songs.sqlite
+            # rebuildable PostgreSQL index store (shared across Shows, partitioned by `show`)
+            - name: PGHOST
+              value: ikuradio-pg
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: ikuradio
+            - name: PGSSLMODE
+              value: require
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: radio.ikuradio-pg.credentials.postgresql.acid.zalan.do
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: radio.ikuradio-pg.credentials.postgresql.acid.zalan.do
+                  key: password
           ports:
             - name: http
               containerPort: 3000
           volumeMounts:
             - name: memory
               mountPath: /song/packages/radio/memory
-            - name: cache
-              mountPath: /cache
           resources:
             requests:
               cpu: 25m
@@ -79,9 +92,6 @@ spec:
         - name: memory
           persistentVolumeClaim:
             claimName: ikuradio-radio-memory
-        - name: cache
-          emptyDir:
-            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
