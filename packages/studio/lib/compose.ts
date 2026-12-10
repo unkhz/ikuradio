@@ -101,6 +101,8 @@ export type ComposerOptions = {
   world?: ShowWorld
   /** True for temporary/themed Shows so prompts never invoke the "song that never ends" concept (defaults to `Boolean(world)`). */
   temporary?: boolean
+  /** Additional mood descriptions to avoid repeating (e.g. later doors when replacing an unrevealed Song in-place). */
+  avoidMoods?: readonly string[]
 }
 
 /**
@@ -409,6 +411,7 @@ export async function composer(
     queued,
     world,
     temporary = Boolean(world),
+    avoidMoods,
   }: ComposerOptions,
 ) {
   let last: Page | undefined = await diary.lastPage()
@@ -542,9 +545,15 @@ export async function composer(
         } else {
           // For finite themed Shows (e.g. a 24-door Advent calendar), let every new Song invent completely fresh moods
           // and pass every prior mood from the Show's diary so no earlier door's weather is recycled.
-          const priorMoods = temporary
-            ? [...new Set((await diary.recent({ count: 64, before: iteration })).flatMap((p) => p.mood.descriptions))]
-            : undefined
+          const priorMoods =
+            temporary || avoidMoods?.length
+              ? [
+                  ...new Set([
+                    ...(temporary ? (await diary.recent({ count: 64, before: iteration })).flatMap((p) => p.mood.descriptions) : []),
+                    ...(avoidMoods ?? []),
+                  ]),
+                ]
+              : undefined
           const drifted = await nextMood(last.mood, moodCount, {
             words,
             letGo: temporary ? moodCount : settings.drift.letGo,

@@ -11,7 +11,7 @@
 //
 //   bun run studio
 
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { getEnv, pieces, Sleeper } from 'tools'
 import { attentions, keepThought, namelessOf, nameSong, readMemories, readThoughts, recall, words, writeThought } from 'song'
 import { wrongness } from 'melody'
@@ -37,6 +37,7 @@ import { renderSynths } from './lib/synth.js'
 import { sweep } from './lib/sweep.js'
 import { homecoming } from './lib/homecoming.js'
 import { holdStudio, StudioBusy } from './lib/lock.js'
+import { guardUnrevealed } from './lib/rewind.js'
 
 // one Studio to a machine: before anything is read, swept or written, the
 // machine's lock is held, or this Studio stops at once. It is held until the
@@ -95,20 +96,52 @@ const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)}s
 // whatever an earlier Studio left behind, unfinished, is let go
 await sweep([vocalsDir, musicDir])
 
-const diary = new Diary(`${showMemory}/diary.jsonl`)
+const realDiary = new Diary(`${showMemory}/diary.jsonl`)
 // on a machine that has lost the song, its memory is first taken back from
 // the Archive; on one that remembers less than the Archive holds, the Studio
 // does not wake at all
-const home = await homecoming(store, { diary, thoughts: thoughtsDir })
+const home = await homecoming(store, { diary: realDiary, thoughts: thoughtsDir })
 if (home.books || home.months) {
   console.log(
     `this machine had forgotten; the Archive gave back ${home.books} books of the diary and ${home.months} months of the mind's thoughts`,
   )
 }
+
+// Optional in-place replacement of an unrevealed Song (e.g. `SHOW=joulu REPLACE_SONG=11 bun run studio`):
+// works against a temporary diary slice `1..(n-1)` so the real diary is untouched until publication succeeds,
+// and passes moods from later Songs `(n+1)..` into `avoidMoods` to guarantee zero show-wide duplicates.
+const replaceSongRaw = process.env.REPLACE_SONG?.trim()
+const replaceSong = replaceSongRaw ? guardUnrevealed(show, [replaceSongRaw])[0]! : undefined
+let diary = realDiary
+let replaceState:
+  | { tempFile: string; beforeLines: string[]; afterLines: string[]; avoidMoods: string[] }
+  | undefined
+if (replaceSong) {
+  if (!existsSync(realDiary.file)) throw new Error(`cannot replace Song ${replaceSong}: ${realDiary.file} does not exist`)
+  const targetNum = BigInt(replaceSong)
+  const allLines = readFileSync(realDiary.file, 'utf8').split('\n').filter((l) => l.trim().length > 0)
+  const beforeLines: string[] = []
+  const afterLines: string[] = []
+  const avoidMoods: string[] = []
+  for (const line of allLines) {
+    const page = JSON.parse(line) as { song?: { number?: string }; mood?: { descriptions?: string[] } }
+    const num = page.song?.number ? BigInt(page.song.number) : undefined
+    if (num !== undefined && num < targetNum) beforeLines.push(line)
+    else if (num !== undefined && num > targetNum) {
+      afterLines.push(line)
+      if (page.mood?.descriptions?.length) avoidMoods.push(...page.mood.descriptions)
+    }
+  }
+  const tempFile = `${showMemory}/.replace-${replaceSong}.diary.jsonl`
+  writeFileSync(tempFile, beforeLines.length ? `${beforeLines.join('\n')}\n` : '')
+  diary = new Diary(tempFile)
+  replaceState = { tempFile, beforeLines, afterLines, avoidMoods: [...new Set(avoidMoods)] }
+  console.log(`replacing unrevealed Song ${replaceSong} in-place (preserving ${afterLines.length} later diary page${afterLines.length === 1 ? '' : 's'})`)
+}
 // a Song written down but never published, by a Studio that fell before the
 // end, is not remembered: its pages are taken back, and it is made again
 const lastWritten = await diary.lastPage()
-if (lastWritten?.song && !(await store.hasSession(lastWritten.song.number))) {
+if (!replaceSong && lastWritten?.song && !(await store.hasSession(lastWritten.song.number))) {
   const taken = await diary.unwrite(lastWritten.song.number)
   console.warn(
     `Song ${lastWritten.song.number} was written but never published; ${taken} pages are taken back, and it is made again`,
@@ -205,6 +238,7 @@ const { compose } = await composer(diary, {
   temporary,
   ...(queued ? { queued } : {}),
   ...(show.world ? { world: show.world } : {}),
+  ...(replaceState?.avoidMoods.length ? { avoidMoods: replaceState.avoidMoods } : {}),
 })
 const composed: Iteration[] = []
 for (let iteration = wakesAt; ; iteration++) {
@@ -409,14 +443,34 @@ if (queued) {
 }
 // the thought is kept only once its Song is published: a Song made again is thought about again
 if (thought) {
+  if (replaceSong) {
+    // Replace any existing thought line for this Song in-place so the thoughts log stays deduplicated
+    const monthFile = `${thoughtsDir}/${new Date().toISOString().slice(0, 7)}.jsonl`
+    if (existsSync(monthFile)) {
+      const kept = readFileSync(monthFile, 'utf8')
+        .split('\n')
+        .filter((l) => l.trim().length > 0 && String((JSON.parse(l) as { song?: string }).song ?? '') !== session.song)
+      writeFileSync(monthFile, kept.length ? `${kept.join('\n')}\n` : '')
+    }
+  }
   const month = await keepThought(thoughtsDir, { song: session.song, written: new Date().toISOString(), thought })
   await store.putThoughts(month).catch((error: Error) => {
     console.warn(`the mind's thoughts were not copied to the Archive: ${error.message}`)
   })
 }
 // and the diary, so the song's memory is not on this machine only
+if (replaceState) {
+  const writtenLines = readFileSync(replaceState.tempFile, 'utf8')
+    .split('\n')
+    .filter((l) => l.trim().length > 0)
+    .slice(replaceState.beforeLines.length)
+  writeFileSync(realDiary.file, `${[...replaceState.beforeLines, ...writtenLines, ...replaceState.afterLines].join('\n')}\n`)
+  try {
+    unlinkSync(replaceState.tempFile)
+  } catch {}
+}
 const shelved = await store
-  .putDiary({ writing: diary.file, books: (await diary.books()).map(({ file }) => file) })
+  .putDiary({ writing: realDiary.file, books: (await realDiary.books()).map(({ file }) => file) })
   .catch((error: Error) => {
     console.warn(`the diary was not copied to the Archive: ${error.message}`)
     return undefined
