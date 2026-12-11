@@ -97,9 +97,18 @@ let calendarInfo
 let liveRevealedSong
 let stateSyncTimer
 
-/** Applies state changes from `/tactus` (calendar reveals, live n + 1 reveals, updated songs, front-page reloads). */
+/** Applies state changes from `/tactus` (calendar reveals, live n + 1 reveals, frequency metadata, updated songs, front-page reloads). */
 function applyTactusState(tactus) {
   recordIdleReveal(tactus)
+  if (tactus.frequency && typeof frequency !== 'undefined' && frequency && frequency.slug === tactus.frequency.slug) {
+    const changed = frequency.name !== tactus.frequency.name || frequency.count !== tactus.frequency.count
+    frequency.name = tactus.frequency.name
+    frequency.count = tactus.frequency.count
+    if (changed) {
+      if (typeof tellReplay === 'function') tellReplay()
+      if (typeof panel !== 'undefined' && panel && !panel.hidden && typeof tellDetails === 'function') tellDetails()
+    }
+  }
   if (tactus.mode === 'calendar') {
     const prev = calendarInfo
     const changed =
@@ -110,7 +119,7 @@ function applyTactusState(tactus) {
     calendarInfo = tactus
     if (changed) {
       // Invalidate cached songs dialog so newly revealed doors appear immediately
-      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0, frequency: undefined })
       if (typeof songsDialog !== 'undefined' && songsDialog?.open) drawSongs()
       if ((typeof listening === 'undefined' || !listening) && !idleCtrl?.isIdle()) {
         if (!replay && !playlist) {
@@ -136,7 +145,7 @@ function applyTactusState(tactus) {
     // Live `n + 1` reveal: when a song ends and the next begins airing, refresh the songs list immediately
     const current = tactus.revealed ?? tactus.playing?.song
     if (liveRevealedSong !== undefined && current !== undefined && current !== liveRevealedSong) {
-      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+      Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0, frequency: undefined })
       if (typeof songsDialog !== 'undefined' && songsDialog?.open) drawSongs()
     }
     if (current !== undefined) liveRevealedSong = current
@@ -176,7 +185,11 @@ async function askRadio() {
   const req = (async () => {
     const sent = here()
     const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(12_000) : undefined
-    const response = await fetch(withReveal(`${radio}/tactus`), { cache: 'no-store', ...(signal ? { signal } : {}) })
+    const tactusPath =
+      typeof frequency !== 'undefined' && frequency
+        ? `${radio}/tactus?f=${encodeURIComponent(frequency.slug)}`
+        : `${radio}/tactus`
+    const response = await fetch(withReveal(tactusPath), { cache: 'no-store', ...(signal ? { signal } : {}) })
     if (!response.ok) throw new Error(`tactus: ${response.status}`)
     const tactus = await response.json()
     const got = here()
@@ -548,6 +561,7 @@ async function returnToLiveFrontPage({ releaseChanged, pulse } = {}) {
 
   replay = undefined
   playlist = undefined
+  frequency = undefined
   entry = false
   loadingEnds()
   signalReset()
@@ -564,7 +578,7 @@ async function returnToLiveFrontPage({ releaseChanged, pulse } = {}) {
     history.pushState(null, '', withReveal('/'))
   }
   calendarInfo = undefined
-  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0 })
+  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: 0, frequency: undefined })
   tellReplay()
   tellDetails()
   window.space?.setPaused?.(false)
@@ -2833,13 +2847,15 @@ function tellDetails() {
     if (details.hasAttribute('data-served')) return
     const statusText = playlist
       ? 'playlist, soon'
-      : replay
-        ? `${doorLabel} ${replay.number}, soon`
-        : calendarMode
-          ? calendarInfo?.today
-            ? `${doorLabel} ${number(calendarInfo.today.song)}, ready`
-            : 'waiting for midnight'
-          : 'nothing yet'
+      : frequency
+        ? `${frequency.name ?? frequency.slug}, tuning`
+        : replay
+          ? `${doorLabel} ${replay.number}, soon`
+          : calendarMode
+            ? calendarInfo?.today
+              ? `${doorLabel} ${number(calendarInfo.today.song)}, ready`
+              : 'waiting for midnight'
+            : 'nothing yet'
     details.replaceChildren(row('receiving', statusText))
     tellMood(undefined)
     tellComposition(undefined)
@@ -2856,10 +2872,13 @@ function tellDetails() {
   const songLabel =
     playlist && playlist.items?.length && playlist.at !== undefined
       ? `${baseSong} · ${playlist.at + 1}/${playlist.items.length}`
-      : !replay && !calendarMode
-        ? `${baseSong} · live`
-        : baseSong
+      : frequency
+        ? `${baseSong} · ${frequency.name ?? frequency.slug}`
+        : !replay && !calendarMode
+          ? `${baseSong} · live`
+          : baseSong
   details.replaceChildren(
+    ...(frequency ? [row('frequency', `${frequency.name ?? frequency.slug}${frequency.count ? ` · ${frequency.count.toLocaleString('en')} songs` : ''}`)] : []),
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
   )
@@ -3119,7 +3138,7 @@ function signalReset() {
 // no search, and the search box stays hidden until `/songs/page` answers with
 // `searched: true`.
 const rowPx = 52
-const received = { total: undefined, rows: [], asked: new Set(), at: 0 }
+const received = { total: undefined, rows: [], asked: new Set(), at: 0, frequency: undefined }
 let firstShown = 0 // the first row in the window
 
 /** What is searched for, from the address: free-text metadata query `q`. */
@@ -3168,7 +3187,23 @@ function drawSearch() {
     const label = `"${search.q}"`
     const countText = count === undefined ? ': …' : `: ${count.toLocaleString('en')} Song${count === 1 ? '' : 's'}, by relevance`
     const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'clear', textContent: 'clear', onclick: () => choose({ q: '' }) })
-    found.replaceChildren(document.createTextNode(`${label}${countText}`), clear)
+    const pieces = [document.createTextNode(`${label}${countText}`), clear]
+    if (received.frequency) {
+      const freq = received.frequency
+      const tune = Object.assign(document.createElement('a'), {
+        className: 'tune-freq',
+        href: withReveal(`/f/${freq.slug}`),
+        textContent: `tune to ${freq.name} ↗`,
+        onclick: (event) => {
+          if (!listening) return
+          event.preventDefault()
+          songsDialog.close()
+          tuneFrequency(freq.slug, freq.name, freq.count)
+        },
+      })
+      pieces.push(tune)
+    }
+    found.replaceChildren(...pieces)
   }
 }
 
@@ -3181,7 +3216,7 @@ function choose(changes) {
   search.q ? address.set('q', search.q) : address.delete('q')
   const query = address.toString()
   history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}`)
-  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: Date.now() })
+  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: Date.now(), frequency: undefined })
   firstShown = 0
   drawSearch()
   drawSongs()
@@ -3215,8 +3250,10 @@ async function loadPage(page) {
     const hadSearch = searching
     searching = !!found.searched
     const counted = received.total
+    const prevFreq = received.frequency?.slug
     received.total = found.total
-    if (hadSearch !== searching || (counted !== found.total && searching)) drawSearch()
+    if (page === 0) received.frequency = found.frequency
+    if (hadSearch !== searching || (counted !== found.total && searching) || (prevFreq !== received.frequency?.slug && searching)) drawSearch()
     found.songs.forEach((song, i) => (received.rows[found.offset + i] = song))
     drawSongs()
   } catch {
@@ -3560,8 +3597,13 @@ const playlistAt = (path) => {
   const asked = /^\/p\/([0-9a-z]{2,512})$/.exec(path)
   return asked ? { slug: asked[1] } : undefined
 }
+const frequencyAt = (path) => {
+  const asked = /^\/f\/([a-z0-9][a-z0-9-]{0,119})$/.exec(path)
+  return asked ? { slug: asked[1] } : undefined
+}
 let replay = replayAt(location.pathname)
 let playlist = replay ? undefined : playlistAt(location.pathname)
+let frequency = replay || playlist ? undefined : frequencyAt(location.pathname)
 // A visit is the page's first entry being a Song's page: only then is the Song's
 // intro heard. Everything after the first entry, carrying on, the back button,
 // live, is not a visit, whatever address it lands on.
@@ -3615,17 +3657,25 @@ let titled = true // the Radio titled the page it served
 function tellReplay() {
   document.getElementById('play').textContent = playlist
     ? 'play playlist'
-    : replay || calendarMode
-      ? 'play song'
-      : 'tune to live'
+    : frequency
+      ? frequency.name
+        ? `tune to ${frequency.name}`
+        : 'tune in'
+      : replay || calendarMode
+        ? 'play song'
+        : 'tune to live'
   const offered = document.getElementById('offered')
-  // the Radio wrote the number and the name of the Song (or playlist summary) it served the page for;
+  // the Radio wrote the number and the name of the Song (or playlist/frequency summary) it served the page for;
   // a Song taken up in this page is told its number, and its name when known
   if (!offered.hasAttribute('data-served')) {
     if (playlist) {
       offered.textContent = playlist.items?.length
         ? `Playlist · ${playlist.items.length} song${playlist.items.length === 1 ? '' : 's'}`
         : 'Playlist'
+    } else if (frequency) {
+      offered.textContent = frequency.name
+        ? `${frequency.name}${frequency.count ? ` · ${frequency.count.toLocaleString('en')} songs` : ''}`
+        : frequency.slug
     } else if (replay) {
       offered.textContent = `${doorLabel} ${replay.number}${replay.name ? ` · ${replay.name}` : ''}`
     } else if (calendarMode) {
@@ -3641,7 +3691,7 @@ function tellReplay() {
     }
   }
   offered.hidden = !offered.textContent
-  document.getElementById('live').hidden = calendarMode || (!replay && !playlist)
+  document.getElementById('live').hidden = calendarMode || (!replay && !playlist && !frequency)
   // the Radio titled the served page; the page titles itself only after client navigation
   if (titled) titled = false
   else {
@@ -3649,11 +3699,13 @@ function tellReplay() {
       ? playlist.items?.length
         ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ${showSite}`
         : `Playlist · ${showSite}`
-      : replay
-        ? replay.name
-          ? `${replay.name} · ${showSite}`
-          : `Song ${replay.number} · ${showSite}`
-        : showSite
+      : frequency
+        ? `${frequency.name ?? frequency.slug} · ${showSite}`
+        : replay
+          ? replay.name
+            ? `${replay.name} · ${showSite}`
+            : `Song ${replay.number} · ${showSite}`
+          : showSite
   }
   drawAutoplay()
 }
@@ -3718,6 +3770,7 @@ function carryOnTo(n, slug, name, { push = true, ready } = {}) {
   exitIdleForPlayback()
   stopListening({ keep: ready?.prepared })
   playlist = undefined
+  frequency = undefined
   const at = `/s/${n}/${slug}`
   replay = { ...replayAt(at), name }
   if (push) history.pushState(null, '', withReveal(at))
@@ -3730,10 +3783,23 @@ function carryOnToPlaylist(slug, { push = true } = {}) {
   exitIdleForPlayback()
   stopListening()
   replay = undefined
+  frequency = undefined
   playlist = { slug }
   if (push) history.pushState(null, '', withReveal(`/p/${slug}`))
   tellReplay()
   listenPlaylist(listening.output, listening.audioContext)
+}
+
+/** Tunes to a synchronized Frequency at `/f/<slug>`, in this page. */
+function tuneFrequency(slug, name, count, { push = true } = {}) {
+  exitIdleForPlayback()
+  stopListening()
+  replay = undefined
+  playlist = undefined
+  frequency = { slug, ...(name ? { name } : {}), ...(count ? { count } : {}) }
+  if (push) history.pushState(null, '', withReveal(`/f/${slug}`))
+  tellReplay()
+  listenLive(listening.output, listening.audioContext)
 }
 
 /** Takes up live, in this page. */
@@ -3742,6 +3808,7 @@ function tuneLive({ push = true } = {}) {
   stopListening()
   replay = undefined
   playlist = undefined
+  frequency = undefined
   if (push) history.pushState(null, '', withReveal('/'))
   tellReplay()
   listenLive(listening.output, listening.audioContext)
@@ -3899,18 +3966,23 @@ document.getElementById('live').addEventListener('click', (event) => {
 addEventListener('popstate', () => {
   const askedSong = replayAt(location.pathname)
   const askedList = askedSong ? undefined : playlistAt(location.pathname)
+  const askedFreq = askedSong || askedList ? undefined : frequencyAt(location.pathname)
   if (!listening) {
     replay = askedSong
     playlist = askedList
+    frequency = askedFreq
     // the page's first entry was not this one
     entry = false
     idleCtrl?.exit()
+    document.getElementById('offered')?.removeAttribute('data-served')
     tellReplay()
     revealPlay()
+    if (frequency) askRadio().catch(() => {})
     armCurrentFrontGrace()
     return
   }
   if (askedList) carryOnToPlaylist(askedList.slug, { push: false })
+  else if (askedFreq) tuneFrequency(askedFreq.slug, undefined, undefined, { push: false })
   else if (askedSong) carryOnTo(String(askedSong.index), askedSong.slug, undefined, { push: false })
   else if (calendarMode && calendarInfo?.today) {
     carryOnTo(calendarInfo.today.song, calendarInfo.today.slug, calendarInfo.today.name, { push: false })
@@ -4524,6 +4596,7 @@ async function listen() {
   if (!capturing) loadPage(0)
   if (playlist) return listenPlaylist(listening.output, listening.audioContext)
   if (replay) return listenAgain(listening.output, listening.audioContext)
+  if (frequency) return listenLive(listening.output, listening.audioContext)
   if (calendarMode) {
     const tactus = calendarInfo ?? (await askRadio().catch(() => undefined))
     if (tactus?.today) {
@@ -4638,7 +4711,7 @@ if (preloadingPlaylist) {
         armCurrentFrontGrace()
       }
     })
-} else if (calendarMode && !replay && !playlist) {
+} else if (calendarMode && !replay && !playlist && !frequency) {
   // On a calendar Show's front page, fetch today's revealed door, tune its background, preload it,
   // and let `applyTactusState` / `scheduleStateSync` keep the page live across midnight reveals
   Promise.race([askRadio().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 4000))])
@@ -4655,6 +4728,9 @@ if (preloadingPlaylist) {
     })
 } else {
   revealPlay()
+  if (frequency && !capturing && !looking) {
+    askRadio().catch(() => {})
+  }
   if (!capturing && !looking) {
     scheduleStateSync()
     armCurrentFrontGrace()

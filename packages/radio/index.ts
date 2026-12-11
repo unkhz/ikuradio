@@ -8,7 +8,9 @@
 //   bun run radio
 //
 //   GET /tactus     the time, and the Songs playing and coming, with links to their Sessions,
-//                   and the versions: the Radio's release, and the Archive's
+//                   and the versions: the Radio's release, and the Archive's (or ?f=<slug> for a Frequency)
+//   GET /frequencies  eligible synchronized Frequencies (>= 7 Songs) for this Show
+//   GET /f/<slug>   the Receiver, tuned to the synchronized Frequency <slug>
 //   GET /songs      Songs that have aired, newest first, for looking back
 //   GET /songs/page every Song received, the one on now first, a slice at a time,
 //                   searched across all Song metadata (?q=<text>)
@@ -49,8 +51,9 @@ import type { SongStore } from './lib/store.js'
 import { favouriteSongs, inTurn } from './lib/favourites.js'
 import critic from '../../critic/scientist.json' with { type: 'json' }
 import { Introduced, sitemapOf } from './lib/sitemap.js'
-import { aboutOf, cardOf, excerptOf, headlineOf, playlistExcerptOf, speak, speakPlaylist, type Card, type PlaylistEntry } from './lib/speaks.js'
+import { aboutOf, cardOf, excerptOf, frequencyExcerptOf, headlineOf, playlistExcerptOf, speak, speakFrequency, speakPlaylist, type Card, type PlaylistEntry } from './lib/speaks.js'
 import { decodePlaylist, playlistAsked, playlistJsonAsked } from './lib/playlist.js'
+import { frequencyAsked, FrequencyDeck, MIN_FREQUENCY_SONGS, suggestFrequency, type FrequencyInfo } from './lib/frequencies.js'
 
 const env = getEnv()
 const { SERVER_PORT, CACHE_PATH } = env
@@ -477,6 +480,22 @@ async function ensureCacheReady(): Promise<boolean> {
 }
 
 /** Readies the cache if it was away, and fills in every Song announced that it does not hold. */
+/** Lazy synchronized Tactus deck for Frequencies (`/tactus?f=<slug>`). */
+const frequencyDeck = new FrequencyDeck()
+/** Short-lived in-memory cache of eligible Frequencies (refreshed on cache writes or every 60s). */
+let cachedFrequencies: { key: string; at: number; items: FrequencyInfo[] } | undefined
+
+async function eligibleFrequencies(now: number, scope?: { maxSong?: bigint; live?: boolean }): Promise<FrequencyInfo[]> {
+  if (!cache || !cached) return []
+  const key = scope?.maxSong !== undefined ? `max:${scope.maxSong}` : 'live'
+  if (cachedFrequencies && cachedFrequencies.key === key && now - cachedFrequencies.at < 60_000) {
+    return cachedFrequencies.items
+  }
+  const items = await cache.frequencies(now, scope, MIN_FREQUENCY_SONGS)
+  cachedFrequencies = { key, at: now, items }
+  return items
+}
+
 async function keepCache(force = false) {
   if (!cache || keeping) return
   keeping = true
@@ -503,7 +522,10 @@ async function keepCache(force = false) {
     }
     if (force || source.length !== lastSyncedCount) {
       const added = await cache.fill(source, readFresh)
-      if (added) console.log(`the cache keeps ${added} more Songs`)
+      if (added) {
+        cachedFrequencies = undefined
+        console.log(`the cache keeps ${added} more Songs`)
+      }
       lastSyncedCount = source.length
     }
     // Detect newly named Songs AND rewritten Songs whose slug changed in names.json (skipped when ETag matches last sync)
@@ -523,6 +545,7 @@ async function keepCache(force = false) {
           : await cache.newest(24)
       const refreshed = await cache.refresh(targets, readFresh)
       await cache.setArchiveVersion(archiveVersion)
+      cachedFrequencies = undefined
       if (refreshed) console.log(`the cache refreshed ${refreshed} Songs for Archive version ${archiveVersion}`)
     }
   } catch (error) {
@@ -597,6 +620,8 @@ async function readVersion() {
     manifestEtags.delete(paths.index)
     manifestEtags.delete(paths.names)
     sitemapCache = undefined
+    cachedFrequencies = undefined
+    frequencyDeck.reset()
     introduced.resetBackoff()
     if (defaultShow.calendar) {
       calendarCatalog.clear()
@@ -846,6 +871,48 @@ async function playlistPage(request: Request, url: URL, show: Show, entries: rea
   return new Response(told, { headers })
 }
 
+async function frequencyPage(request: Request, url: URL, show: Show, freq: FrequencyInfo) {
+  const scheme = request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)
+  const origin = `${scheme}://${request.headers.get('host') ?? url.host}`
+  const bundle = bundleFor(show)
+  const site = show.site
+  const title = `${freq.name} · ${site}`
+  const description = frequencyExcerptOf(freq, site)
+  const cardImage = `${origin}/${bundle.named['card.png'] ?? names['card.png']}`
+  const ogLocale = show.lang === 'fi' ? 'fi_FI' : 'en_US'
+  const meta = [
+    `<title>${escaped(title)}</title>`,
+    `<meta name="description" content="${escaped(description)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:locale" content="${ogLocale}" />`,
+    `<meta property="og:site_name" content="${escaped(site)}" />`,
+    `<meta property="og:title" content="${escaped(title)}" />`,
+    `<meta property="og:description" content="${escaped(description)}" />`,
+    `<link rel="canonical" href="${escaped(origin + url.pathname)}" />`,
+    `<meta property="og:url" content="${escaped(origin + url.pathname)}" />`,
+    `<meta property="og:image" content="${escaped(cardImage)}" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:image:alt" content="${escaped(show.tagline)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escaped(title)}" />`,
+    `<meta name="twitter:description" content="${escaped(description)}" />`,
+    `<meta name="twitter:image" content="${escaped(cardImage)}" />`,
+    `<meta name="twitter:image:alt" content="${escaped(show.tagline)}" />`,
+  ].join('\n    ')
+  const told = speakFrequency(
+    aboutOf(pageTextFor(show).replace(/<!--meta-->[\s\S]*<!--\/meta-->/, () => meta), description),
+    freq,
+    origin + url.pathname,
+    show.site,
+  )
+  const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
+  if (isPreviewRequest(url, show)) {
+    headers['X-Robots-Tag'] = 'noindex, nofollow'
+  }
+  return new Response(told, { headers })
+}
+
 Bun.serve({
   port: SERVER_PORT,
   hostname: '0.0.0.0',
@@ -858,7 +925,50 @@ async function answer(request: Request): Promise<Response> {
   const show = resolveShow(request, url, defaultShow)
   const archive = sending
 
+  if (url.pathname === '/frequencies') {
+    if (!cache || !cached) return json({ frequencies: [] })
+    const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
+    const now = cal ? cal.now : Date.now()
+    const live = !show.calendar ? liveRevealOf(tactus.history, now, url.searchParams.get('reveal')) : undefined
+    const scope = show.calendar
+      ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) }
+      : live?.preview && live.ceiling <= live.liveCeiling
+        ? { maxSong: live.ceiling, live: true }
+        : undefined
+    return json({ frequencies: await eligibleFrequencies(now, scope) })
+  }
+
   if (url.pathname === '/tactus') {
+    const askedFreq = url.searchParams.get('f')?.trim()
+    if (askedFreq) {
+      const slug = frequencyAsked(`/f/${askedFreq}`)
+      if (!slug) return json({ error: 'frequency not found' }, 404)
+      if (!cache || !cached) return json({ error: 'the cache is away' }, 503)
+      const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
+      const now = Date.now()
+      const visNow = cal ? cal.now : now
+      const live = !show.calendar ? liveRevealOf(tactus.history, visNow, url.searchParams.get('reveal')) : undefined
+      const scope = show.calendar
+        ? { maxSong: BigInt(revealedDoors(show.calendar, visNow, cal!.overrideDay)) }
+        : live?.preview && live.ceiling <= live.liveCeiling
+          ? { maxSong: live.ceiling, live: true }
+          : undefined
+      const freqs = await eligibleFrequencies(visNow, scope)
+      const freq = freqs.find((f) => f.slug === slug)
+      if (!freq) return json({ error: 'frequency not found' }, 404)
+      const candidates = await cache.frequencySongs(slug, visNow, scope)
+      const { playing, next } = frequencyDeck.tick(slug, candidates, now)
+      return json({
+        now,
+        show: show.id,
+        archive,
+        release: releaseOf,
+        archiveVersion,
+        frequency: { slug: freq.slug, name: freq.name, count: candidates.length },
+        playing: told(playing, archive) ?? null,
+        next: told(next, archive) ?? null,
+      })
+    }
     if (show.calendar) {
       const { now: calendarAt, preview, overrideDay } = calendarTimeFor(url, show.calendar)
       const revealed = revealedDoors(show.calendar, calendarAt, overrideDay)
@@ -1018,13 +1128,24 @@ async function answer(request: Request): Promise<Response> {
         : undefined
     if (cache && cached) {
       try {
+        const frequency = search.q ? suggestFrequency(search.q, await eligibleFrequencies(now, scope)) : undefined
         if (!aheadRows.length) {
-          return json({ ...(await cache.page(search, requested, count, now, scope)), searched: true })
+          return json({
+            ...(await cache.page(search, requested, count, now, scope)),
+            searched: true,
+            ...(frequency ? { frequency } : {}),
+          })
         }
         const probe = await cache.page(search, 0, 0, now, scope)
         const merged = mergeAheadIntoPage(aheadRows, probe.total, requested, count)
         const tail = merged.baseCount > 0 ? (await cache.page(search, merged.baseOffset, merged.baseCount, now, scope)).songs : []
-        return json({ total: merged.total, offset: merged.offset, songs: [...merged.aheadSlice, ...tail], searched: true })
+        return json({
+          total: merged.total,
+          offset: merged.offset,
+          songs: [...merged.aheadSlice, ...tail],
+          searched: true,
+          ...(frequency ? { frequency } : {}),
+        })
       } catch (error) {
         console.warn(`the cache of the Songs received is away: ${(error as Error).message}`)
         cached = false
@@ -1131,6 +1252,21 @@ async function answer(request: Request): Promise<Response> {
     })
   }
   if (url.pathname === '/' || url.pathname === '/index.html') return page(request, url, show)
+  const askedFreqSlug = frequencyAsked(url.pathname)
+  if (askedFreqSlug) {
+    if (!cache || !cached) return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
+    const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined
+    const now = cal ? cal.now : Date.now()
+    const live = !show.calendar ? liveRevealOf(tactus.history, now, url.searchParams.get('reveal')) : undefined
+    const scope = show.calendar
+      ? { maxSong: BigInt(revealedDoors(show.calendar, now, cal!.overrideDay)) }
+      : live?.preview && live.ceiling <= live.liveCeiling
+        ? { maxSong: live.ceiling, live: true }
+        : undefined
+    const freq = (await eligibleFrequencies(now, scope)).find((f) => f.slug === askedFreqSlug)
+    if (!freq) return new Response(null, { status: 404 })
+    return frequencyPage(request, url, show, freq)
+  }
   const askedPlaylistJson = playlistJsonAsked(url.pathname)
   if (askedPlaylistJson) {
     const cal = show.calendar ? calendarTimeFor(url, show.calendar) : undefined

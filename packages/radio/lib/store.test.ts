@@ -221,6 +221,42 @@ function runSongStoreContract(name: string, createStore: () => Promise<SongStore
       expect((await store.held()).has('11')).toBe(false)
       expect((await store.introStates()).has('11')).toBe(false)
     })
+
+    it('derives Frequencies automatically, enforces minSongs = 7, and respects visibility scope', async () => {
+      const batch = Array.from({ length: 8 }, (_, i) =>
+        cachedFrom(
+          mkSession({
+            name: `Song ${i + 1}`,
+            mode: i < 7 ? 'dorian' : 'lydian',
+            musicianism: i < 7 ? 'concrete' : 'band',
+            singers: i < 7 ? [{ id: 'tessa', name: 'Tessa', body: 'female', harmony: 0 }] : [],
+            perspectives:
+              i < 7
+                ? [{ slug: 'harmony-parallel', title: i === 6 ? 'Parallel Harmony' : 'Parallel harmony old', facet: 'harmony' }]
+                : [],
+          }),
+          { song: String(i + 1), begins: t0 + (i + 1) * minute, seconds: 180 + i },
+        ),
+      )
+      await store.addBatch(batch)
+      const end = t0 + 20 * minute
+
+      // 7 songs share tessa, concrete, dorian, harmony-parallel (uses newest title!), while lydian has only 1 (<7)
+      const freqs = await store.frequencies(end)
+      const bySlug = new Map(freqs.map((f) => [f.slug, f]))
+      expect(bySlug.get('tessa')).toEqual({ slug: 'tessa', name: 'Tessa', count: 7 })
+      expect(bySlug.get('concrete')).toEqual({ slug: 'concrete', name: 'Musique Concrète', count: 7 })
+      expect(bySlug.get('harmony-parallel')).toEqual({ slug: 'harmony-parallel', name: 'Parallel Harmony', count: 7 })
+      expect(bySlug.has('lydian')).toBe(false)
+
+      const tessaSongs = await store.frequencySongs('tessa', end)
+      expect(tessaSongs.map((s) => s.song)).toEqual(['1', '2', '3', '4', '5', '6', '7'])
+
+      // Calendar maxSong = 6 hides Song 7, dropping tessa below 7 -> no longer eligible!
+      const cappedFreqs = await store.frequencies(t0, { maxSong: 6n })
+      expect(cappedFreqs.some((f) => f.slug === 'tessa')).toBe(false)
+      expect((await store.frequencySongs('tessa', t0, { maxSong: 6n })).length).toBe(6)
+    })
   })
 }
 

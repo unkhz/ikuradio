@@ -12,9 +12,10 @@ import { slugOf, type Session } from 'archive'
 import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 import type { IntroCheck, PageResult, SongStore } from './store.js'
+import { frequenciesOf, MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo, type FrequencyTag } from './frequencies.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
-export const schemaVersion = 5
+export const schemaVersion = 6
 
 /** A Song as the list shows it and the search finds it. */
 export type CachedSong = {
@@ -43,6 +44,8 @@ export type CachedSong = {
   /** Distinct part types and tempo cues (`free time`, extra tempi), for metadata search. */
   meta?: string
   perspectives: { slug: string; title: string; variant?: string }[]
+  /** Causal Frequency tags derived from structured Session properties and Mood inputs (never name/thought/lyrics). */
+  frequencies?: FrequencyTag[]
 }
 
 /** What the search asks for: a free-text metadata query `q`. */
@@ -367,6 +370,7 @@ export function cachedFrom(session: Session, airing: Airing): CachedSong {
     ...(session.tracks?.length ? { tracks: session.tracks } : {}),
     ...(meta ? { meta } : {}),
     perspectives: (session.perspectives ?? []).map(({ slug, title, variant }) => ({ slug, title, ...(variant ? { variant } : {}) })),
+    frequencies: frequenciesOf(session),
   }
 }
 
@@ -397,6 +401,7 @@ export class SongCache implements SongStore {
         drop table if exists cache_meta;
         drop table if exists songs_fts;
         drop table if exists song_perspectives;
+        drop table if exists song_frequencies;
         drop table if exists songs;
         create table cache_meta (
           key text primary key,
@@ -413,6 +418,13 @@ export class SongCache implements SongStore {
         );
         create index songs_begins on songs (begins desc, sortable desc);
         create index songs_sortable on songs (sortable);
+        create table song_frequencies (
+          song text not null references songs (song) on delete cascade,
+          slug text not null,
+          name text not null,
+          primary key (song, slug)
+        );
+        create index song_frequencies_slug on song_frequencies (slug, song);
         create virtual table songs_fts using fts5(
           song,
           name,
@@ -499,6 +511,10 @@ export class SongCache implements SongStore {
         song.meta ?? `${song.tempo} bpm`,
         song.thought ?? '',
       )
+    if (song.frequencies?.length) {
+      const insertFreq = this.db.query('insert or ignore into song_frequencies (song, slug, name) values (?, ?, ?)')
+      for (const f of song.frequencies) insertFreq.run(song.song, f.slug, f.name)
+    }
   }
 
   /** Keeps a Song, or keeps it again as it is now. */
@@ -687,6 +703,39 @@ export class SongCache implements SongStore {
     this.db.transaction(() => {
       for (const c of checks) stmt.run(c.song, c.hasIntro ? 1 : 0, c.checkedAt)
     })()
+  }
+
+  /** Eligible Frequencies (`count >= minSongs`) visible at `now`/`scope`, using a single-pass aggregate for the newest title. */
+  async frequencies(now = Date.now(), scope?: CacheScope, minSongs = MIN_FREQUENCY_SONGS): Promise<FrequencyInfo[]> {
+    const vis = this.visible('s', now, scope)
+    const rows = this.db
+      .query(
+        `select f.slug as slug,
+                count(*) as n,
+                substr(max(printf('%020d', s.begins) || '|' || f.name), 22) as name
+         from song_frequencies f
+         join songs s on s.song = f.song
+         where ${vis.sql}
+         group by f.slug
+         having count(*) >= ?
+         order by n desc, f.slug asc`,
+      )
+      .all(...vis.values, minSongs) as { slug: string; n: number; name: string }[]
+    return rows.map((r) => ({ slug: r.slug, name: r.name, count: r.n }))
+  }
+
+  /** Visible Songs belonging to Frequency `slug` (`{ song, seconds }`). */
+  async frequencySongs(slug: string, now = Date.now(), scope?: CacheScope): Promise<FrequencyCandidate[]> {
+    const vis = this.visible('s', now, scope)
+    return this.db
+      .query(
+        `select s.song as song, s.seconds as seconds
+         from song_frequencies f
+         join songs s on s.song = f.song
+         where f.slug = ? and ${vis.sql}
+         order by s.sortable asc`,
+      )
+      .all(slug, ...vis.values) as FrequencyCandidate[]
   }
 
   /** Visibility predicate for `alias`: either calendar-capped (`maxSong`) or aired by `now`. */

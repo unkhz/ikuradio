@@ -520,6 +520,20 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     expect(jouluPulse.revealed).toBe(2)
   })
 
+  it('frequencies endpoints enforce album threshold and never reflect unknown slugs', async () => {
+    // Mock archive has only 3 songs (< MIN_FREQUENCY_SONGS = 7), so no Frequency qualifies yet
+    const listRes = await fetch(`${mainRadio.url}/frequencies`)
+    expect(listRes.status).toBe(200)
+    const listBody = (await listRes.json()) as { frequencies: unknown[] }
+    expect(listBody.frequencies).toEqual([])
+
+    const page404 = await fetch(`${mainRadio.url}/f/nonexistent-ugc-slug`)
+    expect(page404.status).toBe(404)
+
+    const tactus404 = await fetch(`${mainRadio.url}/tactus?f=nonexistent-ugc-slug`)
+    expect(tactus404.status).toBe(404)
+  })
+
   it('iku knob easter egg: typing "iku" reveals the secret knob and live Web Audio effect rack', async () => {
     const tracked = await openTrackedPage(browser)
     try {

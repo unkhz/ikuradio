@@ -31,7 +31,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 
 - **Heart & Studio (GPU):** Heart polls the Radio's `/tactus` clock and wakes the Studio whenever Songs queued ahead run low (and triggers post-air DJ intros). Studio reads the Diary, queue, and mind journal, runs **The Mind** (`llama.cpp`), **The Throat** (Chimera), and **The Band** (`musicgen-melody`), publishes to the Archive, and exits.
 - **Archive (Immutable Storage):** Stores every Song's additive `Session` v1 JSON, MusicGen `.m4a` beds (~1 MB per Song), DJ intros, and Diary/thought backups for recovery.
-- **Radio (Stateless Server):** Serves the canonical **Tactus** clock (`GET /tactus`), Song pages (`/s/<n>/<slug>`), playlists (`/p/<slug>`), search cache, and content-hashed Receiver assets (`chimera.wasm`, CMUdict) — never proxying audio beds.
+- **Radio (Stateless Server):** Serves the canonical **Tactus** clock (`GET /tactus`), Song pages (`/s/<n>/<slug>`), playlists (`/p/<slug>`), synchronized **Frequencies** (`/f/<slug>`), search cache, and content-hashed Receiver assets (`chimera.wasm`, CMUdict) — never proxying audio beds.
 - **Receiver (Browser & CLI):** Syncs to the Tactus clock, fetches Sessions and `.m4a` beds directly from the Archive, synthesizes all vocals and procedural instruments locally in WebAssembly, and mixes them live through Web Audio FX alongside the dot-matrix stage.
 
 ### Low-Level Song Production Pipeline
@@ -57,7 +57,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 | **Heart** | The daemon (`packages/heart`) beside the Studio that keeps Songs queued ahead and schedules post-air DJ intros. |
 | **Studio** | The per-Song GPU worker (`packages/studio`) that runs The Mind, Chimera, and MusicGen, measures loudness, publishes to the Archive, and exits. |
 | **Archive** | Immutable object storage (`packages/archive`) holding every Session JSON, MusicGen `.m4a` bed, DJ intro, and Diary/thought backup. |
-| **Radio** | The stateless server (`packages/radio`) behind `ikurad.io` serving the Tactus clock, Song pages (`/s/<n>/<slug>`), playlists (`/p/<slug>`), search, and Receiver assets. |
+| **Radio** | The stateless server (`packages/radio`) behind `ikurad.io` serving the Tactus clock, Song pages (`/s/<n>/<slug>`), playlists (`/p/<slug>`), synchronized Frequencies (`/f/<slug>`), search, and Receiver assets. |
 | **Tactus** | The Radio's canonical clock (`GET /tactus`) keeping every listener synchronized to the same moment in the broadcast. |
 | **Receiver** | The browser (`packages/ui`) or terminal (`packages/cli`) player that syncs to the Tactus, synthesizes voices and synths locally, and mixes audio in real time. |
 | **Composer** | The workbench (`packages/composer`, live at `composer.ikurad.io`) with a 10-concept **Learn** map and a unified **Edit** Song Workbench for auditioning entire Arrangements with live Axis Radar, per-section overrides, and choir + sine playback. |
@@ -76,6 +76,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 | **Throat, Take & Choir** | The **Throat** is Chimera; a **Take** is a humanized vocal score synthesized locally by every Receiver; the **Choir** is the Song's ensemble of Singers (`female`, `male`, `child`) led by voice-leading harmony. |
 | **Mix** | Declarative per-Block Web Audio controls (`reverb`, `echo`, `echoBeats`, `filter`, `pan`) allowing spatial tails to ring across `silence` drops. |
 | **iku knob** | The scientist's unadvertised second knob (`packages/ui/public/iku.js`) hidden beside the public tuning knob in the Receiver. Typing `iku` anywhere in the browser reveals it and opens the scientist's bench menu — currently hosting a live physical-rack Web Audio mixer for auditioning and toggling the real-time voice, glue, echo, echo-shape, and limiter stages. |
+| **Frequency** | A named, Archive-derived synchronized station (`/f/<slug>`, served by `GET /tactus?f=<slug>`) emerging automatically once at least 7 revealed Songs share a causal property, mood, or MusicGen sound input; shuffles endlessly in lockstep across listeners without reflecting arbitrary user queries. |
 | **Critic, DJ & Playlist** | **Critic** (`critic/scientist.json`) drives encores and homecoming chords; **Rezzy** (`packages/dj`) introduces archived Songs with Chimera's speaking throat; **Playlists** (`/p/<slug>`) play base36-encoded Song sequences seamlessly. |
 
 ---

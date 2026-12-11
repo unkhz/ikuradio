@@ -898,6 +898,21 @@ p.weather {
   margin-left: 0.4rem;
   padding: 0 0.5rem;
 }
+#songs #song-found a.tune-freq {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.55rem;
+  border: 2px dotted var(--glow);
+  border-radius: 0.35rem;
+  color: var(--glow);
+  text-decoration: none;
+  white-space: nowrap;
+}
+#songs #song-found a.tune-freq:hover,
+#songs #song-found a.tune-freq:focus-visible {
+  background: rgba(244, 198, 108, 0.14);
+  outline: none;
+}
 #song-window {
   position: relative;
   overflow: hidden;

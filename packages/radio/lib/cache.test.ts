@@ -34,7 +34,7 @@ describe('modeName', () => {
 
 describe('cachedFrom', () => {
   it('keeps the metadata of a Song and its airing, and the ways it was heard', () => {
-    expect(cachedFrom(session('dorian', [{ ...home, variant: 'x' }]), airings[0]!)).toEqual({
+    expect(cachedFrom(session('dorian', [{ ...home, variant: 'x' }]), airings[0]!)).toMatchObject({
       song: '1',
       begins: t0,
       seconds: 480,

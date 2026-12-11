@@ -17,9 +17,10 @@ import {
   type PageResult,
   type SongStore,
 } from './store.js'
+import { MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo } from './frequencies.js'
 
 /** Incompatible schema bump clears only this Show's `radio_songs` rows and rebuilds them. */
-export const pgSchemaVersion = '1'
+export const pgSchemaVersion = '2'
 
 export type PostgresSslMode = 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
 
@@ -84,6 +85,13 @@ const upsertIntroSql = `
     checked_at = excluded.checked_at
 `
 
+const insertFreqSql = `
+  insert into radio_song_frequencies (show, song, slug, name)
+  values ($1, $2, $3, $4)
+  on conflict (show, song, slug) do update set
+    name = excluded.name
+`
+
 function songParams(show: string, song: CachedSong): (string | number | null)[] {
   const { weightA, weightB, weightC, weightD, tagged } = pgSearchDocPartsOf(song)
   return [
@@ -142,6 +150,15 @@ export class PostgresSongStore implements SongStore {
         checked_at bigint not null,
         primary key (show, song)
       );
+      create table if not exists radio_song_frequencies (
+        show text not null,
+        song text not null,
+        slug text not null,
+        name text not null,
+        primary key (show, song, slug),
+        foreign key (show, song) references radio_songs (show, song) on delete cascade
+      );
+      create index if not exists radio_song_frequencies_slug on radio_song_frequencies (show, slug, song);
     `)
     const rows = (await this.sql.unsafe(
       "select value from radio_cache_meta where show = $1 and key = 'schema_version'",
@@ -182,7 +199,7 @@ export class PostgresSongStore implements SongStore {
   }
 
   async add(song: CachedSong): Promise<void> {
-    await this.sql.unsafe(upsertSongSql, songParams(this.show, song))
+    await this.addBatch([song])
   }
 
   async addBatch(songs: readonly CachedSong[]): Promise<void> {
@@ -190,6 +207,10 @@ export class PostgresSongStore implements SongStore {
     await this.sql.begin(async (tx) => {
       for (const song of songs) {
         await tx.unsafe(upsertSongSql, songParams(this.show, song))
+        await tx.unsafe('delete from radio_song_frequencies where show = $1 and song = $2', [this.show, song.song])
+        for (const f of song.frequencies ?? []) {
+          await tx.unsafe(insertFreqSql, [this.show, song.song, f.slug, f.name])
+        }
       }
     })
   }
@@ -424,6 +445,56 @@ export class PostgresSongStore implements SongStore {
         await tx.unsafe(upsertIntroSql, [this.show, c.song, c.hasIntro, c.checkedAt])
       }
     })
+  }
+
+  async frequencies(now = Date.now(), scope?: CacheScope, minSongs = MIN_FREQUENCY_SONGS): Promise<FrequencyInfo[]> {
+    const params: (string | number)[] = [this.show]
+    let visSql: string
+    if (scope?.maxSong !== undefined) {
+      if (scope.maxSong <= 0n) return []
+      params.push(sortableSong(String(scope.maxSong)))
+      visSql = `s.sortable <= $${params.length}`
+    } else {
+      params.push(now)
+      visSql = `s.begins <= $${params.length}`
+    }
+    params.push(minSongs)
+    const minIdx = params.length
+    const rows = (await this.sql.unsafe(
+      `select f.slug as slug,
+              count(*)::int as n,
+              substr(max(lpad(s.begins::text, 20, '0') || '|' || f.name), 22) as name
+       from radio_song_frequencies f
+       join radio_songs s on s.show = f.show and s.song = f.song
+       where f.show = $1 and ${visSql}
+       group by f.slug
+       having count(*) >= $${minIdx}
+       order by n desc, f.slug asc`,
+      params,
+    )) as { slug: string; n: number; name: string }[]
+    return rows.map((r) => ({ slug: r.slug, name: r.name, count: Number(r.n) }))
+  }
+
+  async frequencySongs(slug: string, now = Date.now(), scope?: CacheScope): Promise<FrequencyCandidate[]> {
+    const params: (string | number)[] = [this.show, slug]
+    let visSql: string
+    if (scope?.maxSong !== undefined) {
+      if (scope.maxSong <= 0n) return []
+      params.push(sortableSong(String(scope.maxSong)))
+      visSql = `s.sortable <= $${params.length}`
+    } else {
+      params.push(now)
+      visSql = `s.begins <= $${params.length}`
+    }
+    const rows = (await this.sql.unsafe(
+      `select s.song as song, s.seconds as seconds
+       from radio_song_frequencies f
+       join radio_songs s on s.show = f.show and s.song = f.song
+       where f.show = $1 and f.slug = $2 and ${visSql}
+       order by s.sortable asc`,
+      params,
+    )) as { song: string; seconds: number }[]
+    return rows.map((r) => ({ song: r.song, seconds: Number(r.seconds) }))
   }
 
   async close(): Promise<void> {

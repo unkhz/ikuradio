@@ -6,6 +6,7 @@
 import type { Session } from 'archive'
 import type { Airing } from './tactus.js'
 import { modeName, parseSearchQuery, type CachedSong, type CacheScope, type Search, type SearchField } from './cache.js'
+import type { FrequencyCandidate, FrequencyInfo } from './frequencies.js'
 
 /** Persisted status of a Song's DJ intro check, for restart-safe sitemap tracking and backoff. */
 export type IntroCheck = {
@@ -47,6 +48,10 @@ export interface SongStore {
   introStates(): Promise<Map<string, IntroCheck>>
   /** Persists a batch of intro check outcomes (upserted per Song). */
   recordIntroChecks(checks: readonly IntroCheck[]): Promise<void>
+  /** Eligible Frequencies (`count >= minSongs`) visible at `now`/`scope`, sorted by Song count descending. */
+  frequencies(now?: number, scope?: CacheScope, minSongs?: number): Promise<FrequencyInfo[]>
+  /** Visible Songs belonging to Frequency `slug` (`{ song, seconds }`) for synchronized playback. */
+  frequencySongs(slug: string, now?: number, scope?: CacheScope): Promise<FrequencyCandidate[]>
   close(): Promise<void>
 }
 

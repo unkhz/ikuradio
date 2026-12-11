@@ -8,6 +8,7 @@ import {
   compositionSectionOf,
   excerptOf,
   formatDuration,
+  frequencyExcerptOf,
   harmonyOf,
   headlineOf,
   moodSectionOf,
@@ -19,6 +20,7 @@ import {
   rowsOf,
   songLabelOf,
   speak,
+  speakFrequency,
   speakPlaylist,
   structureSectionOf,
   structured,
@@ -387,5 +389,18 @@ describe('a playlist page (/p/<slug>)', () => {
     expect(struct.items[0]).toEqual({ label: 'verse', meta: '24s · drone · 1 line' })
     expect(struct.items[2]).toEqual({ label: 'chorus', meta: '28s · pop-4 · abab · 1 line' })
     expect(struct.items[3]).toEqual({ label: 'outro', meta: '26s · folk · 1 line' })
+  })
+})
+
+describe('a Frequency page (/f/<slug>)', () => {
+  it('renders SSR offered header, knob summary, excerpt, and RadioChannel JSON-LD', () => {
+    const shell = '<html><head></head><body><p id="offered" hidden></p><dl id="details"></dl></body></html>'
+    const freq = { slug: 'harmony-parallel', name: 'Parallel Harmony', count: 18 }
+    expect(frequencyExcerptOf(freq, 'ikuradio')).toContain('Parallel Harmony')
+    expect(frequencyExcerptOf(freq, 'ikuradio')).toContain('18 songs')
+    const html = speakFrequency(shell, freq, 'https://ikurad.io/f/harmony-parallel', 'ikuradio')
+    expect(html).toContain('<p id="offered" data-served>Parallel Harmony · 18 songs</p>')
+    expect(html).toContain('<dt>frequency</dt><dd>Parallel Harmony</dd>')
+    expect(html).toContain('"@type":"RadioChannel"')
   })
 })

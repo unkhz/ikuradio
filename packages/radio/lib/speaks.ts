@@ -720,3 +720,39 @@ export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], u
     .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${detailsHtml}</dl>`)
     .replace('</head>', () => `  <script type="application/ld+json">${ld}</script>\n  </head>`)
 }
+
+/** Plain description for a Frequency's meta tags and `#about`. */
+export function frequencyExcerptOf(frequency: { name: string; count: number }, site = 'ikuradio'): string {
+  return `${frequency.name} — an endless synchronized frequency of ${frequency.count.toLocaleString('en')} songs on ${site}, evolving as new matches air.`
+}
+
+/**
+ * The page, telling what it knows of a Frequency at `/f/<slug>`: offered line,
+ * knob summary, and schema.org BroadcastChannel structured data.
+ */
+export function speakFrequency(
+  page: string,
+  frequency: { slug: string; name: string; count: number },
+  url: string,
+  site = 'ikuradio',
+): string {
+  const count = `${frequency.count.toLocaleString('en')} song${frequency.count === 1 ? '' : 's'}`
+  const offered = `${frequency.name} · ${count}`
+  const rows: [string, string][] = [
+    ['frequency', frequency.name],
+    ['songs', count],
+  ]
+  const detailsHtml = rows.map(([k, v]) => `<dt>${escaped(k)}</dt><dd>${escaped(v)}</dd>`).join('')
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'RadioChannel',
+    name: `${frequency.name} · ${site}`,
+    description: frequencyExcerptOf(frequency, site),
+    url,
+  }
+  const ld = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+  return page
+    .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offered)}</p>`)
+    .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${detailsHtml}</dl>`)
+    .replace('</head>', () => `  <script type="application/ld+json">${ld}</script>\n  </head>`)
+}
