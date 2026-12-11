@@ -14,7 +14,7 @@ export const states = ['draft', 'active', 'retired'] as const
 export const partFacets = ['progression', 'melody', 'lyrics'] as const
 
 /** A Perspective's record: its stored fields, and its words, the file after its frontmatter, as they are. */
-export type PerspectiveFile = { slug: string; id: number; facet: string; part?: string; weight: number; state: string; body: string }
+export type PerspectiveFile = { slug: string; id: number; facet: string; part?: string; weight: number; state: string; promo?: string; body: string }
 
 /** The fields of a perspective.md, as its frontmatter and its body say them. */
 export function fileOf(text: string): PerspectiveFile {
@@ -33,13 +33,23 @@ export function fileOf(text: string): PerspectiveFile {
     ...(fields.part ? { part: fields.part } : {}),
     weight: Number(fields.weight),
     state: fields.state ?? '',
+    ...(fields.promo ? { promo: fields.promo } : {}),
     body: text.slice(match[0].length),
   }
 }
 
 /** The text of a perspective.md: its frontmatter in the order the files keep it, and its words as they are. */
 export function formatPerspective(file: PerspectiveFile): string {
-  const lines = [`facet: ${file.facet}`, ...(file.part ? [`part: ${file.part}`] : []), `weight: ${file.weight}`, `state: ${file.state}`, `id: ${file.id}`, 'kind: perspective', `slug: ${file.slug}`]
+  const lines = [
+    `facet: ${file.facet}`,
+    ...(file.part ? [`part: ${file.part}`] : []),
+    `weight: ${file.weight}`,
+    `state: ${file.state}`,
+    `id: ${file.id}`,
+    'kind: perspective',
+    `slug: ${file.slug}`,
+    ...(file.promo ? [`promo: ${file.promo}`] : []),
+  ]
   return `---\n${lines.join('\n')}\n---\n${file.body}`
 }
 
