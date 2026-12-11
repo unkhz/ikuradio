@@ -12,15 +12,17 @@
 // It ends with 0 if it made an intro or yielded to a Studio, 3 if no Song needs
 // one, and 1 if it fell. A Studio at work is let finish first.
 
+import { join } from 'node:path'
 import { openArchive, paths } from 'archive'
 import { rezzy } from 'dj'
 import { restBand, wakeBand } from 'music'
-import { archiveUrlForShow, radioUrlForShow, resolveShowOption } from 'shows'
+import { archiveUrlForShow, memoryDirForShow, radioUrlForShow, resolveShowOption } from 'shows'
 import { syllableCount, writeSpeech } from 'song'
 import { getEnv, Sleeper } from 'tools'
 import { loudnessOf } from 'vocals'
+import { StudioCache } from './lib/cache.js'
 import { growIntro } from './lib/intro.js'
-import { introduce, unintroduced, type Introducing } from './lib/introducing.js'
+import { introduce, type Introducing } from './lib/introducing.js'
 import { holdStudioFree, StudioBusy } from './lib/lock.js'
 
 const env = getEnv()
@@ -67,19 +69,49 @@ if (playing === undefined) {
   process.exit(3)
 }
 
-const keys = await store.kept('sessions/')
+const cachePath = env.STUDIO_CACHE_PATH ?? join(memoryDirForShow(show), 'cache.sqlite')
+const archiveBase = where.startsWith('http://') || where.startsWith('https://') ? where : undefined
+const studioCache = new StudioCache(cachePath)
+const cacheStatus = await studioCache.reconcile(store, { archiveUrl: archiveBase })
 const named = option('--song')?.split(',').map((song) => song.trim()).filter(Boolean)
-const wanted = named ?? unintroduced(keys, playing)
-console.log(`the Archive is ${where}; ${wanted.length} Songs that have aired need an intro, newest first${wanted.length ? `: ${wanted.slice(0, 8).join(', ')}${wanted.length > 8 ? ', …' : ''}` : ''}`)
-if (args.includes('--list')) process.exit(0)
-if (!wanted.length) process.exit(3)
+const wanted = named ?? studioCache.unintroduced(playing)
+console.log(
+  `the Archive is ${where} (cache: ${cacheStatus}); ${wanted.length} Songs that have aired need an intro, newest first${wanted.length ? `: ${wanted.slice(0, 8).join(', ')}${wanted.length > 8 ? ', …' : ''}` : ''}`,
+)
+if (args.includes('--list')) {
+  studioCache.close()
+  process.exit(0)
+}
+if (!wanted.length) {
+  studioCache.close()
+  process.exit(3)
+}
 
 /** How many Songs must wait for the run to go on: the Heart's number, or fewer when the Heart asks for a share of the time. */
 const keepWaiting = Number(option('--waiting') ?? SONGS_AHEAD)
 
+let indexEtag: string | undefined
+let cachedIndex: { songs: string[] } | undefined
+async function readIndex(): Promise<{ songs: string[] } | undefined> {
+  if (!archiveBase) return store.index().catch(() => undefined)
+  try {
+    const response = await fetch(new URL(paths.index, archiveBase.endsWith('/') ? archiveBase : `${archiveBase}/`), {
+      ...(indexEtag ? { headers: { 'If-None-Match': indexEtag } } : {}),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (response.status === 304 && cachedIndex) return cachedIndex
+    if (!response.ok) return cachedIndex
+    cachedIndex = (await response.json()) as { songs: string[] }
+    indexEtag = response.headers.get('etag') ?? undefined
+    return cachedIndex
+  } catch {
+    return cachedIndex
+  }
+}
+
 /** Whether a Studio is wanted: fewer Songs wait than the Heart wants, counted after the one the Radio has reached. */
 async function yields() {
-  const [index, now] = await Promise.all([read<{ songs: string[] }>(new URL(paths.index, where.endsWith('/') ? where : `${where}/`)), read<typeof tactus>(new URL('tactus', radioUrl))])
+  const [index, now] = await Promise.all([readIndex(), read<typeof tactus>(new URL('tactus', radioUrl))])
   if (!index || !now) return false
   const reached = now.next?.song ?? now.playing?.song ?? now.today?.song
   const waiting = reached === undefined ? index.songs.length : index.songs.filter((song) => BigInt(song) > BigInt(reached)).length
@@ -99,6 +131,8 @@ const run: Introducing = {
   grow: growIntro,
   loudness: (file) => loudnessOf(file),
   yields: args.includes('--song') ? async () => false : yields,
+  onAlreadyHasIntro: (song) => studioCache.recordIntro(song),
+  onIntroMade: (song) => studioCache.recordIntro(song),
   log: (line) => console.log(line),
 }
 
@@ -106,8 +140,10 @@ const started = Date.now()
 try {
   const done = await introduce(run, wanted, most)
   console.log(`${done.made.length} intros made${done.made.length ? ` (${done.made.join(', ')})` : ''}, ${done.failed.length} left for another time${done.yielded ? ', and a Studio is wanted' : ''}, in ${Math.round((Date.now() - started) / 1000)}s`)
+  studioCache.close()
   process.exit(done.made.length || done.yielded ? 0 : done.failed.length ? 1 : 3)
 } catch (error) {
+  studioCache.close()
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)
 }

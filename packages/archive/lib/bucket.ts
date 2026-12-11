@@ -185,12 +185,28 @@ export class BucketStore implements ArchiveStore {
     return { removed, version }
   }
 
-  async putDiary({ writing, books }: { writing: string; books: string[] }) {
+  async putDiary({
+    writing,
+    books,
+    knownShelved,
+    onShelved,
+  }: {
+    writing: string
+    books: string[]
+    knownShelved?: ReadonlySet<string>
+    onShelved?: (bookName: string) => void
+  }) {
     let shelved = 0
     for (const file of books) {
-      const key = paths.diaryBook(basename(file))
-      if (await this.exists(key)) continue
+      const name = basename(file)
+      if (knownShelved?.has(name)) continue
+      const key = paths.diaryBook(name)
+      if (await this.exists(key)) {
+        onShelved?.(name)
+        continue
+      }
       await this.put(key, Bun.file(file), 'application/x-ndjson')
+      onShelved?.(name)
       shelved++
     }
     // a book just closed leaves nothing being written in, and so does the copy

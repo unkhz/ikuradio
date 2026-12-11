@@ -18,6 +18,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { paths, type ArchiveStore } from 'archive'
 import { revealedDoors, type Show } from 'shows'
+import { StudioCache } from './cache.js'
 import { Diary } from './diary.js'
 
 export type RewindOptions = {
@@ -119,6 +120,18 @@ export async function rewindSongs({
 
   // 1. Archive rewind: delete Session + intro JSONs, update index.json + names.json, bump version.json
   const { removed: removedSessions, version: archiveVersion } = await store.rewind(targets)
+
+  // 1b. Keep local StudioCache consistent if present on this machine
+  const cacheFile = join(memoryDir, 'cache.sqlite')
+  if (existsSync(cacheFile)) {
+    const localCache = new StudioCache(cacheFile)
+    try {
+      localCache.removeSongs(targets)
+      await localCache.refreshEtags(publicArchiveUrl).catch(() => {})
+    } finally {
+      localCache.close()
+    }
+  }
 
   // 2. Local diary cleanup + backup sync to Archive
   const diaryFile = join(memoryDir, 'diary.jsonl')

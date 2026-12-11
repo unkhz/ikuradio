@@ -1,6 +1,6 @@
 ---
 date: 2026-12-10
-state: active
+state: done
 owner: scientist
 id: 24
 kind: plan

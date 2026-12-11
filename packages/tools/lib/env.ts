@@ -45,6 +45,12 @@ const envSchema = z.object({
    */
   CACHE_PATH: z.string().default(':memory:'),
   /**
+   * Optional path for Studio/Intro/Rewind's rebuildable local SQLite cache
+   * (defaults to `<memoryDirForShow(show)>/cache.sqlite`). Deleting it triggers
+   * a clean re-hydration from the Archive.
+   */
+  STUDIO_CACHE_PATH: z.string().min(1).optional(),
+  /**
    * Optional PostgreSQL connection URL for the Radio's rebuildable index store.
    * When set (or when `PGHOST` is set), Radio stores its per-Show search and intro
    * indexes in PostgreSQL instead of local SQLite; when unset, Radio falls back to SQLite (`CACHE_PATH`).

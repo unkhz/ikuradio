@@ -20,9 +20,10 @@ import { introduce, loudnessOf, recordingName, throatName, vocalsDir, type Loudn
 import { isBare } from './lib/bare.js'
 import { growBeds, musicDir, restBand, sections, Shelf, wakeBand, type BedAsked } from 'music'
 import { ensureDistinctHearingKeys, partsById, readTracks } from 'parts'
-import { openArchive } from 'archive'
+import { openArchive, slugOf } from 'archive'
 import { activeShow, archiveUrlForShow } from 'shows'
 import { describePerspectives, perspectivesFor } from 'perspectives'
+import { StudioCache } from './lib/cache.js'
 import { Diary } from './lib/diary.js'
 import { composer, placeOf, type Iteration } from './lib/compose.js'
 import { perform, type SungLine } from './lib/perform.js'
@@ -90,6 +91,11 @@ const { store, where } = openArchive({
   ...(env.ARCHIVE_PUBLIC_URL ? { ARCHIVE_PUBLIC_URL: archiveUrlForShow(env.ARCHIVE_PUBLIC_URL, show) } : {}),
 })
 console.log(`the Studio (${show.site}) publishes to ${where}`)
+const archiveBase = where.startsWith('http://') || where.startsWith('https://') ? where : undefined
+const studioCache = new StudioCache(env.STUDIO_CACHE_PATH ?? `${showMemory}/cache.sqlite`)
+await studioCache.reconcile(store, { archiveUrl: archiveBase }).catch((error: Error) => {
+  console.warn(`the Studio's local cache could not reconcile: ${error.message}`)
+})
 const started = Date.now()
 const seconds = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)}s`
 
@@ -268,10 +274,12 @@ const thought = await writeThought(
 console.log(thought ? `the mind thinks: ${thought}` : 'the mind is silent about this Song')
 // and, before it rests, the mind names the Song: what it is for, in a few
 // words, from what it says and the weather it says it in
-const taken = await store.names().catch((error: Error) => {
-  console.warn(`the Archive's names could not be read: ${error.message}`)
-  return {}
-})
+const taken = studioCache.isHydrated()
+  ? studioCache.takenNames()
+  : await store.names().catch((error: Error) => {
+      console.warn(`the Archive's names could not be read: ${error.message}`)
+      return {}
+    })
 const named =
   (await nameSong(
     composed.map(({ lyrics }) => words(lyrics).map(({ content }) => content).join('\n\n')).join('\n\n'),
@@ -437,6 +445,8 @@ const session = sessionOf({
   songName: named,
 })
 await store.putSession(session)
+studioCache.recordSession(session.song, session.name ? slugOf(session.name) : undefined)
+await studioCache.refreshEtags(archiveBase).catch(() => {})
 if (queued) {
   await queue.consume(queued.id)
   console.log(`consumed queued Song ${queued.id} (published as Song ${session.song})`)
@@ -470,11 +480,17 @@ if (replaceState) {
   } catch {}
 }
 const shelved = await store
-  .putDiary({ writing: realDiary.file, books: (await realDiary.books()).map(({ file }) => file) })
+  .putDiary({
+    writing: realDiary.file,
+    books: (await realDiary.books()).map(({ file }) => file),
+    knownShelved: studioCache.shelvedBooks(),
+    onShelved: (book) => studioCache.markBookShelved(book),
+  })
   .catch((error: Error) => {
     console.warn(`the diary was not copied to the Archive: ${error.message}`)
     return undefined
   })
+studioCache.close()
 if (shelved !== undefined) {
   console.log(`the diary is in the Archive${shelved ? `, with ${shelved} more books on its shelf` : ''}`)
 }

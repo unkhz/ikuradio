@@ -40,6 +40,25 @@ async function read<T>(url: URL): Promise<T | undefined> {
   }
 }
 
+let indexEtag: string | undefined
+let cachedIndex: ArchiveIndex | undefined
+/** Reads `index.json` with HTTP `If-None-Match` so idle 30s beats transfer 0 body bytes on 304. */
+async function readIndex(): Promise<ArchiveIndex | undefined> {
+  try {
+    const response = await fetch(new URL(paths.index, archive), {
+      ...(indexEtag ? { headers: { 'If-None-Match': indexEtag } } : {}),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (response.status === 304 && cachedIndex) return cachedIndex
+    if (!response.ok) return undefined
+    cachedIndex = (await response.json()) as ArchiveIndex
+    indexEtag = response.headers.get('etag') ?? undefined
+    return cachedIndex
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The last Song the Radio has reached: the live one playing, or the one it
  * has announced, or else the last one that aired, an encore being none of
@@ -152,7 +171,7 @@ function callStudio(showId: string, summary: string) {
 
 async function listen() {
   const [index, radio, queues] = await Promise.all([
-    read<ArchiveIndex>(new URL(paths.index, archive)),
+    readIndex(),
     reached(),
     queuedByShow(),
   ])

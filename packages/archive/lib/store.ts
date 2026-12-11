@@ -23,7 +23,12 @@ export interface ArchiveStore {
    * only: every closed book once, and the book being written in afresh.
    * Returns how many books were shelved for the first time.
    */
-  putDiary(diary: { writing: string; books: string[] }): Promise<number>
+  putDiary(diary: {
+    writing: string
+    books: string[]
+    knownShelved?: ReadonlySet<string>
+    onShelved?: (bookName: string) => void
+  }): Promise<number>
   /**
    * Keeps a copy of a month of the mind's thoughts, from its file named
    * <yyyy-mm>.jsonl, afresh: the month only ever grows.

@@ -88,6 +88,10 @@ export type Introducing = {
   loudness(file: string): Promise<{ lufs: number; peak: number } | undefined>
   /** Whether a Studio is wanted, and this run should stop. */
   yields(): Promise<boolean>
+  /** Optional hook called when a Song already has an embedded intro inside its legacy Session. */
+  onAlreadyHasIntro?(song: string): void
+  /** Optional hook called immediately after a Song's intro is written to the Archive. */
+  onIntroMade?(song: string): void
   log(line: string): void
 }
 
@@ -119,7 +123,10 @@ export async function introduce(run: Introducing, songs: readonly string[], most
         break
       }
       const session = await run.store.session(song).catch(() => undefined)
-      if (session?.intro) continue
+      if (session?.intro) {
+        run.onAlreadyHasIntro?.(song)
+        continue
+      }
       const opened = session && openingOf(session)
       if (!session || !opened) {
         run.log(`Song ${song} has no first verse to lead into; it is left alone`)
@@ -166,6 +173,7 @@ export async function introduce(run: Introducing, songs: readonly string[], most
       const id = await run.store.putRecording(bed.file)
       if (speech) await run.store.putDj(declare(run.dj, song, speech.text, speech.syllables))
       await run.store.putIntro(introRecord(song, id, bed, await run.loudness(bed.file)))
+      run.onIntroMade?.(song)
       done.made.push(song)
     } catch (error) {
       run.log(`the intro of Song ${song} could not be put in the Archive: ${(error as Error).message}`)
