@@ -5,6 +5,7 @@ state: active
 id: 14
 kind: perspective
 slug: bridge-scat
+promo: Scat on the bridges replaces hummed bridge lines with playful, rhythmic phonetic syllables phrased directly to the melody.
 ---
 
 # Scat on the bridges

@@ -4,6 +4,7 @@ weight: 4
 id: 3
 kind: arrangement
 slug: the-long-breath
+promo: The Long Breath unfolds as one unbroken eight-part arc, rising from a hushed, sparse opening instead of repeating two symmetrical passes.
 ---
 # The Long Breath
 

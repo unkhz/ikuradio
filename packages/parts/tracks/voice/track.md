@@ -3,6 +3,7 @@ state: active
 id: 1
 kind: track
 slug: voice
+promo: The voice track carries the lead singer and choir, synthesized directly from each section's score and lyrics.
 ---
 # The voice sings
 

@@ -9,6 +9,9 @@ import { existsSync } from "node:fs";
 /** The project's root, from this module: .arkku/templates/ is two folders down. */
 const root = new URL("../../", import.meta.url).pathname;
 
+/** Opening sentence for any Frequency derived from a Track record. */
+export const promo = "This frequency gathers songs carrying a particular sonic track.";
+
 export default {
   getFilename(input) {
     return `packages/parts/tracks/${input.slug}/track.md`;
@@ -21,6 +24,10 @@ export default {
         enum: ["draft", "active", "retired"],
         default: "draft",
         description: "Only an active Track may have Blocks put on it. A retired Track is still read: the Songs made with it are kept for ever.",
+      },
+      promo: {
+        type: "string",
+        description: "Short evergreen description for this Track's Frequency and prompt context.",
       },
     },
     required: ["state"],

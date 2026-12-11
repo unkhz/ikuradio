@@ -3,6 +3,7 @@ state: active
 id: 3
 kind: track
 slug: guide
+promo: The guide track is the unheard two-voice hum that anchors chord roots and rhythmic phrasing beneath every instrumental bed.
 ---
 # The guide hums
 

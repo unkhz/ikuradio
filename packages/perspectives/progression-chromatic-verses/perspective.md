@@ -6,6 +6,7 @@ state: active
 id: 24
 kind: perspective
 slug: progression-chromatic-verses
+promo: Chromatic verses step outside the home scale through descending laments, half-step climbs, and dark chromatic voice leading.
 ---
 # Chromatic verses
 

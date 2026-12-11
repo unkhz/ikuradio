@@ -4,6 +4,7 @@ weight: 3
 id: 3
 kind: musicianism
 slug: direct
+promo: Direct weather sends the mood phrases straight into the music generator without paraphrase, letting raw genre and atmospheric associations speak directly.
 ---
 # Direct weather
 

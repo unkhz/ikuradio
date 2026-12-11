@@ -141,6 +141,7 @@
       "version": "1.0.0",
       "dependencies": {
         "archive": "workspace:*",
+        "mood": "workspace:*",
         "tools": "workspace:*",
         "zod": "^4.0.0",
       },

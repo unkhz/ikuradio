@@ -4,6 +4,7 @@ weight: 2
 id: 4
 kind: arrangement
 slug: the-ascent
+promo: The Ascent is an unbroken five-to-six-minute climb that builds toward a sudden drop into silence, one massive cathartic chorus, and a slow-motion release.
 ---
 # The Ascent
 

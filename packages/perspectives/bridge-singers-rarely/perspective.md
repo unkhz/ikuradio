@@ -5,6 +5,7 @@ state: active
 id: 9
 kind: perspective
 slug: bridge-singers-rarely
+promo: Bridges hummed rarely holds the voices back on the bridges, letting the instrumental accompaniment carry the transitions alone.
 ---
 # Bridges hummed rarely
 

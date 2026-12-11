@@ -5,6 +5,7 @@ state: active
 id: 15
 kind: perspective
 slug: choir-soprano
+promo: A soprano lifts the top harmony an octave above the lead, crowning the choir with bright high-register radiance.
 ---
 
 # A soprano

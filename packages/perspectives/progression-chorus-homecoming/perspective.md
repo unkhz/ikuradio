@@ -6,6 +6,7 @@ state: active
 id: 19
 kind: perspective
 slug: progression-chorus-homecoming
+promo: A chorus coming home anchors the chorus to chord progressions remembered from the scientist's favourite archived songs.
 ---
 # A chorus coming home
 

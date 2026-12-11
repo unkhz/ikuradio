@@ -5,6 +5,7 @@ state: active
 id: 3
 kind: perspective
 slug: choir-lone
+promo: A lone singer strips away the choir so a single unadorned lead voice carries every verse and chorus alone.
 ---
 # A lone singer
 

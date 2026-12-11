@@ -72,18 +72,20 @@ describe('frequenciesOf (causal inputs only — zero post-hoc mind text)', () =>
     )
     const map = new Map(tags.map((t) => [t.slug, t.name]))
 
-    // Included causal properties
-    expect(map.get('finnish')).toBe('Finnish') // merged from lang-finnish + lang: 'fi'
+    // Included audible causal properties
+    expect(map.get('finnish')).toBe('Finnish') // merged from language-finnish / lang-finnish + lang: 'fi'
     expect(map.get('harmony-parallel')).toBe('Parallel Harmony')
     expect(map.get('the-long-breath')).toBe('The Long Breath')
-    expect(map.get('aeolian')).toBe('Aeolian')
     expect(map.get('leo')).toBe('Leo')
     expect(map.get('imaginarium')).toBe('Imaginarium')
-    expect(map.get('drone')).toBe('Drone') // merged from pattern + track
-    expect(map.get('abab')).toBe('ABAB')
+    expect(map.get('drone')).toBe('Drone')
     expect(map.get('pulse')).toBe('Pulse')
     expect(map.get('midnight-snow')).toBe('Midnight Snow')
     expect(map.get('brass-choir')).toBe('Brass Choir')
+
+    // Composition technicalities (mode, pattern, motif) MUST NOT create Frequencies
+    expect(map.has('aeolian')).toBe(false)
+    expect(map.has('abab')).toBe(false)
 
     // Post-hoc mind outputs (name, thought) and lyrics MUST NOT create Frequencies
     expect(map.has('tessa')).toBe(false)
@@ -91,6 +93,19 @@ describe('frequenciesOf (causal inputs only — zero post-hoc mind text)', () =>
     expect(map.has('dorian')).toBe(false)
     expect(map.has('folk')).toBe(false)
     expect(map.has('lang-finnish')).toBe(false)
+    expect(map.has('language-finnish')).toBe(false)
+  })
+
+  it('merges language-finnish perspective onto finnish', () => {
+    const tags = frequenciesOf(
+      mkSession({
+        lang: 'fi',
+        perspectives: [{ slug: 'language-finnish', title: 'Finnish vocals', facet: 'language' }],
+      }),
+    )
+    const slugs = tags.map((t) => t.slug)
+    expect(slugs).toContain('finnish')
+    expect(slugs).not.toContain('language-finnish')
   })
 })
 

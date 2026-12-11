@@ -3,6 +3,7 @@ state: active
 id: 2
 kind: track
 slug: bed
+promo: The bed track carries instrumental accompaniment grown directly from the song's hummed two-voice harmonic guide.
 ---
 # The bed plays
 

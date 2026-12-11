@@ -2,7 +2,7 @@ import { describe, it, expect } from 'bun:test'
 import { settle } from './character.js'
 import { cleanWeather, isWeather, resembles } from './forecast.js'
 import { allInstruments, instrumentalStyles, instruments, samplePalette, sampleSparks, textures } from './palette.js'
-import { moodScenes, musicalStyles, weather } from './weather.js'
+import { describeWeather, moodScenes, musicalStyles, weather } from './weather.js'
 import { nextMood } from '../index.js'
 
 describe('settle', () => {
@@ -161,5 +161,16 @@ describe('abundant weather, styles, instruments, and textures', () => {
       expect(isWeather(spark, avoid)).toBe(true)
     }
     expect(instrumentalStyles.every((s) => !/\b(choir|quartet|chant|yodel|throat|polyphony|kulning|madrigal|qawwali|shanty|rhyme)\b/i.test(s))).toBe(true)
+  })
+
+  it('curates intentional descriptions for every weather style and scene', () => {
+    expect(weather.length).toBe(moodScenes.length + musicalStyles.length)
+    for (const label of weather) {
+      const desc = describeWeather(label)
+      expect(desc, `missing promo for "${label}"`).toBeTruthy()
+      expect(desc!.length).toBeGreaterThan(20)
+    }
+    expect(describeWeather('Berlin School Arpeggios')).toContain('analog-synthesizer')
+    expect(describeWeather('not in curated list')).toBeUndefined()
   })
 })

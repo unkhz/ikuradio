@@ -721,20 +721,40 @@ export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], u
     .replace('</head>', () => `  <script type="application/ld+json">${ld}</script>\n  </head>`)
 }
 
-/** Plain description for a Frequency's meta tags and `#about`. */
-export function frequencyExcerptOf(frequency: { name: string; count: number }, site = 'ikuradio'): string {
-  return `${frequency.name} — an endless synchronized frequency of ${frequency.count.toLocaleString('en')} songs on ${site}, evolving as new matches air.`
+/** Compiled Frequency promo catalog (kind lead sentences + record/mood/singer promos). */
+export type FrequencyCatalog = {
+  kinds: Record<string, string>
+  entries: Record<string, { kind: string; promo: string }>
+}
+
+/**
+ * Evergreen OpenGraph / meta description for a Frequency (no volatile song count):
+ * combines the kind-level opening sentence from `.arkku` with the record or mood's own promo.
+ */
+export function frequencyExcerptOf(
+  frequency: { slug?: string; name: string },
+  site = 'ikuradio',
+  catalog?: FrequencyCatalog,
+): string {
+  const entry = frequency.slug ? catalog?.entries[frequency.slug] : undefined
+  if (entry) {
+    const lead = catalog?.kinds[entry.kind]
+    return lead ? `${lead} ${entry.promo}` : entry.promo
+  }
+  const moodLead = catalog?.kinds.mood ?? 'This frequency collects songs sharing a particular mood.'
+  return `${moodLead} ${frequency.name} plays endlessly in sync on ${site}, evolving as new matching songs air.`
 }
 
 /**
  * The page, telling what it knows of a Frequency at `/f/<slug>`: offered line,
- * knob summary, and schema.org BroadcastChannel structured data.
+ * knob summary, and schema.org RadioChannel structured data (evergreen description, no count in OG/JSON-LD).
  */
 export function speakFrequency(
   page: string,
   frequency: { slug: string; name: string; count: number },
   url: string,
   site = 'ikuradio',
+  catalog?: FrequencyCatalog,
 ): string {
   const count = `${frequency.count.toLocaleString('en')} song${frequency.count === 1 ? '' : 's'}`
   const offered = `${frequency.name} · ${count}`
@@ -747,7 +767,7 @@ export function speakFrequency(
     '@context': 'https://schema.org',
     '@type': 'RadioChannel',
     name: `${frequency.name} · ${site}`,
-    description: frequencyExcerptOf(frequency, site),
+    description: frequencyExcerptOf(frequency, site, catalog),
     url,
   }
   const ld = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')

@@ -6,6 +6,7 @@ state: active
 id: 21
 kind: perspective
 slug: progression-bridge-homecoming
+promo: Bridges coming home borrow chord journeys from the scientist's favourite archived bridges while keeping each song's own melody and words.
 ---
 # Bridges coming home
 

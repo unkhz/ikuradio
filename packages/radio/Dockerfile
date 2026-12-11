@@ -11,6 +11,8 @@ FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f1456
 WORKDIR /song
 COPY package.json bun.lock ./
 COPY packages ./packages
+# arkku templates & frequency kind promos are read into the Frequency catalog at build
+COPY .arkku ./.arkku
 # the critic's favourites, which an encore rotates, are read in at build
 COPY critic ./critic
 RUN bun install --frozen-lockfile --production

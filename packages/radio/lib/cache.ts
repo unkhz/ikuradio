@@ -15,7 +15,7 @@ import type { IntroCheck, PageResult, SongStore } from './store.js'
 import { frequenciesOf, MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo, type FrequencyTag } from './frequencies.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
-export const schemaVersion = 6
+export const schemaVersion = 7
 
 /** A Song as the list shows it and the search finds it. */
 export type CachedSong = {

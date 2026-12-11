@@ -1,4 +1,5 @@
 import { ask, Unshapely, wait } from 'tools'
+import { describeWeather } from 'mood'
 import * as original from './verses.js'
 import { numberToWords } from './lib/numbers.js'
 import { clean, editVerse, isSingableLine } from './lib/edit.js'
@@ -291,7 +292,9 @@ export function rememberingInstruction(
 
 /** The weather the words are written in. Every verse is written in it, every time. */
 function inMood(instruction: string, mood: readonly string[]) {
-  return `${instruction} The mood of the song is ${mood.join(' and ')}: let every line live in it.`
+  const notes = mood.map((m) => describeWeather(m)).filter((n): n is string => Boolean(n))
+  const lore = notes.length ? ` ${notes.join(' ')}` : ''
+  return `${instruction} The mood of the song is ${mood.join(' and ')}: let every line live in it.${lore}`
 }
 
 /** What the mind is told of the words the last iteration leaned on. */
@@ -1014,6 +1017,7 @@ export async function writeExtraPart(
         ]
       : [
           instruction ?? `Write a ${part} (${lines} line${lines === 1 ? '' : 's'}) in the atmosphere of: ${mood.join(', ')}.`,
+          ...mood.map((m) => describeWeather(m)).filter((n): n is string => Boolean(n)),
           shape,
           ...(focus ? [`Draw from this memory without naming it plainly: ${focus.memory}`] : []),
           ...(resting.length ? [`Avoid these overused words: ${resting.slice(0, 8).join(', ')}.`] : []),

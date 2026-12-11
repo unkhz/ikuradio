@@ -6,6 +6,7 @@ state: active
 id: 27
 kind: perspective
 slug: progression-modulated-chorus
+promo: Modulated chorus lifts or shifts the chorus into a fresh key, pivoting cleanly out of the preceding verse or bridge.
 ---
 # Modulated chorus
 

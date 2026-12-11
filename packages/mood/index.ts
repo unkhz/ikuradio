@@ -17,7 +17,18 @@ import {
   type MusicianismRecord,
   type MusicianismState,
 } from './lib/character.js'
-import { firstWeather, moodScenes, musicalStyles, weather } from './lib/weather.js'
+import {
+  describeWeather,
+  firstWeather,
+  moodSceneEntries,
+  moodScenes,
+  musicalStyleEntries,
+  musicalStyles,
+  weather,
+  weatherEntries,
+  weatherPromos,
+  type WeatherEntry,
+} from './lib/weather.js'
 import { cleanWeather, forecast, isWeather } from './lib/forecast.js'
 import { allInstruments, instruments, samplePalette, sampleSparks, textures, type MoodWorld, type SampledPalette } from './lib/palette.js'
 
@@ -26,6 +37,7 @@ export {
   chooseMusicianism,
   cleanWeather,
   defaultMusicianismWeights,
+  describeWeather,
   directSound,
   fastest,
   firstWeather,
@@ -34,7 +46,9 @@ export {
   instructionFor,
   instruments,
   isWeather,
+  moodSceneEntries,
   moodScenes,
+  musicalStyleEntries,
   musicalStyles,
   musicianisms,
   musicianismsHome,
@@ -47,11 +61,14 @@ export {
   stride,
   textures,
   weather,
+  weatherEntries,
+  weatherPromos,
   type MoodWorld,
   type Musicianism,
   type MusicianismRecord,
   type MusicianismState,
   type SampledPalette,
+  type WeatherEntry,
 }
 
 /**

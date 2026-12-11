@@ -6,6 +6,7 @@ state: active
 id: 25
 kind: perspective
 slug: progression-chromatic-bridges
+promo: Chromatic bridges slide across semitones and half-step approaches, threading restless tension from one section into the next.
 ---
 # Chromatic bridges
 

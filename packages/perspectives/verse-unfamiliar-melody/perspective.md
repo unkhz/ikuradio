@@ -5,6 +5,7 @@ state: retired
 id: 18
 kind: perspective
 slug: verse-unfamiliar-melody
+promo: An unfamiliar verse invents a one-time verse melody heard nowhere else in the archive while keeping the song's natural lyric cadence.
 ---
 
 # An unfamiliar verse

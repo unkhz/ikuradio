@@ -8,10 +8,10 @@
 // same Song at the exact same second via a lazy, deterministic per-cycle shuffle.
 
 import { slugOf, type Session } from 'archive'
-import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
+import { arrangementName, musicianismOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
 import { foldDiacritics, pgTokensOf } from './store.js'
-import { modeName, parseSearchQuery } from './cache.js'
+import { parseSearchQuery } from './cache.js'
 
 /** Minimum revealed Songs required before a signal crystallizes into a Frequency on the dial. */
 export const MIN_FREQUENCY_SONGS = 7
@@ -67,24 +67,6 @@ const musicianismNames: Record<string, string> = {
   direct: 'Direct',
 }
 
-const patternNames: Record<string, string> = {
-  'pop-4': '4-Pop',
-  folk: 'Folk',
-  shuttle: 'Shuttle',
-  'blues-8': '8-Bar Blues',
-  'blues-12': '12-Bar Blues',
-  jazz: 'Jazz',
-  drone: 'Drone',
-  chromatic: 'Chromatic',
-}
-
-const motifNames: Record<string, string> = {
-  aab: 'AAB',
-  aabb: 'AABB',
-  abab: 'ABAB',
-  riff: 'Riff',
-}
-
 const trackNames: Record<string, string> = {
   drone: 'Drone',
   pulse: 'Pulse',
@@ -103,12 +85,12 @@ const languageNames: Record<string, string> = {
 
 /**
  * Extracts every causal Frequency tag from a Session:
- * - Structured parameters: Perspectives, Arrangement, Mode, Singers, Musicianism, Patterns, Motifs, Tracks, Language
- * - Generative MusicGen inputs: Mood descriptions (eligible only once >= 7 Songs share the exact mood)
+ * - Audible structured properties: Perspectives, Arrangement, named Singers, Musicianism, Tracks, Language
+ * - Generative MusicGen inputs: Mood descriptions and Sound prompts (eligible only once >= 7 Songs share them)
  *
- * Strictly ignores post-hoc mind outputs (`name`, `thought`) and song lyrics.
- * Natural overlaps (e.g. `drone` as Track + Pattern, or `finnish` as Perspective + `lang: 'fi'`)
- * merge cleanly onto the same slug, preferring structured human names.
+ * Composition technicalities (`mode`, `pattern`, `motif`) stay searchable via `?q=`, but do not become Frequencies.
+ * Post-hoc mind outputs (`name`, `thought`) and song lyrics are NEVER consulted.
+ * Natural overlaps (e.g. `language-finnish` / `lang-finnish` + `lang: 'fi'`) merge cleanly onto one slug.
  */
 export function frequenciesOf(session: Session): FrequencyTag[] {
   const bySlug = new Map<string, string>()
@@ -119,9 +101,9 @@ export function frequenciesOf(session: Session): FrequencyTag[] {
     if (priority || !bySlug.has(slug)) bySlug.set(slug, name.trim())
   }
 
-  // 1. Perspectives (merging `lang-finnish` onto `finnish` so the words speak for themselves)
+  // 1. Perspectives (merging `language-finnish` / `lang-finnish` onto `finnish` so the words speak for themselves)
   for (const p of session.perspectives ?? []) {
-    if (p.slug === 'lang-finnish') {
+    if (p.slug === 'lang-finnish' || p.slug === 'language-finnish') {
       add('finnish', 'Finnish')
     } else {
       add(p.slug, p.title)
@@ -133,12 +115,7 @@ export function frequenciesOf(session: Session): FrequencyTag[] {
   const arrTitle = arrangementName(session.arrangement, session.arrangementTitle)
   add(arrSlug, arrTitle)
 
-  // 3. Mode
-  if (session.mode) {
-    add(session.mode, modeName(session.mode))
-  }
-
-  // 4. Singers (named roster singers only; skip unnamed legacy prototypes)
+  // 3. Singers (named roster singers only; skip unnamed legacy prototypes)
   for (const s of session.singers ?? []) {
     const id = s.id?.trim()
     const name = s.name?.trim()
@@ -146,37 +123,18 @@ export function frequenciesOf(session: Session): FrequencyTag[] {
     else if (name) add(name, name)
   }
 
-  // 5. Musicianism strategy
+  // 4. Musicianism strategy
   const strategy = musicianismOf(session.perspectives, session.musicianism).strategy
   if (strategy) {
     add(strategy, musicianismNames[strategy] ?? titleCase(strategy))
   }
 
-  // 6. Patterns & Motifs (song-level + per-part, excluding 'free' and arrow summaries)
-  const allParts = (session.iterations ?? []).flatMap((it) => it.parts ?? [])
-  const resolvedPattern = patternOf(session.perspectives, session.pattern, allParts).pattern
-  if (resolvedPattern && resolvedPattern !== 'free' && !resolvedPattern.includes('→')) {
-    add(resolvedPattern, patternNames[resolvedPattern] ?? titleCase(resolvedPattern.replace(/-/g, ' ')))
-  }
-  const resolvedMotif = motifOf(session.perspectives, session.motif, allParts).motif
-  if (resolvedMotif && resolvedMotif !== 'free' && !resolvedMotif.includes('→')) {
-    add(resolvedMotif, motifNames[resolvedMotif] ?? resolvedMotif.toUpperCase())
-  }
-  for (const part of allParts) {
-    if (part.pattern && part.pattern !== 'free') {
-      add(part.pattern, patternNames[part.pattern] ?? titleCase(part.pattern.replace(/-/g, ' ')))
-    }
-    if (part.motif && part.motif !== 'free') {
-      add(part.motif, motifNames[part.motif] ?? part.motif.toUpperCase())
-    }
-  }
-
-  // 7. Non-default Tracks (e.g. `drone` merges naturally with pattern `drone`)
+  // 5. Non-default Tracks (e.g. `drone`, `drums`, `pulse`, `bass`, `spoken`)
   for (const track of session.tracks ?? []) {
     add(track, trackNames[track] ?? titleCase(track))
   }
 
-  // 8. Non-default Language (e.g. `fi` -> `finnish` / "Finnish")
+  // 6. Non-default Language (e.g. `fi` -> `finnish` / "Finnish")
   const lang = session.lang?.trim().toLowerCase()
   if (lang && lang !== 'en') {
     const langName = languageNames[lang] ?? lang.toUpperCase()

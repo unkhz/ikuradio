@@ -4,6 +4,7 @@ weight: 2
 id: 7
 kind: arrangement
 slug: the-triptych
+promo: The Triptych is a progressive three-movement suite separated by deliberate silences, shifting instruments so each movement inhabits its own sonic world.
 ---
 # The Triptych
 

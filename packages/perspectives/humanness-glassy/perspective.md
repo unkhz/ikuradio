@@ -5,6 +5,7 @@ state: active
 id: 6
 kind: perspective
 slug: humanness-glassy
+promo: Glassy singers tighten pitch drift, timing, and vibrato to a crystalline, almost machine-like precision.
 ---
 # Glassy singers
 

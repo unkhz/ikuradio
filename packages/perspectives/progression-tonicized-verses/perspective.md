@@ -6,6 +6,7 @@ state: active
 id: 26
 kind: perspective
 slug: progression-tonicized-verses
+promo: Tonicized verses lean temporarily toward a secondary tonal center before resolving back to the song's home key.
 ---
 # Tonicized verses
 

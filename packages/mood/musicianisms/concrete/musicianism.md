@@ -4,6 +4,7 @@ weight: 2
 id: 4
 kind: musicianism
 slug: concrete
+promo: Musique concrète replaces conventional instruments with physical soundscapes — resonant objects, room acoustics, natural foley, mechanical motion, and tape texture.
 ---
 # Musique concrète
 

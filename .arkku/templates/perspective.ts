@@ -14,6 +14,9 @@ const facets = ["development", "choir", "humanness", "harmony", "bridge-singers"
 /** The project's root, from this module: .arkku/templates/ is two folders down. */
 const root = new URL("../../", import.meta.url).pathname;
 
+/** Opening sentence for any Frequency derived from a Perspective record. */
+export const promo = "This frequency tunes to songs shaped by one musical perspective.";
+
 export default {
   getFilename(input) {
     return `packages/perspectives/${input.slug}/perspective.md`;
@@ -42,6 +45,10 @@ export default {
         minimum: 1,
         maximum: 10,
         description: "How likely it is to be chosen, from 1 (rare, drastic) to 10 (common, gentle).",
+      },
+      promo: {
+        type: "string",
+        description: "Short evergreen description for this Perspective's Frequency and prompt context.",
       },
     },
     required: ["state", "facet", "weight"],

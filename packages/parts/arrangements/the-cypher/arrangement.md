@@ -4,6 +4,7 @@ weight: 2
 id: 8
 kind: arrangement
 slug: the-cypher
+promo: The Cypher pairs rhythmic spoken-word verses in tight bass-and-beat pockets against wide, beatless air.
 ---
 # The Cypher
 

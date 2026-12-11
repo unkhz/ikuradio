@@ -6,6 +6,7 @@ state: active
 id: 23
 kind: perspective
 slug: progression-walking-verses
+promo: Walking verses trace classic, purposeful bass progressions — descending laments, ii–V–I turns, and circle-of-fifths motion.
 ---
 # Walking verses
 

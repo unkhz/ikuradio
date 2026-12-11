@@ -4,6 +4,7 @@ weight: 0
 id: 2
 kind: arrangement
 slug: tempo-turns
+promo: Tempo turns breaks the steady pulse with a beatless free-time hummed bridge and shifting tempos across its verses and chorus.
 ---
 # Tempo turns
 

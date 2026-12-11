@@ -5,6 +5,7 @@ state: active
 id: 29
 kind: perspective
 slug: voice-operatic
+promo: Operatic ring narrows the vocal tract for soaring resonance, bright projection, and wide blooming vibrato on every held note.
 ---
 # Operatic ring
 

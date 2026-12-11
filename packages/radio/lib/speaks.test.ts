@@ -393,14 +393,36 @@ describe('a playlist page (/p/<slug>)', () => {
 })
 
 describe('a Frequency page (/f/<slug>)', () => {
-  it('renders SSR offered header, knob summary, excerpt, and RadioChannel JSON-LD', () => {
+  it('renders SSR offered header, evergreen kind+record OG excerpt (no count), and RadioChannel JSON-LD', () => {
     const shell = '<html><head></head><body><p id="offered" hidden></p><dl id="details"></dl></body></html>'
+    const catalog = {
+      kinds: {
+        perspective: 'This frequency tunes to songs shaped by one musical perspective.',
+        mood: 'This frequency collects songs sharing a particular mood.',
+      },
+      entries: {
+        'harmony-parallel': {
+          kind: 'perspective',
+          promo: 'Parallel harmony shadows the lead voice at fixed intervals.',
+        },
+      },
+    }
     const freq = { slug: 'harmony-parallel', name: 'Parallel Harmony', count: 18 }
-    expect(frequencyExcerptOf(freq, 'ikuradio')).toContain('Parallel Harmony')
-    expect(frequencyExcerptOf(freq, 'ikuradio')).toContain('18 songs')
-    const html = speakFrequency(shell, freq, 'https://ikurad.io/f/harmony-parallel', 'ikuradio')
+    const excerpt = frequencyExcerptOf(freq, 'ikuradio', catalog)
+    expect(excerpt).toBe('This frequency tunes to songs shaped by one musical perspective. Parallel harmony shadows the lead voice at fixed intervals.')
+    expect(excerpt).not.toContain('18')
+
+    // Unknown mood falls back cleanly to evergreen mood sentence with no song count
+    const fallback = frequencyExcerptOf({ slug: 'silicon-dawn', name: 'Silicon Dawn' }, 'ikuradio', catalog)
+    expect(fallback).toContain('This frequency collects songs sharing a particular mood.')
+    expect(fallback).toContain('Silicon Dawn')
+    expect(fallback).not.toMatch(/\d+\s+song/)
+
+    const html = speakFrequency(shell, freq, 'https://ikurad.io/f/harmony-parallel', 'ikuradio', catalog)
     expect(html).toContain('<p id="offered" data-served>Parallel Harmony · 18 songs</p>')
     expect(html).toContain('<dt>frequency</dt><dd>Parallel Harmony</dd>')
     expect(html).toContain('"@type":"RadioChannel"')
+    expect(html).toContain('Parallel harmony shadows the lead voice at fixed intervals.')
+    expect(html).not.toContain('"description":"Parallel Harmony — an endless synchronized frequency of 18')
   })
 })

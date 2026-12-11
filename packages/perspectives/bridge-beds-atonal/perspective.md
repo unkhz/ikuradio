@@ -5,6 +5,7 @@ state: active
 id: 12
 kind: perspective
 slug: bridge-beds-atonal
+promo: Atonal bridges steer the instrumental bridges through a twelve-tone pitch row so no key can settle between sections.
 ---
 
 # Atonal bridges

@@ -3,6 +3,7 @@ state: active
 id: 5
 kind: track
 slug: pulse
+promo: The pulse track keeps quiet, organic pitched time locked to the song's mode and tempo map.
 ---
 # The pulse keeps quiet time
 

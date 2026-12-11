@@ -5,6 +5,7 @@ state: active
 id: 1
 kind: perspective
 slug: development-wider
+promo: A wider Variation ornaments more verse phrases on the second turn, letting the song evolve noticeably from its opening pass.
 ---
 # A wider Variation
 

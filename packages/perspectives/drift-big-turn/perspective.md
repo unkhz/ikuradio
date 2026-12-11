@@ -5,6 +5,7 @@ state: active
 id: 13
 kind: perspective
 slug: drift-big-turn
+promo: A big turn in the weather lets go of every previous mood phrase at once, swinging the song abruptly into a brand-new atmosphere.
 ---
 # A big turn in the weather
 

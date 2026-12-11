@@ -3,6 +3,7 @@ state: active
 id: 6
 kind: track
 slug: drums
+promo: The drums track drives hypnotic tribal, slow-trance, or cavernous ritual percussion tuned to the song's tonic and tempo.
 ---
 # The drums drive the ritual
 

@@ -4,6 +4,7 @@ weight: 2
 id: 5
 kind: arrangement
 slug: the-nocturne
+promo: The Nocturne is a hushed, late-night chamber piece of spoken poetry, open silence, and breathing drones — without drums, pulse, or chorus.
 ---
 # The Nocturne
 

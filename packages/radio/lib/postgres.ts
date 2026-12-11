@@ -20,7 +20,7 @@ import {
 import { MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo } from './frequencies.js'
 
 /** Incompatible schema bump clears only this Show's `radio_songs` rows and rebuilds them. */
-export const pgSchemaVersion = '2'
+export const pgSchemaVersion = '3'
 
 export type PostgresSslMode = 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
 

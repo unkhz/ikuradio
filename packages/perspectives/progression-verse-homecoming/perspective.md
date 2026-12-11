@@ -6,6 +6,7 @@ state: active
 id: 20
 kind: perspective
 slug: progression-verse-homecoming
+promo: Verses coming home revisit chord journeys from the scientist's favourite archived verses beneath newly written words.
 ---
 # Verses coming home
 

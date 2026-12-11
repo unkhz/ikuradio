@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { modes, wrongness, type Breath, type Character, type ModeName, type Singer } from 'melody'
 import { ask, Unshapely } from 'tools'
 import { samplePalette, type MoodWorld } from './palette.js'
+import { describeWeather } from './weather.js'
 
 /** How a Song's Mood is translated into the sound prompt fed to MusicGen. */
 export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct'] as const
@@ -280,17 +281,22 @@ export async function hear(
   const activeSchema = schemaFor(activeModes, needSound)
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
+      const moodNotes = descriptions
+        .map((d) => describeWeather(d))
+        .filter((note): note is string => Boolean(note))
+      const notesBlock = moodNotes.length ? [`Mood notes:\n${moodNotes.map((n) => `- ${n}`).join('\n')}`] : []
       const input =
         musicianism === 'band'
           ? (() => {
               const palette = samplePalette(Math.random, { world })
               return [
                 `Mood: ${descriptions.join(' + ')}`,
+                ...notesBlock,
                 `Instruments at hand (use any that fit, or pick others): ${palette.instruments.join(', ')}`,
                 `Styles & textures at hand: ${[...palette.styles, ...palette.textures].join(', ')}`,
               ].join('\n')
             })()
-          : `Mood: ${descriptions.join(' + ')}`
+          : [`Mood: ${descriptions.join(' + ')}`, ...notesBlock].join('\n')
       const answer = await ask<{
         mode?: string
         tempo?: number

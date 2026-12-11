@@ -3,6 +3,7 @@ state: active
 id: 7
 kind: track
 slug: bass
+promo: The bass track locks a warm, chord-following rhythmic low end to the tempo map and harmonic guide.
 ---
 # The bass locks the pocket
 

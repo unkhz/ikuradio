@@ -5,6 +5,7 @@ state: active
 id: 28
 kind: perspective
 slug: language-finnish
+promo: Finnish vocals sing through the northern light, crisp consonants, and quiet melancholy of the Finnish language.
 ---
 
 # Finnish vocals

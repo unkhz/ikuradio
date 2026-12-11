@@ -7,6 +7,9 @@ import type { TemplateDefinition } from "arkku";
 
 const knownStrategies = ["band", "imaginarium", "concrete", "direct"];
 
+/** Opening sentence for any Frequency derived from a Musicianism strategy record. */
+export const promo = "This frequency collects songs scored with one accompaniment approach.";
+
 export default {
   getFilename(input) {
     return `packages/mood/musicianisms/${input.slug}/musicianism.md`;
@@ -25,6 +28,10 @@ export default {
         minimum: 0,
         maximum: 10,
         description: "How likely it is to be drawn when no Musicianism is pinned, from 0 (never drawn automatically) to 10 (common). Omitted defaults to 1.",
+      },
+      promo: {
+        type: "string",
+        description: "Short evergreen description for this Musicianism's Frequency and prompt context.",
       },
     },
     required: ["state"],

@@ -5,6 +5,7 @@ state: active
 id: 10
 kind: perspective
 slug: bridge-singers-choir
+promo: The choir hums the bridges brings the full vocal ensemble in harmony onto the bridges instead of leaving the lead alone.
 ---
 
 # The choir hums the bridges

@@ -4,6 +4,7 @@ weight: 8
 id: 1
 kind: arrangement
 slug: the-song
+promo: The Song as it always was walks the original timeless order — verses, choruses, and connecting bridges repeating in steady turns.
 ---
 # The Song as it always was
 

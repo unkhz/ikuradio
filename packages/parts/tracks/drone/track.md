@@ -3,6 +3,7 @@ state: active
 id: 4
 kind: track
 slug: drone
+promo: The drone track sustains a continuous harmonic floor synthesized from the song's mode, tonic, and shifting chords.
 ---
 # The drone holds the ground
 

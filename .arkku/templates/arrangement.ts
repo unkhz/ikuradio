@@ -10,6 +10,9 @@ import { existsSync } from "node:fs";
 /** The project's root, from this module: .arkku/templates/ is two folders down. */
 const root = new URL("../../", import.meta.url).pathname;
 
+/** Opening sentence for any Frequency derived from an Arrangement record. */
+export const promo = "This frequency gathers songs built on the same arrangement.";
+
 export default {
   getFilename(input) {
     return `packages/parts/arrangements/${input.slug}/arrangement.md`;
@@ -28,6 +31,10 @@ export default {
         minimum: 0,
         maximum: 10,
         description: "How likely it is to be drawn when no Arrangement is pinned, from 0 (never drawn automatically) to 10 (common). Omitted defaults to 1.",
+      },
+      promo: {
+        type: "string",
+        description: "Short evergreen description for this Arrangement's Frequency and prompt context.",
       },
     },
     required: ["state"],

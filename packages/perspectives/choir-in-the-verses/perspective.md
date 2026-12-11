@@ -5,6 +5,7 @@ state: active
 id: 5
 kind: perspective
 slug: choir-in-the-verses
+promo: The choir in the verses brings vocal harmonies into every verse rather than holding them back for the chorus.
 ---
 
 # The choir in the verses

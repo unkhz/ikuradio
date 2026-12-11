@@ -5,6 +5,7 @@ state: active
 id: 17
 kind: perspective
 slug: harmony-parallel
+promo: Parallel harmony shadows the lead voice at fixed intervals — thirds, fifths, or octaves — giving the choir an ancient organum weight.
 ---
 
 # Parallel harmony

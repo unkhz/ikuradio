@@ -8,6 +8,7 @@
   "license": "ISC",
   "dependencies": {
     "archive": "workspace:*",
+    "mood": "workspace:*",
     "tools": "workspace:*",
     "zod": "^4.0.0"
   }

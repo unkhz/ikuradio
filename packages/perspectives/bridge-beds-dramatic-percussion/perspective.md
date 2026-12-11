@@ -5,6 +5,7 @@ state: active
 id: 11
 kind: perspective
 slug: bridge-beds-dramatic-percussion
+promo: Dramatic percussion strips the bridges down to pure rhythm — war drums, clapping, bells, and percussion locked to the song's pulse.
 ---
 
 # Dramatic percussion on the bridges

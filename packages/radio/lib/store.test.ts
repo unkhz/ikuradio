@@ -241,12 +241,13 @@ function runSongStoreContract(name: string, createStore: () => Promise<SongStore
       await store.addBatch(batch)
       const end = t0 + 20 * minute
 
-      // 7 songs share tessa, concrete, dorian, harmony-parallel (uses newest title!), while lydian has only 1 (<7)
+      // 7 songs share tessa, concrete, harmony-parallel (uses newest title!), while composition modes (dorian, lydian) do not become Frequencies
       const freqs = await store.frequencies(end)
       const bySlug = new Map(freqs.map((f) => [f.slug, f]))
       expect(bySlug.get('tessa')).toEqual({ slug: 'tessa', name: 'Tessa', count: 7 })
       expect(bySlug.get('concrete')).toEqual({ slug: 'concrete', name: 'Musique Concrète', count: 7 })
       expect(bySlug.get('harmony-parallel')).toEqual({ slug: 'harmony-parallel', name: 'Parallel Harmony', count: 7 })
+      expect(bySlug.has('dorian')).toBe(false)
       expect(bySlug.has('lydian')).toBe(false)
 
       const tessaSongs = await store.frequencySongs('tessa', end)

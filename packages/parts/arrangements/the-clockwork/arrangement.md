@@ -4,6 +4,7 @@ weight: 2
 id: 6
 kind: arrangement
 slug: the-clockwork
+promo: The Clockwork is a brisk, kinetic motorik form built around a pitched modal pulse and tight, glassy voices — with no drone at all.
 ---
 # The Clockwork
 

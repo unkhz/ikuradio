@@ -6,6 +6,7 @@ state: active
 id: 22
 kind: perspective
 slug: progression-settled-chorus
+promo: A settled chorus cools harmonic wandering so the chorus stays grounded on a familiar, steady chord anchor.
 ---
 # A settled chorus
 

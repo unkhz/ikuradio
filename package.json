@@ -14,7 +14,7 @@
     "names": "cd packages/studio && bun --env-file=../../.env --env-file=../../.env.local names.ts",
     "rewind": "cd packages/studio && bun --env-file=../../.env --env-file=../../.env.local rewind.ts",
     "rehearse": "bun run throat && cd packages/studio && bun --env-file=../../.env --env-file=../../.env.local rehearse.ts",
-    "receiver": "bun packages/ui/build.ts",
+    "receiver": "bun packages/ui/build.ts && bun packages/radio/build-catalog.ts",
     "draw": "bun packages/ui/drawing/draw.ts",
     "draw:joulu": "bun packages/ui/drawing/draw-joulu.ts",
     "demo:joulu": "bun run receiver && bun packages/shows/demo.ts joulu",

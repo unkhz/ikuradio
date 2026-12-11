@@ -5,6 +5,7 @@ state: active
 id: 7
 kind: perspective
 slug: humanness-loose
+promo: Loose singers widen pitch drift, rubato lean, and vibrato for a raw, swaying, slightly unsteady human feel.
 ---
 # Loose singers
 
