@@ -20,7 +20,8 @@ Rather than exposing raw user-defined `?q=` queries as public station URLs (whic
 2. **The words speak for themselves.** A Frequency has a calm human name and a slug — *"Parallel Harmony"*, *"The Long Breath"*, *"Tessa"*, *"Drone"*, *"Finnish"* — without exposing internal machinery labels like *"Perspective"* or *"Musicianism"*. Natural overlaps across facets (e.g. `drone` as both a Track and a Pattern, or `finnish` as both a Perspective and a Language) merge cleanly under one Frequency.
 3. **Album threshold (`minSongs = 7`).** A signal does not crystallize into a Frequency on the dial until at least **7 revealed Songs** match it (roughly an album's worth — 20–30+ minutes per cycle). Below 7 Songs, search still lists the matching Songs normally; once the 7th matching Song airs, the Frequency emerges automatically.
 4. **Endless, age-independent, synchronized.** Every listener tuned to `/f/<slug>` hears the exact same Song at the exact same second. Rotation uses a **deterministic shuffle** rather than chronological order, with a fresh shuffle seed on every cycle, a cycle-boundary anti-repeat swap, and seamless weaving of newly aired Songs without ever interrupting the Song currently playing.
-5. **Rebuildable & zero-maintenance.** The Frequency catalog is derived automatically by `SongStore` as Sessions are indexed (100% rebuildable from S3 `sessions/*.json`, requiring no database backups or manual list upkeep), with optional curated Frequency records for custom multi-filter stations or editorial titles.
+5. **Causal inputs only — no post-hoc mind text.** Frequency membership is determined strictly by what *shaped* the Song: its structured parameters (`perspectives`, `arrangement`, `mode`, `singers`, `musicianism`, `pattern`, `motif`, `tracks`, `lang`) plus the generative inputs fed to MusicGen (`mood` and `sound`, e.g. band and Imaginarium prompts). Post-hoc mind outputs (`name`, `thought`) and song lyrics are **never** consulted for Frequency membership — a Song titled *"Tessa's Concrete Echo"* sung by Leo never leaks into `/f/tessa` or `/f/concrete` — while `name` and `thought` remain fully searchable in regular `?q=` search so listeners can still find a Song by its remembered title.
+6. **Rebuildable & zero-maintenance.** The Frequency catalog is derived automatically by `SongStore` as Sessions are indexed (100% rebuildable from S3 `sessions/*.json`, requiring no database backups or manual list upkeep), with optional curated Frequency records for custom multi-filter stations or editorial titles.
 
 ---
 
@@ -39,9 +40,10 @@ Whenever `SongStore` indexes a `Session` (`add` / `addBatch`), it extracts struc
 | Patterns & Motifs (`pattern`, `motif`) | `folk`, `abab` | Folk, ABAB | `pattern:folk`, `motif:abab` |
 | Tracks (`tracks[]`) | `drone`, `pulse` | Drone, Pulse | `track:drone` |
 | Languages (`lang`) | `fi` | Finnish | `lang:fi` |
+| Recurring Moods (`mood[]`) | `bagpipe-drone` | Bagpipe Drone | `mood:"bagpipe drone"` *(auto-emerges once ≥ 7 Songs share the mood)* |
 
-- Open-ended free-text fields (`mood`, `sound`, `thought`) are **not** auto-promoted per unique phrase so the catalog stays a clean ~80–150 living stations rather than thousands of single-song fragments.
-- **Overlapping slugs merge:** If two properties resolve to the same slug (e.g. `drone` from Track + Pattern, or `finnish` from Perspective + `lang:fi`), their queries combine with OR into a single Frequency.
+- **Exact structured tags vs generative prompts:** At index time, `SongStore` stamps each Song's exact Frequency slugs (`f_freq_<slug>`) directly from its structured `Session` properties (and exact `mood` descriptions) into the same single GIN / FTS index, so structured Frequencies never suffer accidental substring collisions. Curated or prompt-based Frequencies may match `mood` and `sound` (the band / Imaginarium / Concrète prompts fed into MusicGen), while `name`, `thought`, and lyrics are strictly excluded from all Frequency resolution.
+- **Overlapping slugs merge:** If two properties resolve to the same slug (e.g. `drone` from Track + Pattern, or `finnish` from Perspective + `lang:fi`), their memberships union into a single Frequency.
 - **Visibility respected:** Counts and eligibility (`>= 7` Songs) always respect `begins <= now` on live Shows and `maxSong` on calendar Shows so unrevealed Songs never leak.
 
 ### 2. Optional curated Frequencies
