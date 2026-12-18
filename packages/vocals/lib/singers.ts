@@ -5,7 +5,7 @@
 
 import type { BodyMix, Breath, Singer } from 'melody'
 import type { Throat } from './humanize.js'
-import { pickSinger, throatFromProfile } from './roster.js'
+import { pickSinger, singerById, throatFromProfile } from './roster.js'
 
 export type Voice = {
   /** Stable roster ID (e.g. `maren-19`). Missing on pre-roster choirs (which fall back to Prototypes). */
@@ -26,11 +26,15 @@ export type Choir = Voice[]
 
 const bodies: Singer[] = ['female', 'male', 'child']
 
-/** The voices that may join the lead, from the closest harmony to the widest. */
+/** The voices that may join the lead, from the closest harmony to the widest (supporting choirs up to 8 voices). */
 const parts = [
   { harmony: -2, gain: 0.55 },
   { harmony: -4, gain: 0.45 },
   { harmony: -7, gain: 0.4 },
+  { harmony: 2, gain: 0.38 },
+  { harmony: -5, gain: 0.36 },
+  { harmony: 4, gain: 0.34 },
+  { harmony: -9, gain: 0.32 },
 ]
 
 /** The choir the song was first sung with: the voice it had alone, now with two others behind it. */
@@ -128,15 +132,32 @@ export function gather(
     harmonyMorph = morph,
     mood,
     roster,
-  }: { high?: readonly boolean[]; morph?: number; harmonyMorph?: number; mood?: string; roster?: string } = {},
+    singers,
+  }: {
+    high?: readonly boolean[]
+    morph?: number
+    harmonyMorph?: number
+    mood?: string
+    roster?: string
+    /** Optional hand-picked roster singer IDs (lead first, then harmonies in order). */
+    singers?: readonly string[]
+  } = {},
 ): Choir {
   const pick = () => bodies[Math.floor(random() * bodies.length)]!
   const chosen = new Set<string>()
+  const pinned = singers?.length
+    ? singers.map((id) => {
+        const found = singerById(id)
+        if (!found) throw new Error(`unknown singer id "${id}"`)
+        return found
+      })
+    : undefined
 
-  const leadBody = guide?.lead ?? pick()
-  const leadProfile = pickSinger(leadBody, random, { mood, exclude: chosen, roster })
+  const leadProfile = pinned?.[0] ?? pickSinger(guide?.lead ?? pick(), random, { mood, exclude: chosen, roster })
+  const leadBody = pinned?.[0] ? leadProfile.body : (guide?.lead ?? leadProfile.body)
   chosen.add(leadProfile.id)
 
+  const targetSize = pinned ? pinned.length : size
   const choir: Choir = [
     {
       id: leadProfile.id,
@@ -146,15 +167,16 @@ export function gather(
       gain: 1,
       throat: throatFromProfile(leadProfile, random, guide?.breath, { role: 'lead', morph }),
     },
-    ...parts.slice(0, Math.max(0, size - 1)).map((part, idx) => {
-      let body = pick()
-      if (high[idx] && body === 'male') body = random() < 0.5 ? 'female' : 'child'
-      const profile = pickSinger(body, random, { mood, exclude: chosen, roster })
+    ...parts.slice(0, Math.max(0, targetSize - 1)).map((part, idx) => {
+      const pinnedProfile = pinned?.[idx + 1]
+      let body = pinnedProfile ? pinnedProfile.body : pick()
+      if (!pinnedProfile && high[idx] && body === 'male') body = random() < 0.5 ? 'female' : 'child'
+      const profile = pinnedProfile ?? pickSinger(body, random, { mood, exclude: chosen, roster })
       chosen.add(profile.id)
       return {
         id: profile.id,
         name: profile.name,
-        body,
+        body: profile.body,
         ...part,
         throat: throatFromProfile(profile, random, guide?.breath, { role: 'harmony', morph: harmonyMorph }),
       }

@@ -16,6 +16,7 @@ import { modes, motifIds, patternIds, type Breath, type ModeName, type MotifId, 
 import { musicianisms, type Mood, type Musicianism } from 'mood'
 import { ensureDistinctHearingKeys, readParts, readTracks, refuseArrangement, type Arrangement } from 'parts'
 import { clash, readPerspectives, type PerspectiveRecord, type Settings } from 'perspectives'
+import { singerById } from 'vocals'
 import { chosen } from './arrangement.js'
 
 const validModes = new Set<string>(Object.keys(modes))
@@ -48,8 +49,10 @@ export type QueuedSongSpec = {
   sound?: string
   /** Override musicianism strategy (`band`, `imaginarium`, `concrete`, `direct`). */
   musicianism?: Musicianism
-  /** Override choir size (1–4 voices). */
+  /** Override choir size (1–8 voices). */
   choir?: number
+  /** Hand-pick exact roster singer IDs (1–8 unique IDs, lead first). */
+  singers?: string[]
   /** Override lead voice body (`male`, `female`, `child`). */
   lead?: Singer
   /** Override choir breath preset (`soft`, `plain`, `pressed`). */
@@ -137,6 +140,7 @@ const specKeys = new Set<string>([
   'sound',
   'musicianism',
   'choir',
+  'singers',
   'lead',
   'breath',
   'rate',
@@ -209,9 +213,19 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   }
   if (
     record.choir !== undefined &&
-    (typeof record.choir !== 'number' || !Number.isInteger(record.choir) || record.choir < 1 || record.choir > 4)
+    (typeof record.choir !== 'number' || !Number.isInteger(record.choir) || record.choir < 1 || record.choir > 8)
   ) {
-    return 'choir must be an integer between 1 and 4'
+    return 'choir must be an integer between 1 and 8'
+  }
+  if (record.singers !== undefined) {
+    if (
+      !Array.isArray(record.singers) ||
+      record.singers.length < 1 ||
+      record.singers.length > 8 ||
+      !record.singers.every((s) => typeof s === 'string' && s.trim().length > 0)
+    ) {
+      return 'singers must be an array of 1 to 8 non-empty singer IDs'
+    }
   }
   if (record.pattern !== undefined && (typeof record.pattern !== 'string' || !validPatterns.has(record.pattern))) {
     return `pattern must be one of ${[...validPatterns].join(', ')}`
@@ -281,6 +295,15 @@ export async function validateQueuedSong(spec: unknown, deps: ValidationDeps = {
       picked.push(found)
     }
   }
+  if (one.singers?.length) {
+    const seen = new Set<string>()
+    for (const rawId of one.singers) {
+      const id = rawId.trim()
+      if (!singerById(id)) return `unknown singer "${id}"`
+      if (seen.has(id)) return `duplicate singer "${id}"`
+      seen.add(id)
+    }
+  }
   return undefined
 }
 
@@ -299,6 +322,7 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.sound !== undefined) out.sound = spec.sound.trim()
   if (spec.musicianism !== undefined) out.musicianism = spec.musicianism
   if (spec.choir !== undefined) out.choir = spec.choir
+  if (spec.singers !== undefined) out.singers = spec.singers.map((s) => s.trim())
   if (spec.lead !== undefined) out.lead = spec.lead
   if (spec.breath !== undefined) out.breath = spec.breath
   if (spec.rate !== undefined) out.rate = spec.rate
@@ -388,6 +412,7 @@ export function describeQueued(entry: QueuedSong): string {
     bits.push(`perspectives=${entry.perspectives.length ? entry.perspectives.join(',') : 'none'}`)
   }
   if (entry.choir !== undefined) bits.push(`choir=${entry.choir}`)
+  if (entry.singers?.length) bits.push(`singers=${entry.singers.join(',')}`)
   if (entry.lead) bits.push(`lead=${entry.lead}`)
   if (entry.breath) bits.push(`breath=${entry.breath}`)
   if (entry.rate !== undefined) bits.push(`rate=${entry.rate}`)

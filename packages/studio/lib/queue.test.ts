@@ -44,7 +44,8 @@ describe('manual production SongQueue', () => {
     expect(refuseQueuedSpec({ id: 'injected', attempts: 9 })).toContain('unknown queued Song property')
     expect(refuseQueuedSpec({ mode: 'bebop' })).toContain('mode must be one of')
     expect(refuseQueuedSpec({ tempo: 10 })).toContain('between 20 and 300')
-    expect(refuseQueuedSpec({ choir: 5 })).toContain('between 1 and 4')
+    expect(refuseQueuedSpec({ choir: 9 })).toContain('between 1 and 8')
+    expect(refuseQueuedSpec({ singers: [] })).toContain('1 to 8')
     expect(refuseQueuedSpec({ lead: 'baritone' })).toContain('lead must be one of')
     expect(refuseQueuedSpec({ breath: 'shouted' })).toContain('breath must be one of')
     expect(refuseQueuedSpec({ rate: 25 })).toContain('between 2 and 12')
@@ -66,6 +67,9 @@ describe('manual production SongQueue', () => {
     expect(await validateQueuedSong({ perspectives: ['no-such-perspective'] })).toContain('unknown perspective')
     expect(await validateQueuedSong({ perspectives: ['choir-full', 'choir-full'] })).toContain('duplicate perspective')
     expect(await validateQueuedSong({ perspectives: ['choir-full', 'choir-in-the-verses'] })).toContain('clash')
+    expect(await validateQueuedSong({ singers: ['hila-05', 'vespera-04', 'orion-02', 'pip-01', 'alder-05', 'kaiku-08'] })).toBeUndefined()
+    expect(await validateQueuedSong({ singers: ['no-such-singer'] })).toContain('unknown singer')
+    expect(await validateQueuedSong({ singers: ['hila-05', 'hila-05'] })).toContain('duplicate singer')
   })
 
   it('persists FIFO entries, supports peek/markAttempt/consume/pop/clear, and ignores torn lines', async () => {

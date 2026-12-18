@@ -570,7 +570,7 @@ export async function composer(
       // pages written before there was a choir are sung by the first choir
       const remembered = last.choir ?? firstChoir.slice(0, choirSize)
       // the Mood names who leads and how the choir breathes, if the mind heard it
-      const targetChoirSize = queued?.choir ?? settings.choir.size
+      const targetChoirSize = queued?.singers?.length ?? queued?.choir ?? settings.choir.size
       choir = beginsSong
         ? gather(targetChoirSize, Math.random, mood.character.voice, {
             high: sidesOf(placementOf(settings.harmony), targetChoirSize - 1).map((side) => side === 'above'),
@@ -578,6 +578,7 @@ export async function composer(
             harmonyMorph: settings.voice?.harmony.morph,
             mood: `${mood.descriptions.join(' ')} ${mood.character.sound ?? ''} ${mood.character.mode}`,
             roster: world?.roster,
+            singers: queued?.singers,
           })
         : remembered
       // pages written before the tune could change remember the tune it was born with

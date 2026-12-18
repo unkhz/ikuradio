@@ -1452,7 +1452,7 @@ const risesOver = 3
 // the harmonies a little to either side, the way a small choir stands
 // around its lead. Every singer is their own Recording, so the page may
 // place them as it likes.
-const stand = [0, -0.4, 0.4, -0.7]
+const stand = [0, -0.36, 0.36, -0.66, 0.66, -0.85, 0.85, 0]
 const standingOf = (voice = 0) => stand[voice] ?? 0
 
 /** How far ahead sounds are placed on the audio clock, in seconds. */

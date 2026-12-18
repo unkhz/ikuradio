@@ -136,4 +136,14 @@ describe('choir roster', () => {
     expect(text).toContain(named[2]!.name!)
     expect(introduce([named[0]!])).toBe(`${named[0]!.name} (female) alone`)
   })
+
+  it('gathers large choirs up to 8 voices and honors hand-picked singer IDs in order', () => {
+    const picked = ['hila-05', 'vespera-04', 'orion-02', 'pip-01', 'alder-05', 'kaiku-08']
+    const choir = gather(6, wrongness('six-cathedral'), { lead: 'female', breath: 'soft' }, { singers: picked })
+    expect(choir).toHaveLength(6)
+    expect(choir.map((v) => v.id)).toEqual(picked)
+    expect(choir.map((v) => v.body)).toEqual(['female', 'female', 'male', 'child', 'male', 'female'])
+    expect(choir[0]!.harmony).toBe(0)
+    expect(choir[0]!.gain).toBe(1)
+  })
 })
