@@ -618,17 +618,15 @@ async function pickChorus(
   return [opening, ...varying].join('\n')
 }
 
-/** Finnish syllable count instruction tailored for Finnish word lengths (adapting from 1–2 words on sparse lines to 3–5 words on full lines). */
+/** Finnish syllable count instruction tailored for Finnish word lengths (keeping sparse lines at 2–3 short words so they stay real phrases). */
 function finnishCountInstruction(counts: readonly Count[] | undefined, lines: readonly number[] = [0, 1, 2, 3]) {
   if (!counts?.length) return 'Jokaisessa säkeessä on 3–5 sanaa (noin 8–10 tavua).'
   const ordinal = ['ensimmäisessä', 'toisessa', 'kolmannessa', 'neljännessä']
   const maxTarget = Math.max(...lines.map((line) => counts[line % counts.length]!.target))
   const cue =
-    maxTarget <= 5
-      ? 'kirjoita HYVIN LYHYITÄ 1–2 sanan säkeitä'
-      : maxTarget <= 7
-        ? 'kirjoita LYHYITÄ 2–3 sanan säkeitä'
-        : 'suomen sanat ovat pitkiä, kirjoita LYHYITÄ 3–5 sanan säkeitä'
+    maxTarget <= 7
+      ? 'kirjoita LYHYITÄ 2–3 sanan säkeitä'
+      : 'suomen sanat ovat pitkiä, kirjoita LYHYITÄ 3–5 sanan säkeitä'
   return `TÄRKEÄ MITTA (${cue}): ${lines
     .map((line) => `${ordinal[line]} säkeessä noin ${counts[line % counts.length]!.target} tavua (enintään ${counts[line % counts.length]!.most})`)
     .join('; ')}.`
@@ -651,7 +649,7 @@ async function finnishCounted(
     if (syllables === undefined || most === undefined) continue
     told.push(
       syllables > most
-        ? `säe ${from + i + 1} oli liian pitkä (${syllables} tavua, enintään ${most} tavua — lyhennä ${most <= 6 ? '1–2 lyhyeen sanaan' : '2–4 sanaan'})`
+        ? `säe ${from + i + 1} oli liian pitkä (${syllables} tavua, enintään ${most} tavua — lyhennä ${most <= 6 ? '2 lyhyeen sanaan' : '2–4 sanaan'})`
         : `säe ${from + i + 1} (${syllables} tavua) ei istunut tahtiin — sano se yksinkertaisemmin lyhyemmillä sanoilla`,
     )
   }
@@ -744,7 +742,7 @@ async function writeFinnishVerse(
   if (written !== promptInput) return finish(written)
   if (!fitting) return refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : fallbackVerse
 
-  const retryFiInput = sparseFiVerse ? `Kirjoita ${expectedLines} hyvin lyhyttä (1–2 sanan) säettä.` : promptInput
+  const retryFiInput = sparseFiVerse ? `Kirjoita ${expectedLines} lyhyttä (2–3 lyhyen sanan) säettä.` : promptInput
   const graced = await editVerse(retryFiInput, instruction, 0.95, {
     lines: expectedLines,
     patience: 6,
@@ -810,7 +808,7 @@ async function pickFinnishChorus(
   const fiChorusTail = fitting?.chorus?.slice(1)
   const fiChorusMinLen = minLineLength(fiChorusTail)
   const fiChorusMaxTarget = fiChorusTail?.length ? Math.max(...fiChorusTail.map((c) => c.target)) : 9
-  const fiWordHint = fiChorusMaxTarget <= 5 ? '1–2 lyhyttä sanaa' : fiChorusMaxTarget <= 7 ? '2–3 sanaa' : '3–5 sanaa'
+  const fiWordHint = fiChorusMaxTarget <= 5 ? '2 lyhyttä sanaa' : fiChorusMaxTarget <= 7 ? '2–3 sanaa' : '3–5 sanaa'
 
   const buildInstruction = (targetRhyme: string, note?: string) =>
     [
@@ -1011,7 +1009,7 @@ export async function writeExtraPart(
           ...(tray ? [tray] : []),
           ...(!spoken && counts?.length
             ? [
-                `Kirjoita lyhyitä ${Math.max(...counts.map((c) => c.target)) <= 5 ? '1–2' : Math.max(...counts.map((c) => c.target)) <= 7 ? '2–3' : '3–5'} sanan säkeitä: noin ${counts.map((c) => c.target).join(', ')} tavua (enintään ${counts.map((c) => c.most).join(', ')}).`,
+                `Kirjoita lyhyitä ${Math.max(...counts.map((c) => c.target)) <= 7 ? '2–3' : '3–5'} sanan säkeitä: noin ${counts.map((c) => c.target).join(', ')} tavua (enintään ${counts.map((c) => c.most).join(', ')}).`,
               ]
             : []),
         ]

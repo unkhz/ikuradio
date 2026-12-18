@@ -196,5 +196,16 @@ describe('fittingFor, and how wordy the lines are', () => {
     expect(resolvedVerses).toHaveLength(4)
     expect(resolvedVerses.every((v) => v.extras.strophe === true)).toBe(true)
     expect(resolvedVerses.map((v) => v.singers.length)).toEqual([1, 2, 3, 3])
+
+    // Even during a deep sparse Tide trough (0.16), tiptap-joululaulu stays in medium-word carol territory (>= 7 syllables)
+    const sparseFit = fittingFor(
+      await tune(),
+      76,
+      6,
+      { verse: { wordiness: 0.16 }, chorus: { wordiness: 0.5 } },
+      fieldOverrides(tiptap, 0, 76),
+      'fi',
+    )
+    expect(sparseFit.fields?.firstVerse?.counts.every((c) => c.target >= 7)).toBe(true)
   })
 })
