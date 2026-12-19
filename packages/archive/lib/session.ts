@@ -90,6 +90,8 @@ export type Session = {
    * has, which is the same one unless the throat has been moved on since.
    */
   throat?: string
+  /** Optional cosmic background scene pin (e.g. `starburst`); when absent, Receiver picks deterministically from `song`. */
+  scene?: string
   /** How long the whole Song lasts. */
   seconds: number
   iterations: SessionIteration[]

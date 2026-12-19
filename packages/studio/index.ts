@@ -432,18 +432,21 @@ const ids = new Map<string, string>()
 for (const file of [...voices, ...guiding, ...synths]) ids.set(file, recordingName(file))
 for (const file of beds) ids.set(file, await store.putRecording(file))
 // the Session is written from the Arrangement's timeline, over what was made: the Archive is for ever, and what is published is what the timeline says
-const session = sessionOf({
-  arrangement: songArrangement,
-  arrangementTitle: chosenArrangement.title,
-  parts: partMap,
-  tracks,
-  made,
-  name: (file) => ids.get(file)!,
-  loudness: (file) => loudness.get(file),
-  throat: throatName(),
-  thought,
-  songName: named,
-})
+const session = {
+  ...sessionOf({
+    arrangement: songArrangement,
+    arrangementTitle: chosenArrangement.title,
+    parts: partMap,
+    tracks,
+    made,
+    name: (file) => ids.get(file)!,
+    loudness: (file) => loudness.get(file),
+    throat: throatName(),
+    thought,
+    songName: named,
+  }),
+  ...(queued?.scene ? { scene: queued.scene } : {}),
+}
 await store.putSession(session)
 studioCache.recordSession(session.song, session.name ? slugOf(session.name) : undefined)
 await studioCache.refreshEtags(archiveBase).catch(() => {})

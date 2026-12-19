@@ -547,7 +547,7 @@ export function createSpaceRenderer({
         return null
       }
     },
-    tune(song) {
+    tune(song, requestedScene) {
       if (!sceneProg) return
       const n = Number(BigInt(song) % 4294967291n) >>> 0
       const [a, b, c, d, e, f, g] = [
@@ -562,8 +562,13 @@ export function createSpaceRenderer({
       seed = (a % 100000) / 100000
       place = [((b % 100000) / 100000 - 0.5) * 60, ((c % 100000) / 100000 - 0.5) * 60]
       if (pinned === undefined) {
-        const picked = sceneForSong ? sceneForSong(song, scenes) : d % scenes.length
-        scene = ((picked % scenes.length) + scenes.length) % scenes.length
+        const requestedIdx = typeof requestedScene === 'string' ? scenes.indexOf(requestedScene) : -1
+        if (requestedIdx >= 0) {
+          scene = requestedIdx
+        } else {
+          const picked = sceneForSong ? sceneForSong(song, scenes) : d % scenes.length
+          scene = ((picked % scenes.length) + scenes.length) % scenes.length
+        }
       }
       const sceneName = scenes[scene] ?? scenes[0]
       const uz = (e % 100000) / 100000

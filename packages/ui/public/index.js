@@ -2088,7 +2088,7 @@ const span = (className, textContent) => Object.assign(document.createElement('s
 let showing // what is being received: a Session, and the iteration of it
 
 function describe(session, iteration, encore = false) {
-  if (showing?.session !== session) window.space?.tune(session.song)
+  if (showing?.session !== session) window.space?.tune(session.song, session.scene)
   showing = { session, iteration }
   const inPlaylist = playlist && playlist.items?.length && playlist.at !== undefined
   const playlistBadge = inPlaylist
@@ -4102,6 +4102,12 @@ async function readyReplay(index, visit) {
   if (!aired) return { aired: false }
   const airing = { song, session: archiveSessionUrl(`sessions/${song}.json`, tactus.archive, tactus.archiveVersion ?? seenArchive), archive: tactus.archive, begins: Infinity, seconds: 0, visit }
   const prepared = prepare(airing)
+  // If the Session pins a cosmic scene (e.g. `starburst`), tune the front page as soon as its Session loads
+  prepared.starting.then(() => {
+    if (prepared.session?.scene && replay && String(replay.index) === song) {
+      tuneSpace(prepared.session.song, prepared.session.scene)
+    }
+  })
   // a hidden sign for whatever films the page: everything is fetched and the Song may begin
   Promise.all([prepared.starting, prepared.preparing]).then(() => prepared.startable && (document.body.dataset.ready = 'yes'))
   return { aired: true, tactus, airing, prepared }
@@ -4158,9 +4164,9 @@ async function readyPlaylist(target) {
   }
 }
 
-const tuneSpace = (song) => {
-  if (window.space?.tune) window.space.tune(String(song))
-  else addEventListener('DOMContentLoaded', () => window.space?.tune?.(String(song)), { once: true })
+const tuneSpace = (song, requestedScene) => {
+  if (window.space?.tune) window.space.tune(String(song), requestedScene)
+  else addEventListener('DOMContentLoaded', () => window.space?.tune?.(String(song), requestedScene), { once: true })
 }
 
 // A page that is opened at a Song or playlist begins to ready it at once, before anything

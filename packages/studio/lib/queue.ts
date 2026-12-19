@@ -97,6 +97,8 @@ export type QueuedSongSpec = {
   wordiness?: number
   /** Override vocal ceiling (0..6 scale steps lowered from top of range) across every part's melody. */
   ceiling?: number
+  /** Pin the cosmic background scene id on the published Session (e.g. `starburst`). */
+  scene?: string
 }
 
 export const axisKeys = [
@@ -145,6 +147,7 @@ const specKeys = new Set<string>([
   'breath',
   'rate',
   'ceiling',
+  'scene',
   ...axisKeys,
 ])
 
@@ -244,6 +247,9 @@ export function refuseQueuedSpec(input: unknown, allowMeta = false): string | un
   }
   if (record.ceiling !== undefined && (typeof record.ceiling !== 'number' || !Number.isFinite(record.ceiling) || record.ceiling < 0 || record.ceiling > 6)) {
     return 'ceiling must be a number between 0 and 6'
+  }
+  if (record.scene !== undefined && (typeof record.scene !== 'string' || !/^[a-z0-9-]{1,32}$/.test(record.scene))) {
+    return 'scene must be a lowercase scene id (1 to 32 alphanumeric/hyphen characters)'
   }
   for (const axis of axisKeys) {
     const val = record[axis]

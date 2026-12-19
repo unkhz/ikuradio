@@ -1,7 +1,7 @@
 // Space, as the receiver hears it: what lies around a lost radio adrift
 // online, powered by the shared multi-pass WebGL engine (`/shaders.js`).
 //
-// Each Song tunes to one of twenty-three cosmic scenes, a deterministic camera
+// Each Song tunes to one of twenty-four cosmic scenes, a deterministic camera
 // zoom & position within it, and a place in deep space by its number alone.
 // Most Songs frame intimate close-ups or dramatic medium views; pulling all the
 // way out to see the whole phenomenon suspended in deep starlight is rare (~10%).
@@ -34,6 +34,7 @@ const scenes = [
   'binary',
   'quasar',
   'comet',
+  'starburst',
 ]
 
 const sceneFragment = `
@@ -765,6 +766,96 @@ vec4 comet(vec2 p, float t) {
   return vec4(col, energy);
 }
 
+// 23: Messier 82 (M82) Starburst Galaxy — diagonal cyan-white optical disk (bottom-left
+// to top-right) veined with warm rust-orange infrared dust lanes, dramatic bipolar
+// hot-magenta & royal-indigo X-ray/H-alpha superwind plumes, a bright 4-point Hubble
+// star to the right, and a glowing clockwise 35s radial sonification scan line from core.
+vec4 starburst(vec2 p, float t) {
+  float tilt = 0.52 + (u_seed - 0.5) * 0.08;
+  // Positive turn aligns g.x along bottom-left -> top-right (matching NASA Hubble's M82 framing)
+  vec2 g = turn(tilt) * p;
+  float r = length(p);
+
+  // Diagonal edge-on galactic disk (Hubble optical: luminous ice-cyan + white core)
+  float diskThick = 0.145 + 0.085 * g.x * g.x;
+  float diskEnv = exp(-(g.y * g.y) / (diskThick * diskThick)) * exp(-g.x * g.x * 1.45);
+  float diskTex = fbm(vec2(g.x * 3.4, g.y * 10.5) + u_seed * 4.0);
+  float diskLight = diskEnv * (0.68 + 0.72 * diskTex);
+
+  // Warm rust-orange / burnt-sienna infrared dust filaments threading through the disk
+  float dustFbm = fbm(vec2(g.x * 4.6 + 1.7, g.y * 12.5 - 2.3) + u_seed * 2.5);
+  float dustVeins = smoothstep(0.42, 0.70, dustFbm) * exp(-g.y * g.y * 24.0) * exp(-g.x * g.x * 1.85);
+  float dustAsym = smoothstep(0.55, -0.45, g.x) * 0.65 + 0.35; // richer warm rust on the lower-left wing
+  float dustGlow = dustVeins * dustAsym;
+
+  // Dramatic perpendicular starburst superwind plumes erupting upper-left & lower-right
+  float ay = abs(g.y);
+  float plumeW = 0.28 + 0.60 * ay;
+  float drift = t * 0.012;
+  float warp = (fbm4(vec2(g.x * 2.2, g.y * 2.0 - sign(g.y) * drift) + 6.4) - 0.5) * 0.32;
+  float plumeEnv = exp(-((g.x + warp) * (g.x + warp)) / (plumeW * plumeW)) * exp(-ay * 0.85);
+  float plumeFil1 = fbm(vec2(g.x * 3.6 + warp * 1.8, g.y * 3.2 - sign(g.y) * drift * 1.4) + u_seed * 5.0);
+  float plumeFil2 = fbm4(vec2(g.x * 6.8, g.y * 5.6 - sign(g.y) * drift * 2.0) + 11.2);
+  float plumeBody = plumeEnv * smoothstep(0.20, 0.78, plumeFil1 * 0.72 + plumeFil2 * 0.46);
+  // Wispy outer royal-indigo / violet X-ray clouds reaching far perpendicular to the disk
+  float outerXray = exp(-((g.x + warp * 1.35) * (g.x + warp * 1.35)) / ((plumeW * 1.4) * (plumeW * 1.4)))
+                  * exp(-ay * 0.62) * smoothstep(0.38, 0.78, plumeFil1);
+
+  vec3 hotMagenta = vec3(1.0, 0.16, 0.72);
+  vec3 electricViolet = vec3(0.56, 0.18, 1.0);
+  vec3 deepIndigo = vec3(0.18, 0.24, 0.92);
+  vec3 plumeCol = mix(hotMagenta, electricViolet, smoothstep(0.16, 0.56, ay + (1.0 - plumeFil2) * 0.22));
+  plumeCol = mix(plumeCol, deepIndigo, smoothstep(0.48, 1.02, ay));
+
+  // Blinding starburst core
+  float coreTight = exp(-r * 10.5) * 1.45;
+  float coreHalo = exp(-r * 3.4) * 0.58;
+
+  // Optical cyan-white disk with warm infrared rust filaments + vivid magenta/indigo superwind
+  vec3 diskCol = mix(vec3(0.30, 0.86, 1.0), vec3(0.96, 0.99, 1.0), smoothstep(0.88, 0.10, abs(g.x)));
+  vec3 col = plumeCol * plumeBody * 1.48
+           + deepIndigo * outerXray * 0.82
+           + diskCol * diskLight * (1.0 - 0.40 * dustGlow) * 1.24
+           + vec3(1.0, 0.36, 0.10) * dustGlow * 1.28
+           + vec3(1.0, 0.90, 0.98) * coreHalo
+           + vec3(1.0, 0.99, 1.0) * coreTight;
+
+  // Prominent foreground star to the right of M82 with crisp 4-point Hubble diffraction spikes
+  vec2 starPos = vec2(0.58, 0.02);
+  vec2 sd = p - starPos;
+  float sr = length(sd);
+  float spike4 = exp(-abs(sd.x) * 78.0) * exp(-abs(sd.y) / 0.22)
+               + exp(-abs(sd.y) * 78.0) * exp(-abs(sd.x) / 0.22);
+  float hubStar = exp(-sr * 34.0) * 1.6 + exp(-sr * 11.0) * 0.42 + spike4 * 0.88 * smoothstep(0.36, 0.0, sr);
+  col += vec3(0.92, 0.97, 1.0) * hubStar;
+
+  // Glowing clockwise 35-second radial sonification scan line anchored at M82's core
+  float sweepAng = 1.5707963 - mod(t, 35.0) * (6.2831853 / 35.0);
+  vec2 beamDir = vec2(cos(sweepAng), sin(sweepAng));
+  float along = dot(p, beamDir);
+  float perp = abs(p.x * beamDir.y - p.y * beamDir.x);
+  float rayMask = smoothstep(-0.005, 0.03, along);
+  float beamCore = exp(-perp * 240.0) * rayMask * exp(-max(along, 0.0) * 0.16);
+  float beamHalo = exp(-perp * 36.0) * rayMask * exp(-max(along, 0.0) * 0.28);
+
+  // Subtle counter-clockwise angular wake behind the clockwise scan line brightening swept filaments
+  float pixAng = atan(p.y, p.x);
+  float trail = mod(pixAng - sweepAng + 6.2831853, 6.2831853);
+  float wake = exp(-trail * 7.5) * smoothstep(0.03, 0.14, r) * exp(-r * 0.45);
+  col *= 1.0 + wake * 0.55;
+  col += vec3(0.80, 0.72, 1.0) * wake * 0.16
+       + vec3(0.82, 0.80, 1.0) * beamHalo * 0.52
+       + vec3(1.0, 0.99, 1.0) * beamCore * 1.55;
+
+  float energy = clamp(
+    plumeBody * 1.0 + outerXray * 0.65 + diskLight * 0.95 + dustGlow * 0.8
+    + coreHalo + coreTight + hubStar * 0.9 + beamCore + beamHalo * 0.55 + wake * 0.22,
+    0.0,
+    1.0
+  );
+  return vec4(col, energy);
+}
+
 void main() {
   vec2 screenP = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
   float zoom = max(u_zoom, 0.45);
@@ -794,7 +885,8 @@ void main() {
   else if (u_scene < 19.5) light = ringed(p, t);
   else if (u_scene < 20.5) light = binary(p, t);
   else if (u_scene < 21.5) light = quasar(p, t);
-  else light = comet(p, t);
+  else if (u_scene < 22.5) light = comet(p, t);
+  else light = starburst(p, t);
 
   // Far stars occluded by planet limbs & black hole event horizons (gCover).
   // In the rare fully zoomed-out vista (u_zoom < 0.95), the surrounding deep-field
@@ -827,6 +919,10 @@ const RING_CENTER_SCENES = new Set(['blackhole', 'lion', 'einstein', 'supernova'
  * - ~50% intimate close-up (1.75..2.85) immersed inside filaments, rings, or accretion glow
  */
 function zoomForSong(_song, u, sceneName) {
+  if (sceneName === 'starburst') {
+    // Keep M82's diagonal disk, perpendicular superwind plumes, Hubble star, and radar sweep in frame
+    return 0.88 + u * 0.28
+  }
   if (u < 0.1) {
     // Rare wide reveal (slightly gentler floor on infinite fields so features stay legible)
     const lo = FIELD_SCENES.has(sceneName) ? 0.68 : 0.58
@@ -851,7 +947,10 @@ function panForSong(_song, ux, uy, zoom, sceneName) {
   const dx = ux * 2 - 1
   const dy = uy * 2 - 1
 
-  // Rare zoomed-out vista: keep the whole cosmic object gracefully centered
+  // Rare zoomed-out vista (and M82 starburst): keep the whole cosmic object gracefully centered
+  if (sceneName === 'starburst') {
+    return [dx * 0.07, dy * 0.06]
+  }
   if (zoom < 1.0) {
     if (sceneName === 'ringed') return [-0.22 + dx * 0.08, -0.22 + dy * 0.08]
     if (sceneName === 'comet') return [-0.05 + dx * 0.08, -0.04 + dy * 0.08]
