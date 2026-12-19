@@ -789,6 +789,7 @@ export function speakMathPlaylist(
   hasMore: boolean,
   url: string,
   site = 'ikuradio',
+  nextSong?: string,
 ): string {
   const offered = `${seq.name} · ${seq.formula}`
   const rows: [string, string][] = [
@@ -797,7 +798,11 @@ export function speakMathPlaylist(
       `#${number(item.song)}`,
       `${item.name ?? `Song ${number(item.song)}`} · ${item.arrangement}`,
     ]),
-    ...(hasMore ? [['…', 'and more as the sequence continues'] as [string, string]] : []),
+    ...(hasMore
+      ? [['…', 'and more as the sequence continues'] as [string, string]]
+      : nextSong
+        ? [['next', `Song ${number(nextSong)} (waiting)`] as [string, string]]
+        : []),
   ]
   const detailsHtml = rows.map(([k, v]) => `<dt>${escaped(k)}</dt><dd>${escaped(v)}</dd>`).join('')
   const data = {

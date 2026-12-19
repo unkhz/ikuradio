@@ -2064,7 +2064,7 @@ function describe(session, iteration, encore = false) {
   const inPlaylist = playlist && playlist.items?.length && playlist.at !== undefined
   const playlistBadge = inPlaylist
     ? playlist.kind === 'm'
-      ? ` · ${playlist.name ?? playlist.slug} · ${playlist.hasMore ? `#${playlist.at + 1}` : `${playlist.at + 1} of ${playlist.items.length}`}`
+      ? ` · ${playlist.name ?? playlist.slug} · #${playlist.at + 1}`
       : ` · ${playlist.at + 1} of ${playlist.items.length}`
     : ''
   document.getElementById('status').replaceChildren(
@@ -2852,7 +2852,9 @@ function tellDetails() {
     if (details.hasAttribute('data-served')) return
     const statusText = playlist
       ? playlist.kind === 'm'
-        ? `${playlist.name ?? playlist.slug}, soon`
+        ? playlist.waitingSong
+          ? `waiting for ${doorLabel} ${number(playlist.waitingSong)}`
+          : `${playlist.name ?? playlist.slug}, soon`
         : 'playlist, soon'
       : frequency
         ? `${frequency.name ?? frequency.slug}, tuning`
@@ -2878,7 +2880,7 @@ function tellDetails() {
   const baseSong = songLabelOf(session.song, firstIteration, lastIteration)
   const songLabel =
     playlist && playlist.items?.length && playlist.at !== undefined
-      ? playlist.hasMore
+      ? playlist.kind === 'm' || playlist.hasMore
         ? `${baseSong} · #${playlist.at + 1}`
         : `${baseSong} · ${playlist.at + 1}/${playlist.items.length}`
       : frequency
@@ -3681,10 +3683,10 @@ function setAutoplay(on) {
 }
 let autoplayOn = calendarMode ? false : autoplaying()
 
-/** The knob's toggle: shown on single-Song and playlist pages (on a playlist, autoplay loops it; live always carries on). */
+/** The knob's toggle: shown on single-Song and finite playlist pages (forever `/m/` playlists and live always carry on and never repeat). */
 function drawAutoplay() {
   const toggle = document.getElementById('autoplay')
-  toggle.hidden = !replay && !playlist
+  toggle.hidden = !replay && !(playlist && playlist.kind !== 'm')
   toggle.setAttribute('aria-pressed', String(autoplayOn))
   toggle.textContent = autoplayOn ? 'autoplay ✓' : 'autoplay'
 }
@@ -4078,7 +4080,19 @@ async function readyPlaylist(target) {
   const items = Array.isArray(data?.songs) ? data.songs : []
   if (!items.length) {
     return kind === 'm'
-      ? { found: true, empty: true, kind, slug: target.slug, name: data.name, formula: data.formula, archive: data.archive, items: [], hasMore: false }
+      ? {
+          found: true,
+          empty: true,
+          kind,
+          slug: target.slug,
+          name: data.name,
+          formula: data.formula,
+          archive: data.archive,
+          items: [],
+          hasMore: false,
+          ...(data.nextAfter ? { nextAfter: data.nextAfter } : {}),
+          ...(data.nextSong ? { nextSong: data.nextSong } : {}),
+        }
       : { found: false }
   }
   window.space?.tune(items[0].song)
@@ -4102,6 +4116,7 @@ async function readyPlaylist(target) {
     items,
     hasMore: Boolean(data.hasMore),
     ...(data.nextAfter ? { nextAfter: data.nextAfter } : {}),
+    ...(data.nextSong ? { nextSong: data.nextSong } : {}),
     first,
   }
 }
@@ -4386,17 +4401,13 @@ async function listenPlaylist(output, audioContext) {
     enterIdle('ended')
     return
   }
-  if (loaded.empty) {
-    playlist = { ...target, ...(loaded.name ? { name: loaded.name } : {}), ...(loaded.formula ? { formula: loaded.formula } : {}), items: [], hasMore: false }
-    tellReplay()
-    weather(output, `no ${loaded.name ?? 'matching'} Songs have aired yet`)
-    waiting('tune to live from the knob')
-    enterIdle('ended')
-    return
-  }
+  const forever = target.kind === 'm'
   const { archive, items, first } = loaded
   let hasMore = Boolean(loaded.hasMore)
   let nextAfter = loaded.nextAfter
+  let waitingSong = loaded.nextSong
+  let waitingForFuture = false
+  let lastFuturePollAt = 0
   let fetchingMore
   const resolvedTarget = {
     kind: target.kind,
@@ -4407,40 +4418,91 @@ async function listenPlaylist(output, audioContext) {
   playlist = { ...resolvedTarget, items, hasMore, ...(nextAfter ? { nextAfter } : {}), at: 0 }
   tellReplay()
 
-  const maybeFetchMore = (nearIdx) => {
-    if (resolvedTarget.kind !== 'm' || !hasMore || !nextAfter || fetchingMore) return
-    if (nearIdx < items.length - 4) return
-    const cursor = nextAfter
+  const showWaitingForFuture = () => {
+    waitingForFuture = true
+    playlist.waitingSong = waitingSong
+    loadingEnds()
+    bridgeEnds()
+    showing = undefined
+    tellDetails()
+    const waitText = waitingSong ? `waiting for ${doorLabel} ${number(waitingSong)}` : 'waiting for the next Song'
+    weather(output, waitText)
+    const label = span('side', `${resolvedTarget.name ?? resolvedTarget.slug} · ${waitText}`)
+    if (calendarMode) {
+      const mainStation = Object.assign(document.createElement('a'), {
+        className: 'carry',
+        href: 'https://ikurad.io/',
+        textContent: 'ikurad.io ↗',
+      })
+      document.getElementById('status').replaceChildren(label, mainStation)
+    } else {
+      const liveBtn = Object.assign(document.createElement('button'), {
+        type: 'button',
+        className: 'carry',
+        textContent: 'tune to live',
+        onclick: () => tuneLive(),
+      })
+      document.getElementById('status').replaceChildren(label, liveBtn)
+    }
+  }
+
+  const fetchNextMathPage = (cursor, { fromFuturePoll = false } = {}) => {
+    if (!forever || fetchingMore) return
+    if (fromFuturePoll) lastFuturePollAt = Date.now()
     fetchingMore = fetch(withReveal(playlistJsonUrlOf(resolvedTarget, cursor)), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : undefined))
       .then((data) => {
-        if (mine !== generation) return
-        if (!data) {
-          hasMore = false
-          playlist.hasMore = false
-          return
-        }
+        if (mine !== generation || !data) return
         const more = Array.isArray(data.songs) ? data.songs : []
         if (more.length) items.push(...more)
         hasMore = Boolean(data.hasMore) && Boolean(data.nextAfter) && data.nextAfter !== cursor
-        nextAfter = data.nextAfter
+        if (data.nextAfter) nextAfter = data.nextAfter
+        const prevWaiting = waitingSong
+        if (data.nextSong) waitingSong = data.nextSong
         playlist.hasMore = hasMore
         playlist.nextAfter = nextAfter
+        if (waitingForFuture) {
+          if (more.length > 0) {
+            waitingForFuture = false
+            playlist.waitingSong = undefined
+            prepareSlot(current, Infinity)
+          } else if (waitingSong !== prevWaiting) {
+            showWaitingForFuture()
+          }
+        }
       })
       .catch(() => {
-        // leave hasMore as-is so a later tick can retry if still needed
+        // retry on a later beat
       })
       .finally(() => {
         fetchingMore = undefined
       })
   }
 
-  // monotonic slot index `idx`; only wrap via `% items.length` once all pages are fetched (`!hasMore`)
-  const slots = new Map([[0, first]])
-  const posOf = (idx) => (!hasMore && !fetchingMore && items.length > 0 ? idx % items.length : idx)
+  const maybeFetchMore = (nearIdx) => {
+    if (!forever || !hasMore || !nextAfter || fetchingMore) return
+    if (nearIdx < items.length - 4) return
+    fetchNextMathPage(nextAfter)
+  }
+
+  const checkForFutureSongs = () => {
+    if (!forever || hasMore || fetchingMore) return
+    if (!waitingForFuture && current < items.length - 2) return
+    const revealedRaw = calendarMode ? calendarInfo?.revealed : liveRevealedSong
+    const hasRevealed = revealedRaw !== undefined && /^\d+$/.test(String(revealedRaw))
+    const shouldFetch =
+      waitingSong && hasRevealed
+        ? BigInt(revealedRaw) >= BigInt(waitingSong)
+        : Date.now() - lastFuturePollAt >= 30_000
+    if (shouldFetch) fetchNextMathPage(nextAfter ?? '0', { fromFuturePoll: true })
+  }
+
+  // monotonic slot index `idx`; forever (`/m/`) playlists never wrap around and never repeat
+  const slots = new Map(first ? [[0, first]] : [])
+  const posOf = (idx) => (!forever && !hasMore && !fetchingMore && items.length > 0 ? idx % items.length : idx)
   const itemOf = (idx) => items[posOf(idx)]
-  const isLastInPass = (idx) => !hasMore && !fetchingMore && posOf(idx) === items.length - 1
-  const progressLabel = (idx) => (hasMore ? `#${posOf(idx) + 1}` : `${posOf(idx) + 1} / ${items.length}`)
+  const isLastInPass = (idx) => !forever && !hasMore && !fetchingMore && posOf(idx) === items.length - 1
+  const progressLabel = (idx) => (forever || hasMore ? `#${posOf(idx) + 1}` : `${posOf(idx) + 1} / ${items.length}`)
 
   const prepareSlot = (idx, begins) => {
     if (idx < 0) return undefined
@@ -4464,30 +4526,38 @@ async function listenPlaylist(output, audioContext) {
   }
 
   let current = 0
-  // find the first playable Song in the playlist
-  while (current < items.length) {
-    const slot = prepareSlot(current, Infinity)
-    if (!slot) break
-    every(160, () => {
-      singSoon()
-      if (!slot.startable) {
-        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${progressLabel(current)}) · ${slot.firstReady} / ${slot.first || '…'}`
-        loadingBegins(output, progress)
-        waiting(progress)
+  if (loaded.empty && forever) {
+    showWaitingForFuture()
+  } else {
+    // find the first playable Song in the playlist
+    while (current < items.length) {
+      const slot = prepareSlot(current, Infinity)
+      if (!slot) break
+      every(160, () => {
+        singSoon()
+        if (!slot.startable) {
+          const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${progressLabel(current)}) · ${slot.firstReady} / ${slot.first || '…'}`
+          loadingBegins(output, progress)
+          waiting(progress)
+        }
+      })
+      await slot.starting
+      if (mine !== generation) return
+      for (const loop of loops.splice(0)) clearInterval(loop)
+      if (slot.startable) break
+      current++
+    }
+    if (current >= items.length) {
+      if (forever) {
+        showWaitingForFuture()
+      } else {
+        loadingEnds()
+        weather(output, 'none of the Songs in this playlist could be found')
+        waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
+        enterIdle('ended')
+        return
       }
-    })
-    await slot.starting
-    if (mine !== generation) return
-    for (const loop of loops.splice(0)) clearInterval(loop)
-    if (slot.startable) break
-    current++
-  }
-  if (current >= items.length) {
-    loadingEnds()
-    weather(output, 'none of the Songs in this playlist could be found')
-    waiting(calendarMode ? 'open songs from the knob' : 'tune to live from the knob')
-    enterIdle('ended')
-    return
+    }
   }
 
   const startSlot = (idx, beginsAt) => {
@@ -4496,9 +4566,10 @@ async function listenPlaylist(output, audioContext) {
     // never shift begins after audio has already been placed for this slot
     if (!(slot.placed?.size > 0)) slot.airing.begins = beginsAt
     playlist.at = posOf(idx)
+    playlist.waitingSong = undefined
     maybeFetchMore(idx + 1)
-    // preload the next Song in this pass, or Track 1 of the next pass when looping with autoplay
-    if (!isLastInPass(idx) || autoplayOn) {
+    // preload the next Song in this pass, or Track 1 of the next pass when looping a finite playlist with autoplay
+    if (forever || !isLastInPass(idx) || autoplayOn) {
       prepareSlot(idx + 1, slot.airing.begins + slot.airing.seconds * 1000)
     }
   }
@@ -4521,7 +4592,7 @@ async function listenPlaylist(output, audioContext) {
     ended = true
     announce('finished')
     bridgeEnds()
-    weather(output, resolvedTarget.kind === 'm' && resolvedTarget.name ? `${resolvedTarget.name} ended` : 'playlist ended')
+    weather(output, 'playlist ended')
     if (queued.radio) return reloadForUpdate()
     const tail = lastSlot?.session ? songTailSecondsOf(lastSlot.session) : 0
     if (tail > 0 && Number.isFinite(lastSlot?.airing?.begins)) {
@@ -4533,13 +4604,15 @@ async function listenPlaylist(output, audioContext) {
     }
   }
 
-  startSlot(current, now() + 1200)
+  if (!waitingForFuture) startSlot(current, now() + 1200)
   const jumpToSlot = (targetIdx) => {
     if (ended || targetIdx < 0) return
     if (!itemOf(targetIdx)) {
       maybeFetchMore(targetIdx)
       return
     }
+    waitingForFuture = false
+    playlist.waitingSong = undefined
     stopAllSounds(audioContext)
     bridgeEnds()
     for (const [idx, s] of slots) {
@@ -4555,30 +4628,55 @@ async function listenPlaylist(output, audioContext) {
   }
   const skipHandlers = {
     next: () => {
-      if (ended) return
+      if (ended || waitingForFuture) return
+      if (forever && !hasMore && current + 1 >= items.length) return
       if (isLastInPass(current) && !autoplayOn) return
       jumpToSlot(current + 1)
     },
     prev: () => {
       if (ended) return
-      if (current > 0) jumpToSlot(current - 1)
-      else jumpToSlot(0)
+      if (waitingForFuture && items.length > 0) jumpToSlot(items.length - 1)
+      else if (current > 0) jumpToSlot(current - 1)
+      else if (items.length > 0) jumpToSlot(0)
     },
   }
   mediaPlayer?.setSkipHandlers(skipHandlers)
   if (!mediaPlayer) mediaMod.then(() => { if (mine === generation) mediaPlayer?.setSkipHandlers(skipHandlers) })
-  if (!capturing) every(5000, () => askRadio().catch(() => {}))
+  if (!capturing) {
+    every(5000, () => {
+      askRadio()
+        .then(() => {
+          if (mine === generation && forever) checkForFutureSongs()
+        })
+        .catch(() => {})
+    })
+  }
   let ended = false
   let skippedInRow = 0
   every(50, () => {
     const moment = now()
+    if (waitingForFuture) {
+      placeSounds(audioContext)
+      forgetPastSlots(moment)
+      return
+    }
     // resolve any completed track handoff BEFORE placing sounds or singing takes so delayed slots never desync or deadlock
-    while (!ended) {
+    while (!ended && !waitingForFuture) {
       const active = slots.get(current)
       if (!active || !songs.has(active.place)) {
         skippedInRow++
-        if (skippedInRow >= items.length || (isLastInPass(current) && !autoplayOn)) {
-          finishPlaylist()
+        if (forever && !hasMore && !fetchingMore && current + 1 >= items.length) {
+          current = items.length
+          showWaitingForFuture()
+          break
+        }
+        if (skippedInRow >= Math.max(1, items.length) || (isLastInPass(current) && !autoplayOn)) {
+          if (forever) {
+            current = items.length
+            showWaitingForFuture()
+          } else {
+            finishPlaylist()
+          }
           break
         }
         current++
@@ -4601,7 +4699,7 @@ async function listenPlaylist(output, audioContext) {
         break
       }
       const endsAt = active.airing.begins + active.airing.seconds * 1000
-      // keep loop-next preloading in sync if the listener toggles autoplay during the final track
+      // keep loop-next preloading in sync if the listener toggles autoplay during the final track of a finite playlist
       if (isLastInPass(current)) {
         if (autoplayOn && !queued.radio) {
           prepareSlot(current + 1, endsAt)
@@ -4614,7 +4712,14 @@ async function listenPlaylist(output, audioContext) {
         }
       }
       if (moment < endsAt) break
-      // active track ended: advance within pass, loop if autoplayOn, or offer end-of-playlist CTAs
+      // active track ended: forever playlists never repeat — wait for the next Song in the sequence
+      if (forever && !hasMore && !fetchingMore && current + 1 >= items.length) {
+        current = items.length
+        showWaitingForFuture()
+        checkForFutureSongs()
+        break
+      }
+      // finite playlist: advance within pass, loop if autoplayOn, or offer end-of-playlist CTAs
       if (isLastInPass(current)) {
         if (!autoplayOn) {
           finishPlaylist(active)
@@ -4640,7 +4745,12 @@ async function listenPlaylist(output, audioContext) {
         // next track's Session failed to load; skip directly past it
         skippedInRow++
         if (skippedInRow >= items.length) {
-          finishPlaylist()
+          if (forever) {
+            current = items.length
+            showWaitingForFuture()
+          } else {
+            finishPlaylist()
+          }
           break
         }
         current = nextIdx
@@ -4673,10 +4783,11 @@ async function listenPlaylist(output, audioContext) {
       }
       return
     }
+    if (waitingForFuture) return
     const active = slots.get(current)
     if (!active?.session) return
     const t = (now() - active.airing.begins) / 1000
-    if (t < 0) return waiting(`${doorLabel} ${number(active.airing.song)} (${hasMore ? `#${posOf(current) + 1}` : `${posOf(current) + 1} of ${items.length}`}) begins in ${Math.ceil(-t)}s`)
+    if (t < 0) return waiting(`${doorLabel} ${number(active.airing.song)} (${forever || hasMore ? `#${posOf(current) + 1}` : `${posOf(current) + 1} of ${items.length}`}) begins in ${Math.ceil(-t)}s`)
     loadingEnds()
     writeUpTo(output, active, t)
     if (active.missing && t < 6) waiting('its voices were lost; only its words remain')

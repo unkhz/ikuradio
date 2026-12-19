@@ -567,23 +567,27 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     const p2 = (await (await fetch(`${mainRadio.url}/m/log2.json?after=1&limit=1`)).json()) as {
       songs: { song: string }[]
       nextAfter?: string
+      nextSong?: string
       hasMore: boolean
     }
     expect(p2.songs.map((s) => s.song)).toEqual(['2'])
     expect(p2.nextAfter).toBe('2')
+    expect(p2.nextSong).toBe('4')
     expect(p2.hasMore).toBe(false)
 
-    // /m/prime.json starts at 2 (never 1)
-    const primes = (await (await fetch(`${mainRadio.url}/m/prime.json`)).json()) as { songs: { song: string }[] }
+    // /m/prime.json starts at 2 (never 1) and predicts next prime 5
+    const primes = (await (await fetch(`${mainRadio.url}/m/prime.json`)).json()) as { songs: { song: string }[]; nextSong?: string }
     expect(primes.songs.map((s) => s.song)).toEqual(['2', '3'])
+    expect(primes.nextSong).toBe('5')
 
-    // Browser playback on /m/log2 plays Song 1 -> Song 2 seamlessly and finishes cleanly
+    // Browser playback on /m/log2 plays Song 1 -> Song 2 seamlessly, never repeats, and waits forever for Song 4
     const tracked = await openTrackedPage(browser)
     try {
       const { page } = tracked
       await page.goto(`${mainRadio.url}/m/log2`, { waitUntil: 'load' })
       expect(await page.title()).toContain('Powers of 2')
       expect(await page.locator('#offered').innerText()).toContain('Powers of 2 · 2ⁿ')
+      expect(await page.locator('#autoplay').isHidden()).toBe(true)
 
       const play = page.locator('#play')
       await play.waitFor({ state: 'visible', timeout: 10_000 })
@@ -602,13 +606,14 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
       await page.waitForFunction(
         () => {
           const text = document.getElementById('output')?.textContent ?? ''
-          return text.includes('Powers of 2 ended') && (document.getElementById('status')?.querySelectorAll('.carry').length ?? 0) >= 2
+          const status = document.getElementById('status')?.textContent ?? ''
+          return text.includes('waiting for Song 4') && status.includes('Powers of 2 · waiting for Song 4')
         },
         undefined,
         { polling: 150, timeout: 15_000 },
       )
       const ctas = await page.locator('#status .carry').allInnerTexts()
-      expect(ctas).toEqual(['autoplay again', 'tune to live'])
+      expect(ctas).toEqual(['tune to live'])
 
       tracked.assertClean()
     } finally {

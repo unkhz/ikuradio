@@ -888,16 +888,16 @@ async function resolveMathPlaylist(
   show: Show,
   url: URL,
   { after = 0n, limit = 24, nowMs, overrideDay }: { after?: bigint; limit?: number; nowMs?: number; overrideDay?: number } = {},
-): Promise<{ entries: PlaylistEntry[]; nextAfter?: string; hasMore: boolean } | 'unknown'> {
+): Promise<{ entries: PlaylistEntry[]; nextAfter?: string; nextSong: string; hasMore: boolean } | 'unknown'> {
   const now = nowMs ?? Date.now()
   const ceiling = show.calendar
     ? BigInt(revealedDoors(show.calendar, now, overrideDay))
     : liveRevealOf(tactus.history, now, url.searchParams.get('reveal')).ceiling
   const target = Math.max(1, Math.min(64, Math.floor(limit)))
-  if (ceiling < 1n) return { entries: [], hasMore: false }
+  let cursor = after < 0n ? 0n : after
+  if (ceiling < 1n) return { entries: [], nextSong: seq.nextAfter(cursor).toString(), hasMore: false }
 
   const entries: PlaylistEntry[] = []
-  let cursor = after < 0n ? 0n : after
   let probed = 0
   const maxProbes = Math.max(target * 2 + 8, 48)
   let reachedEnd = false
@@ -943,10 +943,12 @@ async function resolveMathPlaylist(
     }
   }
 
-  const hasMore = !reachedEnd && seq.nextAfter(cursor) <= ceiling
+  const upcoming = seq.nextAfter(cursor)
+  const hasMore = !reachedEnd && upcoming <= ceiling
   return {
     entries,
     ...(cursor > after ? { nextAfter: cursor.toString() } : {}),
+    nextSong: upcoming.toString(),
     hasMore,
   }
 }
@@ -958,6 +960,7 @@ async function mathPlaylistPage(
   seq: MathSequence,
   entries: readonly PlaylistEntry[],
   hasMore: boolean,
+  nextSong?: string,
 ) {
   const scheme = request.headers.get('x-forwarded-proto') ?? url.protocol.slice(0, -1)
   const origin = `${scheme}://${request.headers.get('host') ?? url.host}`
@@ -994,6 +997,7 @@ async function mathPlaylistPage(
     hasMore,
     origin + url.pathname,
     show.site,
+    nextSong,
   )
   const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
   if (isPreviewRequest(url, show)) {
@@ -1437,6 +1441,7 @@ async function answer(request: Request): Promise<Response> {
       archive,
       after: after.toString(),
       ...(got.nextAfter ? { nextAfter: got.nextAfter } : {}),
+      nextSong: got.nextSong,
       hasMore: got.hasMore,
       songs: got.entries.map((entry) => ({
         ...entry,
@@ -1454,7 +1459,7 @@ async function answer(request: Request): Promise<Response> {
       overrideDay: cal?.overrideDay,
     })
     if (got === 'unknown') return new Response(null, { status: 503, headers: { 'retry-after': '5' } })
-    return mathPlaylistPage(request, url, show, askedMath, got.entries, got.hasMore)
+    return mathPlaylistPage(request, url, show, askedMath, got.entries, got.hasMore, got.nextSong)
   }
   const askedPlaylistJson = playlistJsonAsked(url.pathname)
   if (askedPlaylistJson) {

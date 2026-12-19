@@ -449,5 +449,9 @@ describe('a Math Playlist page (/m/<slug>)', () => {
     expect(html).toContain('<dt>…</dt><dd>and more as the sequence continues</dd>')
     expect(html).toContain('"@type":"MusicPlaylist"')
     expect(html).toContain('"description":"Every Song whose number is a power of two (1, 2, 4, 8, 16, …)."')
+
+    const waitingHtml = speakMathPlaylist(shell, seq, entries, false, 'https://ikurad.io/m/log2', 'ikuradio', '4')
+    expect(waitingHtml).toContain('<dt>next</dt><dd>Song 4 (waiting)</dd>')
+    expect(waitingHtml).not.toContain('and more as the sequence continues')
   })
 })
