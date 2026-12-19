@@ -10,10 +10,12 @@ import { readFileSync } from 'node:fs'
  * The revision of Chimera the song sings with. Move it on purpose, and listen.
  * It is pinned apart from the speaking throat's (`speechRevision`, below), and
  * the two may be moved apart again: each is built from its own checkout, with
- * its own patch. Both are now at the latest, 0dc13f8, which the scientist heard
- * sing less metallically than c24945a.
+ * its own patch. Both are at `6523520` (PR #220 `fix/finnish-l` rebased on
+ * latest upstream). After changing either revision or patch, run `bun run throat`
+ * and commit the rebuilt `packages/ui/public/throat/` WASM artifacts so live
+ * Receivers receive the update.
  */
-export const revision = '3bdf3c643b61e219d7b65e4a3eb8cd0a75829f21'
+export const revision = '6523520798f0a9b78d35a03123dbb84b9b4957c2'
 export const repository = 'https://github.com/unkhz/chimera-vocal-synth'
 
 /** The song's change to Chimera. */
@@ -39,7 +41,7 @@ export function throatName() {
  * Studio to fit the words to the room they have, and in a Receiver to say
  * them. Move it on purpose, and listen.
  */
-export const speechRevision = '3bdf3c643b61e219d7b65e4a3eb8cd0a75829f21'
+export const speechRevision = '6523520798f0a9b78d35a03123dbb84b9b4957c2'
 
 /** The speaking throat's change to Chimera. */
 export const speechPatchFile = new URL('../speech.patch', import.meta.url).pathname

@@ -1,8 +1,8 @@
 diff --git a/crates/chimera-wasm/src/api.rs b/crates/chimera-wasm/src/api.rs
-index c723cc6..90d0021 100644
+index 18ecf51..99d9287 100644
 --- a/crates/chimera-wasm/src/api.rs
 +++ b/crates/chimera-wasm/src/api.rs
-@@ -28,6 +28,8 @@ struct Model {
+@@ -29,6 +29,8 @@ struct Model {
  
  #[derive(Default)]
  struct State {
@@ -11,7 +11,7 @@ index c723cc6..90d0021 100644
      result: Vec<u8>,
      /// the page's models; a body is continuous, so the page drops the ones it no longer keeps
      /// (`dropModel`, from `useModel.ts`)
-@@ -124,6 +126,16 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
+@@ -137,6 +139,16 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
          "tokenizeIpa" => to_json(&ipa::tokenize_ipa(&arg::<String>(req, "text")?)),
          // what tokenizeIpa leaves out of the text without a word: { unknown, noSound, ignoredMarks }
          "skippedIpa" => to_json(&ipa::skipped_ipa(&arg::<String>(req, "text")?)),
@@ -28,7 +28,7 @@ index c723cc6..90d0021 100644
          "g2pLoad" => {
              st.g2p.load_dict(&arg::<String>(req, "text")?);
              Ok(json!(true))
-@@ -238,3 +250,14 @@ pub extern "C" fn chimera_result_ptr() -> *const u8 {
+@@ -291,3 +303,14 @@ pub extern "C" fn chimera_result_ptr() -> *const u8 {
  pub extern "C" fn chimera_result_len() -> usize {
      STATE.with(|s| s.borrow().result.len())
  }
@@ -44,23 +44,23 @@ index c723cc6..90d0021 100644
 +    STATE.with(|s| s.borrow().sung.len())
 +}
 diff --git a/crates/chimera/src/phonetics/mod.rs b/crates/chimera/src/phonetics/mod.rs
-index 0a13a91..9e28ad5 100644
+index 436b953..a76bcef 100644
 --- a/crates/chimera/src/phonetics/mod.rs
 +++ b/crates/chimera/src/phonetics/mod.rs
-@@ -15,6 +15,7 @@ pub mod japanese;
- pub mod korean;
+@@ -16,6 +16,7 @@ pub mod korean;
  pub mod mandarin;
  pub mod planner;
  pub mod russian;
 +pub mod say;
  pub mod sing;
  pub mod songs;
+ pub mod spanish;
 diff --git a/crates/chimera/src/phonetics/say.rs b/crates/chimera/src/phonetics/say.rs
 new file mode 100644
-index 0000000..9d4f7b1
+index 0000000..f640097
 --- /dev/null
 +++ b/crates/chimera/src/phonetics/say.rs
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,117 @@
 +//! Text said offline, as `chimera render text|turkish|finnish` says it, as a library: the CMU
 +//! dictionary or built-in rule front end (`lang`: `"en"`, `"tr"`, `"fi"`), the phrase planner,
 +//! a body and its speaking pitch. What the CLI and the browser say is the same speech, sample for
@@ -77,6 +77,7 @@ index 0000000..9d4f7b1
 +use crate::phonetics::finnish;
 +use crate::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
 +use crate::phonetics::syllables::Lang;
++use crate::phonetics::spanish;
 +use crate::phonetics::turkish;
 +use crate::voice::human_voice::{HumanVoice, SourcePatch};
 +
@@ -135,6 +136,7 @@ index 0000000..9d4f7b1
 +    let mut phrases = match lang {
 +        Lang::Fi => finnish::to_phrases(text),
 +        Lang::Tr => turkish::to_phrases(text),
++        Lang::Es => spanish::SpanishG2P::new().to_phrases(text),
 +        Lang::En => g.to_phrases(text),
 +    };
 +    // `stretch`: [[word, factor], ...], the words said counted from 0 across the phrases. A word
