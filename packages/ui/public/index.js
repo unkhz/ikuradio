@@ -2062,11 +2062,16 @@ function describe(session, iteration, encore = false) {
   if (showing?.session !== session) window.space?.tune(session.song)
   showing = { session, iteration }
   const inPlaylist = playlist && playlist.items?.length && playlist.at !== undefined
+  const playlistBadge = inPlaylist
+    ? playlist.kind === 'm'
+      ? ` · ${playlist.name ?? playlist.slug} · ${playlist.hasMore ? `#${playlist.at + 1}` : `${playlist.at + 1} of ${playlist.items.length}`}`
+      : ` · ${playlist.at + 1} of ${playlist.items.length}`
+    : ''
   document.getElementById('status').replaceChildren(
     // a rerun is not mistaken for a new Song: the Tactus declares it an encore
     ...(encore ? [span('encore', 'encore · ')] : []),
     span('song', `Song ${number(session.song)}`),
-    ...(inPlaylist ? [span('side', ` · ${playlist.at + 1} of ${playlist.items.length}`)] : []),
+    ...(playlistBadge ? [span('side', playlistBadge)] : []),
     span('side', ` · iteration ${number(iteration.iteration)}`),
     // the name, written after the iteration, as the Song is known
     ...(session.name ? [span('side', ` · ${session.name}`)] : []),
@@ -2846,7 +2851,9 @@ function tellDetails() {
     // a Song's page comes with what the Radio knows of it: kept until the Song plays
     if (details.hasAttribute('data-served')) return
     const statusText = playlist
-      ? 'playlist, soon'
+      ? playlist.kind === 'm'
+        ? `${playlist.name ?? playlist.slug}, soon`
+        : 'playlist, soon'
       : frequency
         ? `${frequency.name ?? frequency.slug}, tuning`
         : replay
@@ -2871,13 +2878,16 @@ function tellDetails() {
   const baseSong = songLabelOf(session.song, firstIteration, lastIteration)
   const songLabel =
     playlist && playlist.items?.length && playlist.at !== undefined
-      ? `${baseSong} · ${playlist.at + 1}/${playlist.items.length}`
+      ? playlist.hasMore
+        ? `${baseSong} · #${playlist.at + 1}`
+        : `${baseSong} · ${playlist.at + 1}/${playlist.items.length}`
       : frequency
         ? `${baseSong} · ${frequency.name ?? frequency.slug}`
         : !replay && !calendarMode
           ? `${baseSong} · live`
           : baseSong
   details.replaceChildren(
+    ...(playlist?.kind === 'm' ? [row('sequence', `${playlist.name ?? playlist.slug}${playlist.formula ? ` · ${playlist.formula}` : ''}`)] : []),
     ...(frequency ? [row('frequency', `${frequency.name ?? frequency.slug}${frequency.count ? ` · ${frequency.count.toLocaleString('en')} songs` : ''}`)] : []),
     ...(session.name ? [row('name', session.name)] : []),
     row('song', songLabel),
@@ -3203,6 +3213,21 @@ function drawSearch() {
       })
       pieces.push(tune)
     }
+    if (received.math) {
+      const m = received.math
+      const playMath = Object.assign(document.createElement('a'), {
+        className: 'tune-freq',
+        href: withReveal(`/m/${m.slug}`),
+        textContent: `play ${m.name} (${m.formula}) ↗`,
+        onclick: (event) => {
+          if (!listening) return
+          event.preventDefault()
+          songsDialog.close()
+          carryOnToPlaylist({ kind: 'm', slug: m.slug, name: m.name, formula: m.formula })
+        },
+      })
+      pieces.push(playMath)
+    }
     found.replaceChildren(...pieces)
   }
 }
@@ -3216,7 +3241,7 @@ function choose(changes) {
   search.q ? address.set('q', search.q) : address.delete('q')
   const query = address.toString()
   history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}`)
-  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: Date.now(), frequency: undefined })
+  Object.assign(received, { total: undefined, rows: [], asked: new Set(), at: Date.now(), frequency: undefined, math: undefined })
   firstShown = 0
   drawSearch()
   drawSongs()
@@ -3251,9 +3276,13 @@ async function loadPage(page) {
     searching = !!found.searched
     const counted = received.total
     const prevFreq = received.frequency?.slug
+    const prevMath = received.math?.slug
     received.total = found.total
-    if (page === 0) received.frequency = found.frequency
-    if (hadSearch !== searching || (counted !== found.total && searching) || (prevFreq !== received.frequency?.slug && searching)) drawSearch()
+    if (page === 0) {
+      received.frequency = found.frequency
+      received.math = found.math
+    }
+    if (hadSearch !== searching || (counted !== found.total && searching) || ((prevFreq !== received.frequency?.slug || prevMath !== received.math?.slug) && searching)) drawSearch()
     found.songs.forEach((song, i) => (received.rows[found.offset + i] = song))
     drawSongs()
   } catch {
@@ -3594,9 +3623,18 @@ const replayAt = (path) => {
   return asked ? { index: BigInt(asked[1]), number: BigInt(asked[1]).toLocaleString('en'), slug: asked[2] } : undefined
 }
 const playlistAt = (path) => {
-  const asked = /^\/p\/([0-9a-z]{2,512})$/.exec(path)
-  return asked ? { slug: asked[1] } : undefined
+  const p = /^\/p\/([0-9a-z]{2,512})$/.exec(path)
+  if (p) return { kind: 'p', slug: p[1] }
+  const m = /^\/m\/([a-z0-9]{1,32})$/.exec(path)
+  if (m) return { kind: 'm', slug: m[1] }
+  return undefined
 }
+const playlistKey = (pl) => (pl ? `${pl.kind ?? 'p'}:${pl.slug}` : '')
+const playlistPathOf = (pl) => (pl.kind === 'm' ? `/m/${pl.slug}` : `/p/${pl.slug}`)
+const playlistJsonUrlOf = (pl, after) =>
+  pl.kind === 'm'
+    ? `${radio}/m/${pl.slug}.json${after ? `?after=${encodeURIComponent(after)}` : ''}`
+    : `${radio}/p/${pl.slug}.json`
 const frequencyAt = (path) => {
   const asked = /^\/f\/([a-z0-9][a-z0-9-]{0,119})$/.exec(path)
   return asked ? { slug: asked[1] } : undefined
@@ -3656,7 +3694,9 @@ document.getElementById('autoplay').addEventListener('click', () => setAutoplay(
 let titled = true // the Radio titled the page it served
 function tellReplay() {
   document.getElementById('play').textContent = playlist
-    ? 'play playlist'
+    ? playlist.kind === 'm' && playlist.name
+      ? `play ${playlist.name}`
+      : 'play playlist'
     : frequency
       ? frequency.name
         ? `tune to ${frequency.name}`
@@ -3669,9 +3709,12 @@ function tellReplay() {
   // a Song taken up in this page is told its number, and its name when known
   if (!offered.hasAttribute('data-served')) {
     if (playlist) {
-      offered.textContent = playlist.items?.length
-        ? `Playlist · ${playlist.items.length} song${playlist.items.length === 1 ? '' : 's'}`
-        : 'Playlist'
+      offered.textContent =
+        playlist.kind === 'm'
+          ? `${playlist.name ?? playlist.slug}${playlist.formula ? ` · ${playlist.formula}` : ''}`
+          : playlist.items?.length
+            ? `Playlist · ${playlist.items.length} song${playlist.items.length === 1 ? '' : 's'}`
+            : 'Playlist'
     } else if (frequency) {
       offered.textContent = frequency.name
         ? `${frequency.name}${frequency.count ? ` · ${frequency.count.toLocaleString('en')} songs` : ''}`
@@ -3696,9 +3739,11 @@ function tellReplay() {
   if (titled) titled = false
   else {
     document.title = playlist
-      ? playlist.items?.length
-        ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ${showSite}`
-        : `Playlist · ${showSite}`
+      ? playlist.kind === 'm'
+        ? `${playlist.name ?? playlist.slug} · ${showSite}`
+        : playlist.items?.length
+          ? `Playlist · ${playlist.items.length} Song${playlist.items.length === 1 ? '' : 's'} · ${showSite}`
+          : `Playlist · ${showSite}`
       : frequency
         ? `${frequency.name ?? frequency.slug} · ${showSite}`
         : replay
@@ -3778,14 +3823,15 @@ function carryOnTo(n, slug, name, { push = true, ready } = {}) {
   listenAgain(listening.output, listening.audioContext, ready)
 }
 
-/** Takes up a playlist at `/p/<slug>`, playing every Song in order seamlessly. */
-function carryOnToPlaylist(slug, { push = true } = {}) {
+/** Takes up a playlist at `/p/<slug>` or `/m/<slug>`, playing every Song in order seamlessly. */
+function carryOnToPlaylist(target, { push = true } = {}) {
+  const next = typeof target === 'string' ? { kind: 'p', slug: target } : { kind: target.kind ?? 'p', slug: target.slug, ...(target.name ? { name: target.name } : {}), ...(target.formula ? { formula: target.formula } : {}) }
   exitIdleForPlayback()
   stopListening()
   replay = undefined
   frequency = undefined
-  playlist = { slug }
-  if (push) history.pushState(null, '', withReveal(`/p/${slug}`))
+  playlist = next
+  if (push) history.pushState(null, '', withReveal(playlistPathOf(next)))
   tellReplay()
   listenPlaylist(listening.output, listening.audioContext)
 }
@@ -3926,7 +3972,7 @@ function offerToCarryOn(song, { deferIdle = false } = {}) {
 }
 
 /** Where a playlist has ended: loop it with autoplay on, or tune to live. */
-function offerToCarryOnPlaylist(slug, { deferIdle = false } = {}) {
+function offerToCarryOnPlaylist(target, { deferIdle = false } = {}) {
   const button = (words, then) => Object.assign(document.createElement('button'), { type: 'button', className: 'carry', textContent: words, onclick: then })
   if (calendarMode) {
     const mainStation = Object.assign(document.createElement('a'), {
@@ -3937,7 +3983,7 @@ function offerToCarryOnPlaylist(slug, { deferIdle = false } = {}) {
     document.getElementById('status').replaceChildren(
       button('autoplay from start', () => {
         setAutoplay(true)
-        carryOnToPlaylist(slug, { push: false })
+        carryOnToPlaylist(target, { push: false })
       }),
       mainStation,
     )
@@ -3947,7 +3993,7 @@ function offerToCarryOnPlaylist(slug, { deferIdle = false } = {}) {
   document.getElementById('status').replaceChildren(
     button('autoplay again', () => {
       setAutoplay(true)
-      carryOnToPlaylist(slug, { push: false })
+      carryOnToPlaylist(target, { push: false })
     }),
     button('tune to live', () => tuneLive()),
   )
@@ -3981,7 +4027,7 @@ addEventListener('popstate', () => {
     armCurrentFrontGrace()
     return
   }
-  if (askedList) carryOnToPlaylist(askedList.slug, { push: false })
+  if (askedList) carryOnToPlaylist(askedList, { push: false })
   else if (askedFreq) tuneFrequency(askedFreq.slug, undefined, undefined, { push: false })
   else if (askedSong) carryOnTo(String(askedSong.index), askedSong.slug, undefined, { push: false })
   else if (calendarMode && calendarInfo?.today) {
@@ -4022,14 +4068,19 @@ async function readyReplay(index, visit) {
   return { aired: true, tactus, airing, prepared }
 }
 
-/** Fetches a playlist's metadata and begins preloading its first Song before the play click. */
-async function readyPlaylist(slug) {
+/** Fetches a playlist's metadata (first page for `/m/<slug>`) and begins preloading its first Song before the play click. */
+async function readyPlaylist(target) {
   openThroats()
-  const response = await fetch(withReveal(`${radio}/p/${slug}.json`), { cache: 'no-store' })
+  const kind = target.kind ?? 'p'
+  const response = await fetch(withReveal(playlistJsonUrlOf(target)), { cache: 'no-store' })
   if (!response.ok) return { found: false }
   const data = await response.json()
   const items = Array.isArray(data?.songs) ? data.songs : []
-  if (!items.length) return { found: false }
+  if (!items.length) {
+    return kind === 'm'
+      ? { found: true, empty: true, kind, slug: target.slug, name: data.name, formula: data.formula, archive: data.archive, items: [], hasMore: false }
+      : { found: false }
+  }
   window.space?.tune(items[0].song)
   const airing = {
     song: items[0].song,
@@ -4041,7 +4092,18 @@ async function readyPlaylist(slug) {
     visit: false,
   }
   const first = prepare(airing)
-  return { found: true, archive: data.archive, items, first }
+  return {
+    found: true,
+    kind,
+    slug: target.slug,
+    ...(data.name ? { name: data.name } : {}),
+    ...(data.formula ? { formula: data.formula } : {}),
+    archive: data.archive,
+    items,
+    hasMore: Boolean(data.hasMore),
+    ...(data.nextAfter ? { nextAfter: data.nextAfter } : {}),
+    first,
+  }
 }
 
 const tuneSpace = (song) => {
@@ -4057,7 +4119,7 @@ const looking = new URLSearchParams(location.search).has('time')
 // a Song's own page has the space of its Song from the first moment, before it is played
 if (replay) tuneSpace(replay.index)
 let preloading = replay && !looking ? { song: String(replay.index), ready: readyReplay(replay.index, !introOff).catch(() => undefined) } : undefined
-let preloadingPlaylist = playlist && !looking ? { slug: playlist.slug, ready: readyPlaylist(playlist.slug).catch(() => undefined) } : undefined
+let preloadingPlaylist = playlist && !looking ? { key: playlistKey(playlist), ready: readyPlaylist(playlist).catch(() => undefined) } : undefined
 
 /**
  * Hidden signs for whatever films the page (packages/marketing): `started` when the
@@ -4305,14 +4367,15 @@ const breath = '~ the song holds its breath ~'
  */
 async function listenPlaylist(output, audioContext) {
   const mine = generation
-  const slug = playlist?.slug
-  if (!slug) return
+  const target = playlist ? { kind: playlist.kind ?? 'p', slug: playlist.slug, name: playlist.name, formula: playlist.formula } : undefined
+  if (!target?.slug) return
+  const key = playlistKey(target)
   const early = preloadingPlaylist
   preloadingPlaylist = undefined
   let loaded
-  if (early?.slug === slug) loaded = await early.ready
+  if (early?.key === key) loaded = await early.ready
   else early?.ready.then((r) => r?.first && songs.delete(r.first.place))
-  loaded ??= await readyPlaylist(slug).catch(() => undefined)
+  loaded ??= await readyPlaylist(target).catch(() => undefined)
   if (mine !== generation) {
     if (loaded?.first) songs.delete(loaded.first.place)
     return
@@ -4323,21 +4386,69 @@ async function listenPlaylist(output, audioContext) {
     enterIdle('ended')
     return
   }
+  if (loaded.empty) {
+    playlist = { ...target, ...(loaded.name ? { name: loaded.name } : {}), ...(loaded.formula ? { formula: loaded.formula } : {}), items: [], hasMore: false }
+    tellReplay()
+    weather(output, `no ${loaded.name ?? 'matching'} Songs have aired yet`)
+    waiting('tune to live from the knob')
+    enterIdle('ended')
+    return
+  }
   const { archive, items, first } = loaded
-  playlist = { slug, items, at: 0 }
+  let hasMore = Boolean(loaded.hasMore)
+  let nextAfter = loaded.nextAfter
+  let fetchingMore
+  const resolvedTarget = {
+    kind: target.kind,
+    slug: target.slug,
+    ...(loaded.name ? { name: loaded.name } : {}),
+    ...(loaded.formula ? { formula: loaded.formula } : {}),
+  }
+  playlist = { ...resolvedTarget, items, hasMore, ...(nextAfter ? { nextAfter } : {}), at: 0 }
   tellReplay()
 
-  // monotonic slot index `idx` (`item = items[idx % items.length]`) so looping never reuses a slot key
+  const maybeFetchMore = (nearIdx) => {
+    if (resolvedTarget.kind !== 'm' || !hasMore || !nextAfter || fetchingMore) return
+    if (nearIdx < items.length - 4) return
+    const cursor = nextAfter
+    fetchingMore = fetch(withReveal(playlistJsonUrlOf(resolvedTarget, cursor)), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((data) => {
+        if (mine !== generation) return
+        if (!data) {
+          hasMore = false
+          playlist.hasMore = false
+          return
+        }
+        const more = Array.isArray(data.songs) ? data.songs : []
+        if (more.length) items.push(...more)
+        hasMore = Boolean(data.hasMore) && Boolean(data.nextAfter) && data.nextAfter !== cursor
+        nextAfter = data.nextAfter
+        playlist.hasMore = hasMore
+        playlist.nextAfter = nextAfter
+      })
+      .catch(() => {
+        // leave hasMore as-is so a later tick can retry if still needed
+      })
+      .finally(() => {
+        fetchingMore = undefined
+      })
+  }
+
+  // monotonic slot index `idx`; only wrap via `% items.length` once all pages are fetched (`!hasMore`)
   const slots = new Map([[0, first]])
-  const posOf = (idx) => idx % items.length
+  const posOf = (idx) => (!hasMore && !fetchingMore && items.length > 0 ? idx % items.length : idx)
   const itemOf = (idx) => items[posOf(idx)]
-  const isLastInPass = (idx) => posOf(idx) === items.length - 1
+  const isLastInPass = (idx) => !hasMore && !fetchingMore && posOf(idx) === items.length - 1
+  const progressLabel = (idx) => (hasMore ? `#${posOf(idx) + 1}` : `${posOf(idx) + 1} / ${items.length}`)
 
   const prepareSlot = (idx, begins) => {
     if (idx < 0) return undefined
     const existing = slots.get(idx)
     if (existing) return existing
+    maybeFetchMore(idx)
     const item = itemOf(idx)
+    if (!item) return undefined
     const airing = {
       song: item.song,
       session: item.session,
@@ -4356,10 +4467,11 @@ async function listenPlaylist(output, audioContext) {
   // find the first playable Song in the playlist
   while (current < items.length) {
     const slot = prepareSlot(current, Infinity)
+    if (!slot) break
     every(160, () => {
       singSoon()
       if (!slot.startable) {
-        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${posOf(current) + 1} / ${items.length}) · ${slot.firstReady} / ${slot.first || '…'}`
+        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${progressLabel(current)}) · ${slot.firstReady} / ${slot.first || '…'}`
         loadingBegins(output, progress)
         waiting(progress)
       }
@@ -4384,6 +4496,7 @@ async function listenPlaylist(output, audioContext) {
     // never shift begins after audio has already been placed for this slot
     if (!(slot.placed?.size > 0)) slot.airing.begins = beginsAt
     playlist.at = posOf(idx)
+    maybeFetchMore(idx + 1)
     // preload the next Song in this pass, or Track 1 of the next pass when looping with autoplay
     if (!isLastInPass(idx) || autoplayOn) {
       prepareSlot(idx + 1, slot.airing.begins + slot.airing.seconds * 1000)
@@ -4408,21 +4521,25 @@ async function listenPlaylist(output, audioContext) {
     ended = true
     announce('finished')
     bridgeEnds()
-    weather(output, 'playlist ended')
+    weather(output, resolvedTarget.kind === 'm' && resolvedTarget.name ? `${resolvedTarget.name} ended` : 'playlist ended')
     if (queued.radio) return reloadForUpdate()
     const tail = lastSlot?.session ? songTailSecondsOf(lastSlot.session) : 0
     if (tail > 0 && Number.isFinite(lastSlot?.airing?.begins)) {
       tailEndAt = lastSlot.airing.begins + (lastSlot.airing.seconds + tail) * 1000
-      offerToCarryOnPlaylist(slug, { deferIdle: true })
+      offerToCarryOnPlaylist(resolvedTarget, { deferIdle: true })
     } else {
       playlistIdleEntered = true
-      offerToCarryOnPlaylist(slug)
+      offerToCarryOnPlaylist(resolvedTarget)
     }
   }
 
   startSlot(current, now() + 1200)
   const jumpToSlot = (targetIdx) => {
     if (ended || targetIdx < 0) return
+    if (!itemOf(targetIdx)) {
+      maybeFetchMore(targetIdx)
+      return
+    }
     stopAllSounds(audioContext)
     bridgeEnds()
     for (const [idx, s] of slots) {
@@ -4434,7 +4551,7 @@ async function listenPlaylist(output, audioContext) {
     current = targetIdx
     skippedInRow = 0
     const next = prepareSlot(current, Infinity)
-    if (next.startable) startSlot(current, now() + 150)
+    if (next?.startable) startSlot(current, now() + 150)
   }
   const skipHandlers = {
     next: () => {
@@ -4471,7 +4588,7 @@ async function listenPlaylist(output, audioContext) {
       if (!active.startable) {
         // active track (after a skip) is still loading: wait without placing sounds or dropping takes
         if (Number.isFinite(active.airing.begins) && !(active.placed?.size > 0)) active.airing.begins = Infinity
-        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${posOf(current) + 1} / ${items.length}) · ${active.firstReady} / ${active.first || '…'}`
+        const progress = `readying ${doorLabel} ${number(itemOf(current).song)} (${progressLabel(current)}) · ${active.firstReady} / ${active.first || '…'}`
         loadingBegins(output, progress)
         waiting(progress)
         singSoon()
@@ -4511,6 +4628,14 @@ async function listenPlaylist(output, audioContext) {
       }
       const nextIdx = current + 1
       const next = prepareSlot(nextIdx, endsAt)
+      if (!next) {
+        // waiting on the next page of a mathematical playlist
+        const progress = `loading more ${resolvedTarget.name ?? 'songs'}…`
+        loadingBegins(output, progress)
+        waiting(progress)
+        forgetPastSlots(moment)
+        return
+      }
       if (!songs.has(next.place)) {
         // next track's Session failed to load; skip directly past it
         skippedInRow++
@@ -4530,7 +4655,7 @@ async function listenPlaylist(output, audioContext) {
       }
       // still buffering past endsAt: hold begins at Infinity so singSoon prioritizes takes without dropping them
       if (Number.isFinite(next.airing.begins) && !(next.placed?.size > 0)) next.airing.begins = Infinity
-      const progress = `readying ${doorLabel} ${number(itemOf(nextIdx).song)} (${posOf(nextIdx) + 1} / ${items.length}) · ${next.firstReady} / ${next.first || '…'}`
+      const progress = `readying ${doorLabel} ${number(itemOf(nextIdx).song)} (${progressLabel(nextIdx)}) · ${next.firstReady} / ${next.first || '…'}`
       loadingBegins(output, progress)
       waiting(progress)
       singSoon()
@@ -4551,7 +4676,7 @@ async function listenPlaylist(output, audioContext) {
     const active = slots.get(current)
     if (!active?.session) return
     const t = (now() - active.airing.begins) / 1000
-    if (t < 0) return waiting(`${doorLabel} ${number(active.airing.song)} (${posOf(current) + 1} of ${items.length}) begins in ${Math.ceil(-t)}s`)
+    if (t < 0) return waiting(`${doorLabel} ${number(active.airing.song)} (${hasMore ? `#${posOf(current) + 1}` : `${posOf(current) + 1} of ${items.length}`}) begins in ${Math.ceil(-t)}s`)
     loadingEnds()
     writeUpTo(output, active, t)
     if (active.missing && t < 6) waiting('its voices were lost; only its words remain')
@@ -4699,13 +4824,18 @@ function revealPlay() {
 document.getElementById('play').addEventListener('click', () => listen())
 
 if (preloadingPlaylist) {
-  const waitingSlug = preloadingPlaylist.slug
+  const waitingKey = preloadingPlaylist.key
   Promise.race([preloadingPlaylist.ready, new Promise((resolve) => setTimeout(resolve, 4000))])
     .then((res) => {
-      if (res?.found && playlist?.slug === waitingSlug && !playlist.items) playlist.items = res.items
+      if (res?.found && playlistKey(playlist) === waitingKey && !playlist.items) {
+        playlist.items = res.items
+        if (res.name) playlist.name = res.name
+        if (res.formula) playlist.formula = res.formula
+        if (res.hasMore !== undefined) playlist.hasMore = res.hasMore
+      }
     })
     .finally(() => {
-      if (playlist?.slug === waitingSlug) {
+      if (playlistKey(playlist) === waitingKey) {
         tellReplay()
         revealPlay()
         armCurrentFrontGrace()

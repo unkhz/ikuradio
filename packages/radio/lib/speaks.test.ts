@@ -21,6 +21,7 @@ import {
   songLabelOf,
   speak,
   speakFrequency,
+  speakMathPlaylist,
   speakPlaylist,
   structureSectionOf,
   structured,
@@ -424,5 +425,29 @@ describe('a Frequency page (/f/<slug>)', () => {
     expect(html).toContain('"@type":"RadioChannel"')
     expect(html).toContain('Parallel harmony shadows the lead voice at fixed intervals.')
     expect(html).not.toContain('"description":"Parallel Harmony — an endless synchronized frequency of 18')
+  })
+})
+
+describe('a Math Playlist page (/m/<slug>)', () => {
+  it('renders SSR offered header, numbered tracks, continuation hint, and evergreen MusicPlaylist JSON-LD', () => {
+    const shell = '<html><head></head><body><p id="offered" hidden></p><dl id="details"></dl></body></html>'
+    const seq = {
+      slug: 'log2',
+      name: 'Powers of 2',
+      formula: '2ⁿ',
+      description: 'Every Song whose number is a power of two (1, 2, 4, 8, 16, …).',
+    }
+    const entries = [
+      { song: '1', name: 'Copper Dawn', slug: 'copper-dawn', arrangement: 'the-song', seconds: 140 },
+      { song: '2', name: 'Velvet Orbit', slug: 'velvet-orbit', arrangement: 'the-ascent', seconds: 185 },
+    ]
+    const html = speakMathPlaylist(shell, seq, entries, true, 'https://ikurad.io/m/log2', 'ikuradio')
+    expect(html).toContain('<p id="offered" data-served>Powers of 2 · 2ⁿ</p>')
+    expect(html).toContain('<dt>sequence</dt><dd>Powers of 2 (2ⁿ)</dd>')
+    expect(html).toContain('<dt>#1</dt><dd>Copper Dawn · the-song</dd>')
+    expect(html).toContain('<dt>#2</dt><dd>Velvet Orbit · the-ascent</dd>')
+    expect(html).toContain('<dt>…</dt><dd>and more as the sequence continues</dd>')
+    expect(html).toContain('"@type":"MusicPlaylist"')
+    expect(html).toContain('"description":"Every Song whose number is a power of two (1, 2, 4, 8, 16, …)."')
   })
 })

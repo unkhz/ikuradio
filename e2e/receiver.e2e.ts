@@ -534,6 +534,88 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
     expect(tactus404.status).toBe(404)
   })
 
+  it('eternal math playlists (/m/<slug>): lists sequences, paginates lazily with cursor, and plays chronologically', async () => {
+    const indexRes = await fetch(`${mainRadio.url}/math`)
+    expect(indexRes.status).toBe(200)
+    const indexBody = (await indexRes.json()) as { playlists: { slug: string }[] }
+    expect(indexBody.playlists.map((p) => p.slug)).toEqual([
+      'log10',
+      'log2',
+      'factorial',
+      'fibonacci',
+      'repdigit',
+      'cube',
+      'square',
+      'palindrome',
+      'prime',
+    ])
+
+    expect((await fetch(`${mainRadio.url}/m/unknown-seq`)).status).toBe(404)
+    expect((await fetch(`${mainRadio.url}/m/unknown-seq.json`)).status).toBe(404)
+    expect((await fetch(`${mainRadio.url}/m/log2.json?after=bad`)).status).toBe(400)
+
+    // Lazy cursor pagination on /m/log2.json (Songs 1 and 2 match within mock 3-song archive)
+    const p1 = (await (await fetch(`${mainRadio.url}/m/log2.json?limit=1`)).json()) as {
+      songs: { song: string }[]
+      nextAfter?: string
+      hasMore: boolean
+    }
+    expect(p1.songs.map((s) => s.song)).toEqual(['1'])
+    expect(p1.nextAfter).toBe('1')
+    expect(p1.hasMore).toBe(true)
+
+    const p2 = (await (await fetch(`${mainRadio.url}/m/log2.json?after=1&limit=1`)).json()) as {
+      songs: { song: string }[]
+      nextAfter?: string
+      hasMore: boolean
+    }
+    expect(p2.songs.map((s) => s.song)).toEqual(['2'])
+    expect(p2.nextAfter).toBe('2')
+    expect(p2.hasMore).toBe(false)
+
+    // /m/prime.json starts at 2 (never 1)
+    const primes = (await (await fetch(`${mainRadio.url}/m/prime.json`)).json()) as { songs: { song: string }[] }
+    expect(primes.songs.map((s) => s.song)).toEqual(['2', '3'])
+
+    // Browser playback on /m/log2 plays Song 1 -> Song 2 seamlessly and finishes cleanly
+    const tracked = await openTrackedPage(browser)
+    try {
+      const { page } = tracked
+      await page.goto(`${mainRadio.url}/m/log2`, { waitUntil: 'load' })
+      expect(await page.title()).toContain('Powers of 2')
+      expect(await page.locator('#offered').innerText()).toContain('Powers of 2 · 2ⁿ')
+
+      const play = page.locator('#play')
+      await play.waitFor({ state: 'visible', timeout: 10_000 })
+      await play.click()
+
+      await page.waitForFunction(
+        () => (document.getElementById('output')?.textContent ?? '').includes('Copper dawn wakes the wire'),
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      await page.waitForFunction(
+        () => (document.getElementById('output')?.textContent ?? '').includes('Velvet orbit turns without sound'),
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      await page.waitForFunction(
+        () => {
+          const text = document.getElementById('output')?.textContent ?? ''
+          return text.includes('Powers of 2 ended') && (document.getElementById('status')?.querySelectorAll('.carry').length ?? 0) >= 2
+        },
+        undefined,
+        { polling: 150, timeout: 15_000 },
+      )
+      const ctas = await page.locator('#status .carry').allInnerTexts()
+      expect(ctas).toEqual(['autoplay again', 'tune to live'])
+
+      tracked.assertClean()
+    } finally {
+      await tracked.close()
+    }
+  })
+
   it('iku knob easter egg: typing "iku" reveals the secret knob and live Web Audio effect rack', async () => {
     const tracked = await openTrackedPage(browser)
     try {

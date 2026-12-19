@@ -776,3 +776,50 @@ export function speakFrequency(
     .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${detailsHtml}</dl>`)
     .replace('</head>', () => `  <script type="application/ld+json">${ld}</script>\n  </head>`)
 }
+
+/**
+ * The page, telling what it knows of an eternal mathematical playlist at `/m/<slug>`:
+ * offered line (`Name · formula`), knob details with the first page of numbered tracks,
+ * and schema.org MusicPlaylist structured data with evergreen description.
+ */
+export function speakMathPlaylist(
+  page: string,
+  seq: { slug: string; name: string; formula: string; description: string },
+  entries: readonly PlaylistEntry[],
+  hasMore: boolean,
+  url: string,
+  site = 'ikuradio',
+): string {
+  const offered = `${seq.name} · ${seq.formula}`
+  const rows: [string, string][] = [
+    ['sequence', `${seq.name} (${seq.formula})`],
+    ...entries.map((item): [string, string] => [
+      `#${number(item.song)}`,
+      `${item.name ?? `Song ${number(item.song)}`} · ${item.arrangement}`,
+    ]),
+    ...(hasMore ? [['…', 'and more as the sequence continues'] as [string, string]] : []),
+  ]
+  const detailsHtml = rows.map(([k, v]) => `<dt>${escaped(k)}</dt><dd>${escaped(v)}</dd>`).join('')
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'MusicPlaylist',
+    name: `${seq.name} · ${site}`,
+    description: seq.description,
+    url,
+    ...(entries.length
+      ? {
+          track: entries.map((item) => ({
+            '@type': 'MusicRecording',
+            name: item.name ?? `Song ${number(item.song)}`,
+            duration: duration(item.seconds),
+            byArtist: { '@type': 'MusicGroup', name: site },
+          })),
+        }
+      : {}),
+  }
+  const ld = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+  return page
+    .replace('<p id="offered" hidden></p>', () => `<p id="offered" data-served>${escaped(offered)}</p>`)
+    .replace('<dl id="details"></dl>', () => `<dl id="details" data-served>${detailsHtml}</dl>`)
+    .replace('</head>', () => `  <script type="application/ld+json">${ld}</script>\n  </head>`)
+}
