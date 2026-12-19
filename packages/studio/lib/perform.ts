@@ -23,6 +23,7 @@ import {
   keyFor,
   modes,
   nearestDegree,
+  NoRoom,
   realizeLine,
   scoreFlowLine,
   scoreSeconds,
@@ -478,9 +479,8 @@ export async function perform(
       !hummed && inst.lang !== 'fi' && hasSpecialWord(words)
         ? await resolveLineSyllables(words).catch(() => undefined)
         : undefined
-    let score = setLine({
+    const baseLineOpts = {
       part,
-      ...(explicit ? { phrases: explicit } : {}),
       line: index,
       lyrics: words,
       syllables,
@@ -489,8 +489,29 @@ export async function perform(
       tune,
       rate,
       words: stressed,
-      ...(push > 0 ? { push } : {}),
-    })
+    }
+    let score: Score
+    try {
+      score = setLine({
+        ...baseLineOpts,
+        ...(explicit ? { phrases: explicit } : {}),
+        ...(push > 0 ? { push } : {}),
+      })
+    } catch (error) {
+      if (error instanceof NoRoom && (explicit || push > 0)) {
+        // If rhythmic bounce/push shaping squeezed a line past fitToCount, back off shaping on this line while keeping tempo & rate intact
+        const unshaped = inst.part
+          ? inst.part.phrases(tune, { iteration, last: inst.region === instances.length - 1, ending: inst.ending })
+          : []
+        console.warn(`perform: relaxing bounce/push shaping on ${part} line ${index + 1} (${bpm} bpm) to fit "${words}"`)
+        score = setLine({
+          ...baseLineOpts,
+          ...(unshaped.length ? { phrases: unshaped } : {}),
+        })
+      } else {
+        throw error
+      }
+    }
     // sparse lines get breathing room after long word endings and commas before melody/chords are written
     if (!hummed && stressed) score = breatheSparse(score, stressed)
     if (explicitSyllables && explicitSyllables.length === score.notes.filter(([m]) => m > 0).length) {

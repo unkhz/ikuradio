@@ -208,4 +208,20 @@ describe('fittingFor, and how wordy the lines are', () => {
     )
     expect(sparseFit.fields?.firstVerse?.counts.every((c) => c.target >= 7)).toBe(true)
   })
+
+  it('checks every hearing of a repeated field (e.g. the-long-breath chorus bounce 0.55 vs 0.75 at 96 bpm)', async () => {
+    const longBreath = JSON.parse(
+      readFileSync(join(import.meta.dir, '../../parts/arrangements/the-long-breath/arrangement.json'), 'utf8'),
+    ) as Arrangement
+    const overrides = fieldOverrides(longBreath, 0, 80)
+    expect(overrides.chorus?.tempo).toBe(96)
+    expect(overrides.chorus?.bounce).toBe(0.75)
+    expect(overrides.chorus?.hearings).toHaveLength(2)
+
+    const fit = fittingFor(await tune(), 80, 6, defaults(3).lyrics, overrides, 'en')
+    const tightLine = 'The singer sings for evermore, in the song of the infinite shore,'
+    // Refused at write time because chorus hearing 2 (96 bpm, bounce 0.75) cannot fit it — preventing a setLine NoRoom crash at perform time
+    expect(await fit.fields!.chorus!.check!(2, tightLine)).toBe('refused')
+    expect(await fit.fields!.chorus!.checkRelaxed!(2, tightLine)).toBe('refused')
+  })
 })

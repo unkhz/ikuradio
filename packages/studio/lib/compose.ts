@@ -140,7 +140,8 @@ export function placeOf(
 }
 
 /** Per-field wordiness, tempo, bounce, and push overrides read from an Arrangement's regions in one pass. */
-export type FieldOverride = { wordiness?: number; tempo?: number; bounce?: number; push?: number }
+export type FieldHearing = { tempo?: number; bounce?: number; push?: number }
+export type FieldOverride = { wordiness?: number; tempo?: number; bounce?: number; push?: number; hearings?: FieldHearing[] }
 
 const classicFields = new Set<string>(['firstVerse', 'secondVerse', 'thirdVerse', 'chorus', 'finalChorus'])
 
@@ -266,8 +267,8 @@ export function hasSpokenChorus(arrangement: Arrangement, pass: number): boolean
 }
 
 /**
- * Extracts per-field overrides from an Arrangement for a single pass: the first explicit `wordiness` on an instance mapping to that Lyrics field, and the fastest
- * numeric tempo under which that field is sung (so fitted words fit every hearing of the field).
+ * Extracts per-field overrides from an Arrangement for a single pass: the first explicit `wordiness` on an instance mapping to that Lyrics field, the fastest
+ * numeric tempo, the highest bounce/push, and every hearing's `(tempo, bounce, push)` tuple so fitted words fit every hearing of the field.
  */
 export function fieldOverrides(arrangement: Arrangement, pass: number, moodTempo: number): Partial<Record<keyof Lyrics, FieldOverride>> {
   const passOf = iterationsOf(arrangement.instances, arrangement.turns)
@@ -283,18 +284,39 @@ export function fieldOverrides(arrangement: Arrangement, pass: number, moodTempo
     const w = numOf(instance.parameters?.wordiness)
     if (w !== undefined && current.wordiness === undefined) current.wordiness = w
     const b = numOf(instance.parameters?.bounce)
-    if (b !== undefined && current.bounce === undefined) current.bounce = b
+    if (b !== undefined && (current.bounce === undefined || b > current.bounce)) current.bounce = b
     const p = numOf(instance.parameters?.push)
-    if (p !== undefined && current.push === undefined) current.push = p
+    if (p !== undefined && (current.push === undefined || p > current.push)) current.push = p
     const raw = tempi[i]
     const bpm = raw === 'mood' ? moodTempo : raw
     if (typeof bpm === 'number' && (current.tempo === undefined || bpm > current.tempo)) current.tempo = bpm
+    if (typeof bpm === 'number' || b !== undefined || p !== undefined) {
+      const hearing: FieldHearing = {
+        ...(typeof bpm === 'number' ? { tempo: bpm } : {}),
+        ...(b !== undefined ? { bounce: b } : {}),
+        ...(p !== undefined ? { push: p } : {}),
+      }
+      const list = (current.hearings ??= [])
+      if (!list.some((h) => h.tempo === hearing.tempo && h.bounce === hearing.bounce && h.push === hearing.push)) {
+        list.push(hearing)
+      }
+    }
   }
   // drop entries that neither override wordiness/bounce/push nor differ from moodTempo
   for (const field of Object.keys(found) as (keyof Lyrics)[]) {
     const entry = found[field]!
     if (entry.tempo === moodTempo) delete entry.tempo
-    if (entry.wordiness === undefined && entry.tempo === undefined && entry.bounce === undefined && entry.push === undefined) delete found[field]
+    // Only keep per-hearing tuples when hearings differ in bounce or push (otherwise fastest `tempo` alone dominates)
+    if (
+      entry.hearings &&
+      (entry.hearings.length <= 1 ||
+        entry.hearings.every((h) => h.bounce === entry.hearings![0]!.bounce && h.push === entry.hearings![0]!.push))
+    ) {
+      delete entry.hearings
+    }
+    if (entry.wordiness === undefined && entry.tempo === undefined && entry.bounce === undefined && entry.push === undefined && !entry.hearings?.length) {
+      delete found[field]
+    }
   }
   return found
 }
@@ -365,6 +387,18 @@ export function fittingFor(
     ...(wordinessWords(lyrics.verse.wordiness) ? { verse: wordinessWords(lyrics.verse.wordiness) } : {}),
     ...(wordinessWords(lyrics.chorus.wordiness) ? { chorus: wordinessWords(lyrics.chorus.wordiness) } : {}),
   }
+  const strictest = (checks: Array<(line: number, text: string) => Promise<'fits' | 'grace' | 'refused'>>) => {
+    if (checks.length === 1) return checks[0]!
+    return async (line: number, text: string): Promise<'fits' | 'grace' | 'refused'> => {
+      let verdict: 'fits' | 'grace' | 'refused' = 'fits'
+      for (const fn of checks) {
+        const one = await fn(line, text)
+        if (one === 'refused') return 'refused'
+        if (one === 'grace') verdict = 'grace'
+      }
+      return verdict
+    }
+  }
   const fields: NonNullable<Fitting['fields']> = {}
   if (overrides) {
     for (const [field, override] of Object.entries(overrides) as [keyof Lyrics, FieldOverride | undefined][]) {
@@ -372,15 +406,28 @@ export function fittingFor(
       const part: 'verse' | 'chorus' = field === 'chorus' ? 'chorus' : 'verse'
       const bpm = override.tempo ?? tempo
       const wordiness = blendWordiness(lyrics[part].wordiness, override.wordiness)
-      const counts = countsFor(part, bpm, wordiness, override.bounce, override.push)
+      const hearings: FieldHearing[] = override.hearings?.length
+        ? override.hearings
+        : [{ tempo: bpm, bounce: override.bounce, push: override.push }]
+      const allCounts = hearings.map((h) => countsFor(part, h.tempo ?? bpm, wordiness, h.bounce ?? override.bounce, h.push ?? override.push))
+      const counts = allCounts[0]!.map((c, idx) => ({
+        target: Math.min(...allCounts.map((list) => list[idx]!.target)),
+        most: Math.min(...allCounts.map((list) => list[idx]!.most)),
+      }))
       const note = wordinessWords(wordiness)
+      const needsCheck =
+        bpm !== tempo ||
+        override.wordiness !== undefined ||
+        override.bounce !== undefined ||
+        override.push !== undefined ||
+        hearings.length > 1
       fields[field] = {
         counts,
         ...(note ? { say: note } : {}),
-        ...(bpm !== tempo || override.wordiness !== undefined || override.bounce !== undefined || override.push !== undefined
+        ...(needsCheck
           ? {
-              check: checkAt(part, bpm, counts, override.bounce, override.push),
-              checkRelaxed: checkAt(part, bpm, undefined, override.bounce, override.push),
+              check: strictest(hearings.map((h) => checkAt(part, h.tempo ?? bpm, counts, h.bounce ?? override.bounce, h.push ?? override.push))),
+              checkRelaxed: strictest(hearings.map((h) => checkAt(part, h.tempo ?? bpm, undefined, h.bounce ?? override.bounce, h.push ?? override.push))),
             }
           : {}),
       }
