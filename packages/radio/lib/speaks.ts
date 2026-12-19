@@ -668,7 +668,7 @@ export type PlaylistEntry = {
   song: string
   name?: string
   slug?: string
-  arrangement: string
+  arrangement?: string
   seconds: number
 }
 
@@ -697,7 +697,7 @@ export function speakPlaylist(page: string, entries: readonly PlaylistEntry[], u
     ['playlist', `${count}, ${minutes(totalSeconds)}`],
     ...entries.map((item, i): [string, string] => [
       `${i + 1}`,
-      `${item.name ?? `Song ${number(item.song)}`} · ${item.arrangement}`,
+      `${item.name ?? `Song ${number(item.song)}`}${item.arrangement ? ` · ${item.arrangement}` : ''}`,
     ]),
   ]
   const detailsHtml = rows.map(([k, v]) => `<dt>${escaped(k)}</dt><dd>${escaped(v)}</dd>`).join('')
@@ -796,7 +796,7 @@ export function speakMathPlaylist(
     ['sequence', `${seq.name} (${seq.formula})`],
     ...entries.map((item): [string, string] => [
       `#${number(item.song)}`,
-      `${item.name ?? `Song ${number(item.song)}`} · ${item.arrangement}`,
+      `${item.name ?? `Song ${number(item.song)}`}${item.arrangement ? ` · ${item.arrangement}` : ''}`,
     ]),
     ...(hasMore
       ? [['…', 'and more as the sequence continues'] as [string, string]]

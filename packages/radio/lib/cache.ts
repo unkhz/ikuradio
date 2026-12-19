@@ -11,7 +11,7 @@ import { Database } from 'bun:sqlite'
 import { slugOf, type Session } from 'archive'
 import { arrangementName, motifOf, musicianismOf, patternOf } from './speaks.js'
 import { endOf, type Airing } from './tactus.js'
-import type { IntroCheck, PageResult, SongStore } from './store.js'
+import type { IntroCheck, PageResult, SongStore, SongSummary } from './store.js'
 import { frequenciesOf, MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo, type FrequencyTag } from './frequencies.js'
 
 /** The shape of the tables; when it changes, they are dropped and filled again. */
@@ -722,6 +722,26 @@ export class SongCache implements SongStore {
       )
       .all(...vis.values, minSongs) as { slug: string; n: number; name: string }[]
     return rows.map((r) => ({ slug: r.slug, name: r.name, count: r.n }))
+  }
+
+  /** Looks up indexed Song summaries by exact Song IDs. */
+  async bySongs(songs: readonly string[]): Promise<Map<string, SongSummary>> {
+    const unique = [...new Set(songs)]
+    const out = new Map<string, SongSummary>()
+    if (!unique.length) return out
+    const placeholders = unique.map(() => '?').join(', ')
+    const rows = this.db
+      .query(`select song, seconds, name, slug from songs where song in (${placeholders})`)
+      .all(...unique) as { song: string; seconds: number; name: string | null; slug: string | null }[]
+    for (const r of rows) {
+      out.set(r.song, {
+        song: r.song,
+        seconds: Number(r.seconds),
+        ...(r.name ? { name: r.name } : {}),
+        ...(r.slug ? { slug: r.slug } : {}),
+      })
+    }
+    return out
   }
 
   /** Visible Songs belonging to Frequency `slug` (`{ song, seconds }`). */

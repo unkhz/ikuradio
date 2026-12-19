@@ -257,6 +257,13 @@ function runSongStoreContract(name: string, createStore: () => Promise<SongStore
       const cappedFreqs = await store.frequencies(t0, { maxSong: 6n })
       expect(cappedFreqs.some((f) => f.slug === 'tessa')).toBe(false)
       expect((await store.frequencySongs('tessa', t0, { maxSong: 6n })).length).toBe(6)
+
+      // Primary-key batch lookup (`bySongs`) for O(1) playlist & math sequence resolution
+      const found = await store.bySongs(['1', '4', '999', '1'])
+      expect(found.size).toBe(2)
+      expect(found.get('1')).toEqual({ song: '1', seconds: 180, name: 'Song 1', slug: 'song-1' })
+      expect(found.get('4')).toEqual({ song: '4', seconds: 183, name: 'Song 4', slug: 'song-4' })
+      expect(await store.bySongs([])).toEqual(new Map())
     })
   })
 }

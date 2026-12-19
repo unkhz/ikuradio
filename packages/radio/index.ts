@@ -795,6 +795,90 @@ async function page(request: Request, url: URL, show: Show, song?: bigint, fresh
   return new Response(told, { headers })
 }
 
+/**
+ * Loads `PlaylistEntry` summaries for a batch of Song IDs in fast order:
+ * 1. in-memory `cards` LRU
+ * 2. single `SongStore.bySongs` primary-key DB query (~1 ms, zero Archive HTTP calls)
+ * 3. bounded-concurrency Archive `sessionOf` fallback only for unindexed Songs.
+ */
+async function loadPlaylistEntries(
+  ids: readonly string[],
+  { failOnMissing = false }: { failOnMissing?: boolean } = {},
+): Promise<Map<string, PlaylistEntry> | 'missing' | 'unknown'> {
+  const unique = [...new Set(ids)]
+  const loaded = new Map<string, PlaylistEntry>()
+  const uncached: string[] = []
+  for (const song of unique) {
+    const kept = cards.get(song)?.card
+    if (kept) {
+      loaded.set(song, {
+        song,
+        ...(kept.name ? { name: kept.name, slug: slugOf(kept.name) } : {}),
+        arrangement: kept.arrangement,
+        seconds: kept.seconds,
+      })
+    } else {
+      uncached.push(song)
+    }
+  }
+  let toFetch = uncached
+  if (toFetch.length && cache && cached) {
+    try {
+      const fromDb = await cache.bySongs(toFetch)
+      const stillMissing: string[] = []
+      for (const song of toFetch) {
+        const hit = fromDb.get(song)
+        if (hit) {
+          loaded.set(song, {
+            song,
+            ...(hit.name ? { name: hit.name } : {}),
+            ...(hit.slug ? { slug: hit.slug } : {}),
+            seconds: hit.seconds,
+          })
+        } else {
+          stillMissing.push(song)
+        }
+      }
+      toFetch = stillMissing
+    } catch (error) {
+      console.warn(`the cache lookup for playlist entries failed: ${(error as Error).message}`)
+    }
+  }
+  if (toFetch.length) {
+    // Bounded concurrency (4) prevents saturating Cloudflare/Archive origin on cold or unindexed IDs
+    const queue = [...toFetch]
+    let abort: 'missing' | 'unknown' | undefined
+    const worker = async () => {
+      while (!abort) {
+        const song = queue.shift()
+        if (song === undefined) return
+        const got = await sessionOf(song)
+        if (got === 'unknown') {
+          abort = 'unknown'
+          return
+        }
+        if (got === 'missing') {
+          if (failOnMissing) {
+            abort = 'missing'
+            return
+          }
+          continue
+        }
+        const card = cardOf(got.found)
+        loaded.set(song, {
+          song,
+          ...(card.name ? { name: card.name, slug: slugOf(card.name) } : {}),
+          arrangement: card.arrangement,
+          seconds: card.seconds,
+        })
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, toFetch.length) }, worker))
+    if (abort) return abort
+  }
+  return loaded
+}
+
 /** Resolves a base36 playlist slug into aired/revealed Songs, or 'missing' / 'unknown'. Nothing from the future is ever exposed. */
 async function resolvePlaylist(
   slug: string,
@@ -808,31 +892,9 @@ async function resolvePlaylist(
   for (const song of ids) {
     if (!isSongRevealed(show, song, url, nowMs, overrideDay)) return 'missing'
   }
-  const unique = [...new Set(ids)]
-  const loaded = new Map<string, Card>()
-  const missing: string[] = []
-  for (const song of unique) {
-    const kept = cards.get(song)?.card
-    if (kept) loaded.set(song, kept)
-    else missing.push(song)
-  }
-  if (missing.length) {
-    const fetched = await Promise.all(missing.map(async (song) => [song, await sessionOf(song)] as const))
-    for (const [song, got] of fetched) {
-      if (got === 'unknown') return 'unknown'
-      if (got === 'missing') return 'missing'
-      loaded.set(song, cardOf(got.found))
-    }
-  }
-  const entries: PlaylistEntry[] = ids.map((song) => {
-    const card = loaded.get(song)!
-    return {
-      song,
-      ...(card.name ? { name: card.name, slug: slugOf(card.name) } : {}),
-      arrangement: card.arrangement,
-      seconds: card.seconds,
-    }
-  })
+  const loaded = await loadPlaylistEntries(ids, { failOnMissing: true })
+  if (loaded === 'unknown' || loaded === 'missing') return loaded
+  const entries: PlaylistEntry[] = ids.map((song) => loaded.get(song)!)
   return { entries }
 }
 
@@ -911,31 +973,15 @@ async function resolveMathPlaylist(
     }
     probed += batch.ids.length
     const ids = batch.ids.map((id) => id.toString())
-    const loaded = new Map<string, Card>()
-    const toFetch: string[] = []
-    for (const song of ids) {
-      const kept = cards.get(song)?.card
-      if (kept) loaded.set(song, kept)
-      else toFetch.push(song)
-    }
-    if (toFetch.length) {
-      const fetched = await Promise.all(toFetch.map(async (song) => [song, await sessionOf(song)] as const))
-      for (const [song, got] of fetched) {
-        if (got === 'unknown') return 'unknown'
-        if (got !== 'missing') loaded.set(song, cardOf(got.found))
-      }
-    }
+    const loaded = await loadPlaylistEntries(ids)
+    if (loaded === 'unknown') return 'unknown'
+    if (loaded === 'missing') return 'unknown'
     for (let i = 0; i < ids.length; i++) {
       const song = ids[i]!
       cursor = batch.ids[i]!
-      const card = loaded.get(song)
-      if (!card) continue
-      entries.push({
-        song,
-        ...(card.name ? { name: card.name, slug: slugOf(card.name) } : {}),
-        arrangement: card.arrangement,
-        seconds: card.seconds,
-      })
+      const entry = loaded.get(song)
+      if (!entry) continue
+      entries.push(entry)
     }
     if (!batch.hasMore) {
       reachedEnd = true

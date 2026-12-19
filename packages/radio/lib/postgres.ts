@@ -16,6 +16,7 @@ import {
   type IntroCheck,
   type PageResult,
   type SongStore,
+  type SongSummary,
 } from './store.js'
 import { MIN_FREQUENCY_SONGS, type FrequencyCandidate, type FrequencyInfo } from './frequencies.js'
 
@@ -473,6 +474,26 @@ export class PostgresSongStore implements SongStore {
       params,
     )) as { slug: string; n: number; name: string }[]
     return rows.map((r) => ({ slug: r.slug, name: r.name, count: Number(r.n) }))
+  }
+
+  async bySongs(songs: readonly string[]): Promise<Map<string, SongSummary>> {
+    const unique = [...new Set(songs)]
+    const out = new Map<string, SongSummary>()
+    if (!unique.length) return out
+    const placeholders = unique.map((_, i) => `$${i + 2}`).join(', ')
+    const rows = (await this.sql.unsafe(
+      `select song, seconds, name, slug from radio_songs where show = $1 and song in (${placeholders})`,
+      [this.show, ...unique],
+    )) as { song: string; seconds: number; name: string | null; slug: string | null }[]
+    for (const r of rows) {
+      out.set(r.song, {
+        song: r.song,
+        seconds: Number(r.seconds),
+        ...(r.name ? { name: r.name } : {}),
+        ...(r.slug ? { slug: r.slug } : {}),
+      })
+    }
+    return out
   }
 
   async frequencySongs(slug: string, now = Date.now(), scope?: CacheScope): Promise<FrequencyCandidate[]> {

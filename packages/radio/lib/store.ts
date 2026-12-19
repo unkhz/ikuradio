@@ -22,6 +22,14 @@ export type PageResult = {
   songs: { song: string; begins: number; seconds: number; on: boolean; mood: string[]; name?: string; slug?: string }[]
 }
 
+/** Indexed summary for fast O(1) playlist and mathematical sequence resolution without Archive HTTP fetches. */
+export type SongSummary = {
+  song: string
+  seconds: number
+  name?: string
+  slug?: string
+}
+
 /** Async contract implemented by both SQLite (`SongCache`) and PostgreSQL (`PostgresSongStore`). */
 export interface SongStore {
   prepare(): Promise<void>
@@ -33,6 +41,8 @@ export interface SongStore {
   archiveVersion(): Promise<string | undefined>
   setArchiveVersion(version: string): Promise<void>
   newest(limit: number): Promise<string[]>
+  /** Looks up indexed Song summaries by exact Song IDs using the primary key index. */
+  bySongs(songs: readonly string[]): Promise<Map<string, SongSummary>>
   renamed(
     worn: ReadonlySet<string> | Readonly<Record<string, string>>,
     session: (song: string) => Promise<Session | undefined>,
