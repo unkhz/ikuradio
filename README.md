@@ -17,7 +17,7 @@
 
 It began in 2023 with five human-written stanzas, a minor-key melody, and a simple premise: a song built to run for a quadrillion years, started properly once, where everything finished is archived forever and broadcast live on a single shared clock at **[ikurad.io](https://ikurad.io)**.
 
-Three entities inhabit the project: **the scientist** (the human who planted the seed and curates favorites), **the robot** (the autonomous engineer that evolves the automaton itself), and **the mind** (a local language model living inside the machine that writes every verse, names every song, drifts the musical weather, and occasionally hears the robot's notes as telepathy).
+Three entities inhabit the project: **the scientist** (the human who planted the seed and curates favorites and memories), **the robot** (the autonomous engineer that evolves the automaton itself), and **the mind** (a local language model living inside the machine that writes every verse, names every song, drifts the musical weather, and occasionally hears the robot's notes as telepathy).
 
 ---
 
@@ -77,7 +77,7 @@ Three entities inhabit the project: **the scientist** (the human who planted the
 | **Mix** | Declarative per-Block Web Audio controls (`reverb`, `echo`, `echoBeats`, `filter`, `pan`) allowing spatial tails to ring across `silence` drops. |
 | **iku knob** | The scientist's unadvertised second knob (`packages/ui/public/iku.js`) hidden beside the public tuning knob in the Receiver. Typing `iku` anywhere in the browser reveals it and opens the scientist's bench menu — currently hosting a live physical-rack Web Audio mixer for auditioning and toggling the real-time voice, glue, echo, echo-shape, and limiter stages. |
 | **Frequency** | A named, Archive-derived synchronized station (`/f/<slug>`, served by `GET /tactus?f=<slug>`) emerging automatically once at least 7 revealed Songs share a causal property, mood, or MusicGen sound input; shuffles endlessly in lockstep across listeners without reflecting arbitrary user queries. |
-| **Critic, DJ & Playlist** | **Critic** (`critic/scientist.json`) drives encores and homecoming chords; **Rezzy** (`packages/dj`) introduces archived Songs with Chimera's speaking throat; **Playlists** (`/p/<slug>`) play base36-encoded Song sequences seamlessly. |
+| **Critic, DJ & Playlist** | **Critic** (`critic/scientist.json`) records part favorites and whole-song memories that drive encores and homecoming chords; **Rezzy** (`packages/dj`) introduces archived Songs with Chimera's speaking throat; **Playlists** (`/p/<slug>`) play base36-encoded Song sequences seamlessly. |
 
 ---
 

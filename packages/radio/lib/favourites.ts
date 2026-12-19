@@ -1,25 +1,67 @@
 // The encore's first setup, Favourites (plan "Encores"): the critic's
-// favourites, rotated. The critic's file is hand-written and the scientist's;
-// the Radio only reads it. A favourite is a Song, `1`, or a section of one,
-// `"45:3"`, and an encore plays the Song: a section counts as its Song.
+// favourites and memories, rotated. The critic's file is hand-written and
+// the scientist's; the Radio only reads it.
+// - `favorites`: part-keyed Songs (`1`) or sections (`"45:3"`) marking a
+//   memorable part; an encore plays the Song (a section counts as its Song).
+// - `memories`: qualification-keyed Songs (e.g. `{ no_one_cared: [12345] }`)
+//   classifying whole Songs for encores and future features.
 
-/** A critic's file, as the Studio reads it. */
-export type Critic = { favorites?: Partial<Record<string, (number | string)[]>> }
+/** A critic's file, as the Radio reads it. */
+export type Critic = {
+  favorites?: Partial<Record<string, (number | string)[]>>
+  memories?: Partial<Record<string, (number | string)[]>>
+}
 
-/** The order the three lists are flattened into: the song's own, verse before chorus before bridge. */
-const parts = ['verse', 'chorus', 'bridge']
+/** Canonical part order flattened first; any other favorite parts follow in file order. */
+const coreParts = ['verse', 'chorus', 'bridge']
 
-/** The Songs a critic names, each once, in the order the lists give them; anything unreadable is left out. */
+function parseSongId(entry: number | string): string | undefined {
+  const match = /^(\d{1,400})(?::\d+)?$/.exec(String(entry).trim())
+  return match ? `${BigInt(match[1]!)}` : undefined
+}
+
+function listEntries(entries: unknown): string[] {
+  if (!Array.isArray(entries)) return []
+  const songs: string[] = []
+  for (const entry of entries) {
+    const id = parseSongId(entry as number | string)
+    if (id) songs.push(id)
+  }
+  return songs
+}
+
+/**
+ * The critic's per-qualification song memories, normalized to deduplicated Song IDs.
+ * Unreadable entries and empty/non-array lists are omitted.
+ */
+export function memoriesOf(critic: Critic | undefined): Record<string, string[]> {
+  const memories = critic?.memories
+  if (!memories || typeof memories !== 'object') return {}
+  const out: Record<string, string[]> = {}
+  for (const [qualification, listed] of Object.entries(memories)) {
+    const songs = [...new Set(listEntries(listed))]
+    if (songs.length > 0) out[qualification] = songs
+  }
+  return out
+}
+
+/**
+ * The Songs a critic names across all `favorites` parts and `memories` qualifications,
+ * each once, in order (`verse`, `chorus`, `bridge`, other favorite parts, then memories);
+ * anything unreadable is left out.
+ */
 export function favouriteSongs(critic: Critic | undefined): string[] {
-  const named = parts.flatMap((part) => {
-    const listed = critic?.favorites?.[part]
-    return Array.isArray(listed) ? listed : []
-  })
-  const songs = named.flatMap((favourite) => {
-    const match = /^(\d{1,400})(?::\d+)?$/.exec(String(favourite).trim())
-    return match ? [`${BigInt(match[1]!)}`] : []
-  })
-  return [...new Set(songs)]
+  const favorites = critic?.favorites
+  const extraParts =
+    favorites && typeof favorites === 'object'
+      ? Object.keys(favorites).filter((part) => !coreParts.includes(part))
+      : []
+  const favoriteIds = [...coreParts, ...extraParts].flatMap((part) => listEntries(favorites?.[part]))
+  const memoryIds =
+    critic?.memories && typeof critic.memories === 'object'
+      ? Object.values(critic.memories).flatMap((listed) => listEntries(listed))
+      : []
+  return [...new Set([...favoriteIds, ...memoryIds])]
 }
 
 /**

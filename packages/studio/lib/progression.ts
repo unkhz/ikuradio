@@ -18,8 +18,15 @@ import { archiveAddress, paths, type Session } from 'archive'
 
 export type Part = string
 
-/** A critic's file: under each part, its favourite Songs, or Songs' sections, `"45:3"`. */
-export type Critic = { favorites: Partial<Record<Part, (number | string)[]>> }
+/**
+ * A critic's file:
+ * - `favorites`: under each part, memorable Songs or sections (`"45:3"`), used for part chord homecoming and encores.
+ * - `memories`: open-ended per-Song qualifications (e.g. `{ no_one_cared: [12345] }`), kept separate from part favourites.
+ */
+export type Critic = {
+  favorites?: Partial<Record<Part, (number | string)[]>>
+  memories?: Partial<Record<string, (number | string)[]>>
+}
 
 /** What a section's chords were chosen by, as the Session keeps it: the Setting, the roots a known one took, or why a homecoming roamed. */
 export type UsedProgression = Progression & {

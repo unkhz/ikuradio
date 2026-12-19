@@ -37,6 +37,15 @@ describe('favouritesOf', () => {
     expect(favouritesOf(critic, 'verse')).toEqual([])
     expect(favouritesOf(undefined, 'verse')).toEqual([])
   })
+
+  it('keeps whole-song memories separate from part-level homecoming favourites', () => {
+    const critic: Critic = {
+      favorites: { chorus: [1] },
+      memories: { no_one_cared: [12345], simularity_appeared: [6777] },
+    }
+    expect(favouritesOf(critic, 'chorus')).toEqual([{ song: '1', name: '1' }])
+    expect(favouritesOf({ memories: { no_one_cared: [12345] } }, 'verse')).toEqual([])
+  })
 })
 
 describe('chordsIn', () => {
