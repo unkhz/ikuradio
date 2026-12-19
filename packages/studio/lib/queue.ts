@@ -333,6 +333,7 @@ export function normalizeSpec(spec: QueuedSongSpec): QueuedSongSpec {
   if (spec.breath !== undefined) out.breath = spec.breath
   if (spec.rate !== undefined) out.rate = spec.rate
   if (spec.ceiling !== undefined) out.ceiling = Math.round(spec.ceiling * 1000) / 1000
+  if (spec.scene !== undefined) out.scene = spec.scene.trim()
   for (const axis of axisKeys) {
     if (spec[axis] !== undefined) out[axis] = Math.round(spec[axis]! * 1000) / 1000
   }
@@ -418,6 +419,7 @@ export function describeQueued(entry: QueuedSong): string {
     bits.push(`perspectives=${entry.perspectives.length ? entry.perspectives.join(',') : 'none'}`)
   }
   if (entry.choir !== undefined) bits.push(`choir=${entry.choir}`)
+  if (entry.scene) bits.push(`scene=${entry.scene}`)
   if (entry.singers?.length) bits.push(`singers=${entry.singers.join(',')}`)
   if (entry.lead) bits.push(`lead=${entry.lead}`)
   if (entry.breath) bits.push(`breath=${entry.breath}`)

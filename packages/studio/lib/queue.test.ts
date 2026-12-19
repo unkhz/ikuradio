@@ -36,9 +36,20 @@ describe('manual production SongQueue', () => {
         lead: 'female',
         breath: 'soft',
         rate: 5.5,
+        scene: 'starburst',
         note: 'test ascent',
       }),
     ).toBeUndefined()
+    expect(refuseQueuedSpec({ scene: 'Bad Scene!' })).toContain('scene')
+
+    const { dir, queue } = tempQueue()
+    try {
+      const pushed = await queue.push({ arrangement: 'the-ascent', scene: 'starburst' })
+      expect(pushed.scene).toBe('starburst')
+      expect(describeQueued(pushed)).toContain('scene=starburst')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
 
     expect(refuseQueuedSpec({ unknownField: 1 })).toContain('unknown queued Song property')
     expect(refuseQueuedSpec({ id: 'injected', attempts: 9 })).toContain('unknown queued Song property')
