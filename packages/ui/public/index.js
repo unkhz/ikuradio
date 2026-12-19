@@ -26,6 +26,35 @@ const withReveal = (path) => {
 // from playing beds. Clean low-RTT samples refine `targetOffset`, and the
 // active `offset` snaps to `targetOffset` only between Songs.
 const here = () => performance.timeOrigin + performance.now()
+
+/**
+ * Computes the next `/pulse` wait delay (ms) for a forever `/m/<slug>` playlist
+ * waiting on a future milestone Song, using exponential backoff with ±20% jitter
+ * so even billions of open tabs waiting a trillion years cannot DDoS the Radio:
+ * - Starts at 15s, doubling each empty check (15s → 30s → 1m → 2m → …).
+ * - Caps at 1h normally, or 6h when the target Song is >= 100 Songs away; tightens
+ *   back to 30s max once within 2 Songs so imminent milestones begin promptly.
+ */
+function foreverBackoffMs({ attempt = 0, waitingSong, revealed, random = Math.random } = {}) {
+  const baseMs = 15_000
+  let maxMs = 60 * 60_000
+  if (
+    waitingSong !== undefined &&
+    revealed !== undefined &&
+    /^\d+$/.test(String(waitingSong)) &&
+    /^\d+$/.test(String(revealed))
+  ) {
+    const gap = BigInt(waitingSong) - BigInt(revealed)
+    if (gap <= 0n) return 1000
+    if (gap <= 2n) maxMs = 30_000
+    else if (gap >= 100n) maxMs = 6 * 60 * 60_000
+  }
+  const exp = Math.min(20, Math.max(0, Math.floor(attempt)))
+  const raw = Math.min(maxMs, baseMs * 2 ** exp)
+  const jitter = 0.8 + Math.min(1, Math.max(0, random())) * 0.4
+  return Math.max(1000, Math.round(raw * jitter))
+}
+
 function createClock({ maxCleanRtt = 1500, maxSampleAge = 10 * 60_000, staleRtt = 500 } = {}) {
   let offset = 0
   let targetOffset = 0
@@ -3764,6 +3793,8 @@ let listening
 const loops = []
 const loopSpecs = []
 let generation = 0
+let futureWaitTimer
+let futureWaitCleanup
 function every(ms, then) {
   const spec = { ms, then, lastAt: Date.now() }
   loopSpecs.push(spec)
@@ -3779,6 +3810,12 @@ function every(ms, then) {
 function stopListening({ keep } = {}) {
   for (const loop of loops.splice(0)) clearInterval(loop)
   loopSpecs.length = 0
+  clearTimeout(futureWaitTimer)
+  futureWaitTimer = undefined
+  if (futureWaitCleanup) {
+    futureWaitCleanup()
+    futureWaitCleanup = undefined
+  }
   mediaPlayer?.setSkipHandlers({ next: null, prev: null })
   mediaPlayer?.setPositionState(null)
   generation++
@@ -4407,7 +4444,10 @@ async function listenPlaylist(output, audioContext) {
   let nextAfter = loaded.nextAfter
   let waitingSong = loaded.nextSong
   let waitingForFuture = false
+  let futureWaitAttempt = 0
   let lastFuturePollAt = 0
+  let pageFetchFailures = 0
+  let nextPageFetchAt = 0
   let fetchingMore
   const resolvedTarget = {
     kind: target.kind,
@@ -4418,8 +4458,32 @@ async function listenPlaylist(output, audioContext) {
   playlist = { ...resolvedTarget, items, hasMore, ...(nextAfter ? { nextAfter } : {}), at: 0 }
   tellReplay()
 
-  const showWaitingForFuture = () => {
+  const clearFutureWaitTimer = () => {
+    clearTimeout(futureWaitTimer)
+    futureWaitTimer = undefined
+  }
+
+  const currentRevealed = () => (calendarMode ? calendarInfo?.revealed : liveRevealedSong)
+
+  const scheduleFuturePoll = () => {
+    clearFutureWaitTimer()
+    if (!forever || !waitingForFuture || mine !== generation) return
+    const delay = foreverBackoffMs({
+      attempt: futureWaitAttempt,
+      waitingSong,
+      revealed: currentRevealed(),
+    })
+    futureWaitTimer = setTimeout(() => {
+      futureWaitTimer = undefined
+      if (mine !== generation || !waitingForFuture) return
+      void pollPulseForFuture()
+    }, delay)
+  }
+
+  const showWaitingForFuture = ({ resetBackoff = true } = {}) => {
+    const wasWaiting = waitingForFuture
     waitingForFuture = true
+    if (resetBackoff && !wasWaiting) futureWaitAttempt = 0
     playlist.waitingSong = waitingSong
     loadingEnds()
     bridgeEnds()
@@ -4444,15 +4508,28 @@ async function listenPlaylist(output, audioContext) {
       })
       document.getElementById('status').replaceChildren(label, liveBtn)
     }
+    if (!wasWaiting) scheduleFuturePoll()
   }
 
   const fetchNextMathPage = (cursor, { fromFuturePoll = false } = {}) => {
     if (!forever || fetchingMore) return
+    if (!fromFuturePoll && Date.now() < nextPageFetchAt) return
     if (fromFuturePoll) lastFuturePollAt = Date.now()
     fetchingMore = fetch(withReveal(playlistJsonUrlOf(resolvedTarget, cursor)), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : undefined))
       .then((data) => {
-        if (mine !== generation || !data) return
+        if (mine !== generation) return
+        if (!data) {
+          pageFetchFailures++
+          nextPageFetchAt = Date.now() + Math.min(60_000, 5_000 * 2 ** Math.min(4, pageFetchFailures - 1))
+          if (fromFuturePoll && waitingForFuture) {
+            futureWaitAttempt++
+            scheduleFuturePoll()
+          }
+          return
+        }
+        pageFetchFailures = 0
+        nextPageFetchAt = 0
         const more = Array.isArray(data.songs) ? data.songs : []
         if (more.length) items.push(...more)
         hasMore = Boolean(data.hasMore) && Boolean(data.nextAfter) && data.nextAfter !== cursor
@@ -4463,20 +4540,59 @@ async function listenPlaylist(output, audioContext) {
         playlist.nextAfter = nextAfter
         if (waitingForFuture) {
           if (more.length > 0) {
+            clearFutureWaitTimer()
             waitingForFuture = false
+            futureWaitAttempt = 0
             playlist.waitingSong = undefined
             prepareSlot(current, Infinity)
-          } else if (waitingSong !== prevWaiting) {
-            showWaitingForFuture()
+          } else {
+            if (waitingSong !== prevWaiting) showWaitingForFuture({ resetBackoff: false })
+            futureWaitAttempt++
+            scheduleFuturePoll()
           }
         }
       })
       .catch(() => {
-        // retry on a later beat
+        if (mine !== generation) return
+        pageFetchFailures++
+        nextPageFetchAt = Date.now() + Math.min(60_000, 5_000 * 2 ** Math.min(4, pageFetchFailures - 1))
+        if (fromFuturePoll && waitingForFuture) {
+          futureWaitAttempt++
+          scheduleFuturePoll()
+        }
       })
       .finally(() => {
         fetchingMore = undefined
       })
+  }
+
+  const pollPulseForFuture = async () => {
+    if (!forever || !waitingForFuture || fetchingMore || mine !== generation) return
+    lastFuturePollAt = Date.now()
+    try {
+      const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(10_000) : undefined
+      const response = await fetch(withReveal(`${radio}/pulse`), { cache: 'no-store', ...(signal ? { signal } : {}) })
+      if (mine !== generation || !waitingForFuture) return
+      if (response.ok) {
+        const pulse = await response.json()
+        if (mine !== generation || !waitingForFuture) return
+        if (pulse?.revealed !== undefined) {
+          if (calendarMode && calendarInfo) calendarInfo.revealed = pulse.revealed
+          else if (!calendarMode) liveRevealedSong = pulse.revealed
+        }
+        const revealedRaw = pulse?.revealed ?? currentRevealed()
+        const hasRevealed = revealedRaw !== undefined && /^\d+$/.test(String(revealedRaw))
+        if (!waitingSong || (hasRevealed && BigInt(revealedRaw) >= BigInt(waitingSong))) {
+          fetchNextMathPage(nextAfter ?? '0', { fromFuturePoll: true })
+          return
+        }
+      }
+    } catch {
+      // transient outage: back off exponentially and try again later
+    }
+    if (mine !== generation || !waitingForFuture) return
+    futureWaitAttempt++
+    scheduleFuturePoll()
   }
 
   const maybeFetchMore = (nearIdx) => {
@@ -4486,15 +4602,25 @@ async function listenPlaylist(output, audioContext) {
   }
 
   const checkForFutureSongs = () => {
-    if (!forever || hasMore || fetchingMore) return
-    if (!waitingForFuture && current < items.length - 2) return
-    const revealedRaw = calendarMode ? calendarInfo?.revealed : liveRevealedSong
+    if (!forever || hasMore || fetchingMore || waitingForFuture) return
+    if (current < items.length - 2) return
+    const revealedRaw = currentRevealed()
     const hasRevealed = revealedRaw !== undefined && /^\d+$/.test(String(revealedRaw))
-    const shouldFetch =
-      waitingSong && hasRevealed
-        ? BigInt(revealedRaw) >= BigInt(waitingSong)
-        : Date.now() - lastFuturePollAt >= 30_000
-    if (shouldFetch) fetchNextMathPage(nextAfter ?? '0', { fromFuturePoll: true })
+    if (waitingSong && hasRevealed && BigInt(revealedRaw) >= BigInt(waitingSong)) {
+      fetchNextMathPage(nextAfter ?? '0', { fromFuturePoll: true })
+    }
+  }
+
+  if (forever) {
+    const onVisible = () => {
+      if (mine !== generation || document.hidden || !waitingForFuture || fetchingMore) return
+      if (Date.now() - lastFuturePollAt < 15_000) return
+      clearFutureWaitTimer()
+      futureWaitAttempt = 0
+      void pollPulseForFuture()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    futureWaitCleanup = () => document.removeEventListener('visibilitychange', onVisible)
   }
 
   // monotonic slot index `idx`; forever (`/m/`) playlists never wrap around and never repeat
@@ -4611,7 +4737,9 @@ async function listenPlaylist(output, audioContext) {
       maybeFetchMore(targetIdx)
       return
     }
+    clearFutureWaitTimer()
     waitingForFuture = false
+    futureWaitAttempt = 0
     playlist.waitingSong = undefined
     stopAllSounds(audioContext)
     bridgeEnds()
@@ -4644,6 +4772,9 @@ async function listenPlaylist(output, audioContext) {
   if (!mediaPlayer) mediaMod.then(() => { if (mine === generation) mediaPlayer?.setSkipHandlers(skipHandlers) })
   if (!capturing) {
     every(5000, () => {
+      // While waiting for a future milestone Song, the jittered exponential-backoff `/pulse`
+      // loop owns Radio checks so billions of waiting tabs never hammer `/tactus` every 5s.
+      if (waitingForFuture) return
       askRadio()
         .then(() => {
           if (mine === generation && forever) checkForFutureSongs()
@@ -4716,7 +4847,6 @@ async function listenPlaylist(output, audioContext) {
       if (forever && !hasMore && !fetchingMore && current + 1 >= items.length) {
         current = items.length
         showWaitingForFuture()
-        checkForFutureSongs()
         break
       }
       // finite playlist: advance within pass, loop if autoplayOn, or offer end-of-playlist CTAs
