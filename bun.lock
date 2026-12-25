@@ -96,7 +96,7 @@
       "dependencies": {
         "melody": "workspace:*",
         "song": "workspace:*",
-        "typebox": "1.4.10",
+        "typebox": "1.4.12",
         "vocals": "workspace:*",
       },
       "devDependencies": {
@@ -242,7 +242,7 @@
 
     "tools": ["tools@workspace:packages/tools"],
 
-    "typebox": ["typebox@1.4.10", "", {}, "sha512-J4vXsQP+0BgbTD/VXngh2nNvCYDoOUmxX86q3f3CMXDns2O5P5HNezEspzwH3pBztHDy6rFQb6X6FqoXsZocqA=="],
+    "typebox": ["typebox@1.4.12", "", {}, "sha512-zHVc+dPJxfHkGwU5A04vR4cVxp2VYfsKGoio2ULDfQqj3/gFqk+ywQC2LGwF9r3IRdjxdb8irqf5KT2p3vOcWA=="],
 
     "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
