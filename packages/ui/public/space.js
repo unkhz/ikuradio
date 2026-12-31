@@ -1,7 +1,7 @@
 // Space, as the receiver hears it: what lies around a lost radio adrift
 // online, powered by the shared multi-pass WebGL engine (`/shaders.js`).
 //
-// Each Song tunes to one of twenty-four cosmic scenes, a deterministic camera
+// Each Song tunes to one of thirty cosmic scenes, a deterministic camera
 // zoom & position within it, and a place in deep space by its number alone.
 // Most Songs frame intimate close-ups or dramatic medium views; pulling all the
 // way out to see the whole phenomenon suspended in deep starlight is rare (~10%).
@@ -35,6 +35,12 @@ const scenes = [
   'quasar',
   'comet',
   'starburst',
+  'aurora',
+  'eclipse',
+  'wormhole',
+  'crabshell',
+  'transit',
+  'orrery',
 ]
 
 const sceneFragment = `
@@ -856,6 +862,289 @@ vec4 starburst(vec2 p, float t) {
   return vec4(col, energy);
 }
 
+// =========================================================================
+// POST-10K NEW YEAR'S 6 SCENES (24..29)
+// =========================================================================
+
+// 24. AURORA: Planetary aurora borealis curtains seen from high orbit over a curved dark limb
+vec4 aurora(vec2 p, float t) {
+  vec2 limbCenter = vec2(0.0, -2.05);
+  float limbRadius = 1.68;
+  float distToLimb = length(p - limbCenter) - limbRadius;
+  // Dark planet disk occludes background stars cleanly
+  gCover = smoothstep(-0.015, 0.025, distToLimb);
+
+  // Luminous pale cyan-blue orbital airglow hugging the curved horizon
+  float airglow = exp(-max(distToLimb, 0.0) * 12.0) * step(-0.01, distToLimb) * 0.65;
+  float rimSharp = exp(-abs(distToLimb) * 45.0) * 0.92;
+
+  // Tall, dramatic undulating vertical aurora curtains sweeping high across the upper sky
+  float alt = max(distToLimb, 0.0);
+  float lon = atan(p.x - limbCenter.x, p.y - limbCenter.y);
+  vec3 col = vec3(0.14, 0.62, 1.0) * airglow + vec3(0.48, 0.98, 1.0) * rimSharp;
+  float energy = airglow * 0.65 + rimSharp * 0.8;
+
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float phase = fi * 1.65 + u_seed * 6.2832;
+    float sway = sin(lon * (4.6 + fi * 1.5) + t * (0.14 + fi * 0.03) + phase) * 0.16
+               + cos(lon * (9.5 - fi * 1.2) - t * 0.09 + phase * 1.3) * 0.075;
+    float baseAlt = 0.04 + fi * 0.11 + sway;
+    float h = alt - baseAlt;
+    float vertEnv = smoothstep(-0.04, 0.06, h) * exp(-max(h, 0.0) * (1.35 + fi * 0.25));
+    // Bold vertical geomagnetic rays legible through the 6px dot-matrix grid
+    float ray = 0.52 + 0.48 * sin(lon * (26.0 + fi * 9.0) + fbm4(vec2(lon * 5.0 + t * 0.08, alt * 2.4 + fi)) * 5.2);
+    float fold = smoothstep(0.22, 0.78, fbm4(vec2(lon * 3.8 + fi * 2.1 - t * 0.04, h * 1.8 + u_seed * 4.0)));
+    float ribbon = vertEnv * fold * (0.65 + 0.60 * ray) * smoothstep(-0.01, 0.02, distToLimb);
+
+    vec3 lowGreen = vec3(0.10, 1.0, 0.52);
+    vec3 midTeal = vec3(0.08, 0.94, 1.0);
+    vec3 highViolet = vec3(0.92, 0.24, 1.0);
+    vec3 c = mix(lowGreen, midTeal, smoothstep(0.10, 0.48, h));
+    c = mix(c, highViolet, smoothstep(0.42, 0.95, h));
+    float w = 0.95 - fi * 0.12;
+    col += c * ribbon * w * 1.55;
+    energy += ribbon * w * 1.15;
+  }
+
+  float planetSheen = (1.0 - gCover) * exp(-abs(distToLimb) * 8.0) * 0.22;
+  col += vec3(0.08, 0.38, 0.52) * planetSheen;
+  return vec4(col, clamp(energy, 0.0, 1.0));
+}
+
+// 25. ECLIPSE: Total solar eclipse with dipole streamers, ruby prominences & diamond-ring flare
+vec4 eclipse(vec2 p, float t) {
+  // Subtle upper-right offset keeps the blazing corona ring & diamond flare clear of center UI
+  vec2 c = p - vec2(0.22, 0.20);
+  float tilt = -0.35 + (u_seed - 0.5) * 0.45;
+  vec2 q = turn(tilt) * c;
+  float r = length(c);
+  float moonR = 0.40;
+  gCover = smoothstep(moonR - 0.012, moonR + 0.012, r);
+  float outMask = smoothstep(moonR - 0.01, moonR + 0.02, r);
+
+  float ang = atan(q.y, q.x);
+  // Sweeping dipole coronal streamers along the solar equator + polar plumes
+  float eqBand = exp(-abs(sin(ang)) * 2.1);
+  float polarPlumes = pow(abs(sin(ang)), 3.6) * (0.52 + 0.48 * sin(ang * 22.0 + fbm4(vec2(ang * 4.5, r * 2.8)) * 2.8));
+  float streamerNoise = fbm(vec2(cos(ang) * 2.0 + sin(ang) * 1.5, r * 2.4 - t * 0.025) + u_seed * 5.0);
+  float coronaOuter = exp(-(r - moonR) * (1.45 - 0.72 * eqBand)) * outMask * (0.68 + 0.70 * streamerNoise) * (0.52 + 1.05 * eqBand);
+  float coronaInner = exp(-(r - moonR) * 10.5) * outMask * 1.95;
+  float polarGlow = exp(-(r - moonR) * 2.8) * outMask * polarPlumes * 0.72;
+
+  // Fiery ruby-rose solar prominences arching along the dark limb
+  float promAng1 = 2.15 + (u_seed - 0.5) * 0.4;
+  float promAng2 = -1.65 + (u_seed - 0.5) * 0.4;
+  float dA1 = abs(atan(sin(ang - promAng1), cos(ang - promAng1)));
+  float dA2 = abs(atan(sin(ang - promAng2), cos(ang - promAng2)));
+  float prom1 = exp(-dA1 * 11.0) * exp(-max(r - moonR, 0.0) * 18.0) * outMask * (0.75 + 0.4 * noise(vec2(ang * 16.0, r * 14.0)));
+  float prom2 = exp(-dA2 * 13.0) * exp(-max(r - moonR, 0.0) * 20.0) * outMask;
+
+  // Dazzling warm-gold diamond-ring flare perched on the upper-right lunar limb
+  float ringAng = 0.58 + (u_seed - 0.5) * 0.35;
+  vec2 jewelPos = vec2(cos(ringAng), sin(ringAng)) * (moonR + 0.01);
+  vec2 jd = c - jewelPos;
+  float jr = length(jd);
+  float pulse = 0.92 + 0.08 * sin(t * 0.85 + u_seed * 6.0);
+  float diamond = (exp(-jr * 20.0) * 1.95 + exp(-jr * 5.8) * 0.85 + webbSpike(jd, 0.48, 56.0) * 1.45) * pulse;
+
+  vec3 col = vec3(0.54, 0.74, 1.0) * coronaOuter * 1.25
+           + vec3(0.76, 0.88, 1.0) * polarGlow * 1.15
+           + vec3(1.0, 0.92, 0.78) * coronaInner
+           + vec3(1.0, 0.16, 0.42) * (prom1 * 1.85 + prom2 * 1.45)
+           + vec3(1.0, 0.88, 0.62) * diamond;
+  col *= smoothstep(moonR - 0.008, moonR + 0.008, r);
+  col += vec3(1.0, 0.96, 0.84) * exp(-jr * 22.0) * 1.45 * pulse;
+
+  float energy = clamp(coronaOuter + coronaInner + polarGlow + prom1 + prom2 + diamond, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 26. WORMHOLE: Relativistic Einstein-ring throat revealing a warmer alien nebula within
+vec4 wormhole(vec2 p, float t) {
+  // Subtle upper-left offset frames the luminous Einstein throat & warm alien interior beside the mascot
+  vec2 c = p - vec2(-0.22, 0.18);
+  float r = length(c);
+  float ang = atan(c.y, c.x);
+  float throatR = 0.44;
+
+  // Gravitational lensing funnel pulling glowing concentric cyan/amber starlight arcs around the throat
+  float warp = 0.22 / (abs(r - throatR) + 0.09);
+  float swirlAng = ang + warp * 0.62 - t * 0.06;
+  vec2 outerUV = vec2(cos(swirlAng), sin(swirlAng)) * (r + 0.25 / (r + 0.25));
+  float outerStreaks = fbm(vec2(swirlAng * 3.0 + u_seed * 4.0, log(max(r, 0.08)) * 4.4 - t * 0.05));
+  float outerShell = smoothstep(throatR - 0.02, throatR + 0.05, r) * exp(-max(r - throatR, 0.0) * 0.95) * smoothstep(0.22, 0.78, outerStreaks);
+  float tunnelRings = smoothstep(throatR + 0.04, throatR + 0.12, r) * exp(-max(r - throatR, 0.0) * 1.15)
+                    * pow(0.5 + 0.5 * sin(log(max(r - throatR + 0.08, 0.04)) * 18.0 - t * 0.35), 4.0) * 0.62;
+
+  // Crisp glowing concentric Einstein rings around the aperture edge
+  float ring1 = exp(-abs(r - throatR) * 28.0) * 1.85;
+  float ring2 = exp(-abs(r - (throatR + 0.095)) * 22.0) * 1.05 * (0.68 + 0.32 * sin(ang * 3.0 + t * 0.25));
+  float ringHalo = exp(-abs(r - throatR) * 7.5) * 0.85;
+
+  // Interior alien universe glimpsed THROUGH the wormhole throat: warm golden-rose nebula
+  float insideMask = smoothstep(throatR + 0.015, throatR - 0.03, r);
+  gCover = 1.0 - insideMask * 0.92;
+  vec2 innerP = turn(t * 0.04 + u_seed * 3.0) * (c / max(throatR, 0.01));
+  float inCloud = fbm(innerP * 2.2 + vec2(t * 0.03, -t * 0.02) + u_seed * 7.0);
+  float inCore = exp(-length(innerP - vec2(0.14, -0.10)) * 2.8) * 1.05;
+  vec3 innerCol = mix(vec3(0.58, 0.16, 0.42), vec3(1.0, 0.72, 0.24), smoothstep(0.22, 0.76, inCloud)) * (0.65 + 1.05 * inCloud)
+                + vec3(1.0, 0.94, 0.76) * inCore;
+
+  vec3 outerCol = mix(vec3(0.18, 0.48, 1.0), vec3(0.42, 0.96, 1.0), smoothstep(0.28, 0.76, fbm4(outerUV * 2.5)));
+  vec3 col = outerCol * (outerShell * 1.48 + tunnelRings * 1.1)
+           + vec3(0.46, 0.88, 1.0) * ringHalo
+           + vec3(0.95, 0.99, 1.0) * ring1
+           + vec3(1.0, 0.76, 0.36) * ring2
+           + innerCol * insideMask * 1.32;
+
+  float energy = clamp(outerShell + tunnelRings + ring1 + ring2 * 0.85 + ringHalo * 0.75 + insideMask * (0.55 + inCloud * 0.55), 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 27. CRABSHELL: Crab Nebula filamentary supernova cage around a glowing sapphire pulsar heart
+vec4 crabshell(vec2 p, float t) {
+  float tilt = 0.42 + (u_seed - 0.5) * 0.5;
+  vec2 q = turn(tilt) * p;
+  vec2 ell = vec2(q.x * 0.84, q.y * 1.12);
+  float er = length(ell);
+  float shapeNoise = (fbm4(ell * 2.6 + u_seed * 5.0) - 0.5) * 0.24;
+  float shellMask = smoothstep(0.98, 0.26, er + shapeNoise);
+
+  // Vivid web of ionized H-alpha & sulfur filaments (ridge fbm)
+  float f1 = abs(fbm(q * 4.2 + vec2(t * 0.008, -t * 0.006) + u_seed * 6.0) - 0.5);
+  float f2 = abs(fbm(q * 7.4 - vec2(t * 0.01, t * 0.008) + 9.3) - 0.5);
+  float web1 = pow(clamp(1.0 - f1 * 4.6, 0.0, 1.0), 2.1) * shellMask;
+  float web2 = pow(clamp(1.0 - f2 * 5.2, 0.0, 1.0), 2.4) * shellMask;
+  float outerCage = (web1 * 1.25 + web2 * 0.98) * smoothstep(0.12, 0.48, er);
+
+  // Electric sapphire-cyan synchrotron nebula pulsing in the cavity
+  float synchTex = fbm4(q * 3.2 - vec2(t * 0.02, 0.0) + 3.1);
+  float synch = exp(-er * 2.2) * (0.72 + 0.62 * synchTex);
+  float wispRing = exp(-abs(er - 0.28 - 0.02 * sin(t * 0.6)) * 18.0) * 0.72;
+
+  float beat = 0.84 + 0.16 * sin(t * 3.2);
+  float pulsarCore = (exp(-length(p) * 24.0) * 1.7 + exp(-length(p) * 8.0) * 0.55) * beat;
+
+  vec3 filCol = mix(vec3(1.0, 0.16, 0.26), vec3(1.0, 0.74, 0.14), smoothstep(0.22, 0.82, web2 + 0.28));
+  vec3 synchCol = mix(vec3(0.14, 0.52, 1.0), vec3(0.46, 0.96, 1.0), synchTex);
+  vec3 col = synchCol * synch * 1.38
+           + vec3(0.62, 0.96, 1.0) * wispRing
+           + filCol * outerCage * 1.82
+           + vec3(0.96, 0.99, 1.0) * pulsarCore;
+
+  float energy = clamp(synch * 0.92 + outerCage * 1.15 + wispRing * 0.68 + pulsarCore, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 28. TRANSIT: Vast boiling red-giant photosphere crossed by a silhouetted ringed exoplanet
+vec4 transit(vec2 p, float t) {
+  // Huge boiling red-giant star centered off lower-left filling ~65% of the view
+  vec2 starCenter = vec2(-0.42, -0.32);
+  float starR = 1.18;
+  vec2 sd = p - starCenter;
+  float sr = length(sd);
+
+  float starDisk = smoothstep(starR + 0.015, starR - 0.02, sr);
+  float limbDark = pow(clamp(1.0 - (sr / starR) * (sr / starR), 0.0, 1.0), 0.36);
+  // Boiling convective granulation cells drifting across the giant photosphere
+  float boil = fbm(sd * 5.2 + vec2(t * 0.018, -t * 0.012) + u_seed * 6.0);
+  float granules = fbm4(sd * 13.5 - vec2(t * 0.025, t * 0.015) + 4.2);
+  float surface = clamp(0.45 + 0.65 * boil + 0.28 * granules, 0.0, 1.35);
+  vec3 starCol = mix(vec3(0.86, 0.12, 0.04), vec3(1.0, 0.56, 0.10), smoothstep(0.32, 0.92, surface * limbDark));
+  starCol = mix(starCol, vec3(1.0, 0.92, 0.58), smoothstep(0.82, 1.22, surface * limbDark));
+  starCol *= starDisk * (0.48 + 0.82 * limbDark);
+
+  // Fiery solar corona glowing just outside the giant star limb
+  float starCorona = exp(-max(sr - starR, 0.0) * 6.8) * smoothstep(starR - 0.02, starR + 0.03, sr) * (0.65 + 0.45 * boil);
+  vec3 coronaCol = vec3(1.0, 0.28, 0.08) * starCorona * 1.05;
+
+  // Silhouetted ringed exoplanet gliding slowly across the fiery stellar face
+  float drift = sin(t * 0.022 + u_seed * 6.2832) * 0.18;
+  vec2 planetPos = vec2(0.08 + drift, 0.04 + drift * 0.38);
+  vec2 pd = p - planetPos;
+  float pr = length(pd);
+  float planetR = 0.22;
+
+  // Tilted dark exoplanet ring plane
+  vec2 rp = turn(-0.34) * pd;
+  float ringR = length(vec2(rp.x, rp.y * 3.6));
+  float ringBand = smoothstep(0.29, 0.32, ringR) * smoothstep(0.49, 0.45, ringR) * (1.0 - smoothstep(0.385, 0.40, ringR) * smoothstep(0.415, 0.40, ringR));
+  float behindPlanet = step(0.0, rp.y) * smoothstep(planetR + 0.008, planetR - 0.008, pr);
+  float ringOcc = ringBand * (1.0 - behindPlanet) * 0.82;
+  float planetOcc = smoothstep(planetR + 0.01, planetR - 0.01, pr);
+  float totalOcc = max(planetOcc, ringOcc);
+
+  // Occlude far stars behind both the giant star and the transiting planet
+  gCover = (1.0 - starDisk) * (1.0 - planetOcc);
+
+  // Luminous backlit turquoise-amber atmospheric scattering rim around the dark planet
+  float atmoRim = exp(-abs(pr - planetR) * 58.0) * (0.85 + 0.35 * starDisk);
+  vec3 atmoCol = mix(vec3(1.0, 0.62, 0.22), vec3(0.24, 0.92, 1.0), smoothstep(-0.15, 0.22, pd.x + pd.y)) * atmoRim * 1.45;
+  // Subtle backlit shimmer along the ring edges
+  float ringEdge = (exp(-abs(ringR - 0.31) * 55.0) + exp(-abs(ringR - 0.47) * 55.0)) * (1.0 - planetOcc) * 0.42;
+
+  vec3 col = (starCol + coronaCol) * (1.0 - totalOcc * 0.96)
+           + atmoCol
+           + vec3(1.0, 0.72, 0.36) * ringEdge;
+  float energy = clamp(starDisk * 0.92 + starCorona * 0.75 + atmoRim + ringEdge, 0.0, 1.0);
+  return vec4(col, energy);
+}
+
+// 29. ORRERY: Celestial brass & starlight clockwork with Keplerian planetary pearls & wakes
+vec4 orrery(vec2 p, float t) {
+  // Subtle upper-left offset reveals the glowing brass sun clearly beside the mascot
+  vec2 c = p - vec2(-0.18, 0.22);
+  float tilt = -0.22 + (u_seed - 0.5) * 0.2;
+  vec2 q = turn(tilt) * c;
+  float squash = 1.55;
+  vec2 eq = vec2(q.x, q.y * squash);
+  float er = length(eq);
+  float ang = atan(eq.y, eq.x);
+
+  // Radiant golden mechanical sun
+  float sunR = length(c);
+  float sunCore = exp(-sunR * 13.0) * 1.9 + exp(-sunR * 4.2) * 0.72 + webbSpike(c, 0.34, 52.0) * 0.95;
+  vec3 col = vec3(1.0, 0.88, 0.54) * sunCore;
+  float energy = sunCore * 0.95;
+
+  // Astrolabe brass meridian spokes legible across the dot-matrix grid
+  float spoke = exp(-abs(sin(ang * 4.0)) * 32.0) * smoothstep(0.18, 0.28, er) * smoothstep(1.42, 1.18, er) * 0.28;
+  col += vec3(0.82, 0.66, 0.36) * spoke;
+  energy += spoke;
+
+  // Five nested Keplerian brass/sapphire orbital tracks with distinct jewel-toned worlds
+  for (int i = 0; i < 5; i++) {
+    float fi = float(i);
+    float rad = 0.30 + fi * 0.23;
+    float track = exp(-abs(er - rad) * 38.0) * 0.82;
+    vec3 trackCol = mix(vec3(1.0, 0.74, 0.28), vec3(0.36, 0.78, 1.0), fi / 4.0);
+    col += trackCol * track;
+    energy += track * 0.78;
+
+    float speed = 0.32 / pow(rad, 1.35);
+    float phase = fi * 2.15 + u_seed * 6.2832;
+    float pAng = phase + t * speed;
+    vec2 pearlEq = vec2(cos(pAng), sin(pAng)) * rad;
+    vec2 pearlPos = turn(-tilt) * vec2(pearlEq.x, pearlEq.y / squash);
+    float pr = length(c - pearlPos);
+    float pearl = exp(-pr * (26.0 - fi * 1.6)) * 1.75 + exp(-pr * 9.5) * 0.52;
+
+    float behind = mod(pAng - ang + 6.2831853, 6.2831853);
+    float wake = exp(-abs(er - rad) * 28.0) * exp(-behind * 3.0) * 0.92;
+
+    vec3 pearlCol = i == 0 ? vec3(1.0, 0.86, 0.42)
+                  : i == 1 ? vec3(0.24, 0.96, 0.92)
+                  : i == 2 ? vec3(1.0, 0.42, 0.24)
+                  : i == 3 ? vec3(0.84, 0.48, 1.0)
+                  : vec3(0.62, 0.90, 1.0);
+    col += pearlCol * (pearl + wake * 0.88);
+    energy += pearl * 0.92 + wake * 0.62;
+  }
+
+  return vec4(col, clamp(energy, 0.0, 1.0));
+}
+
 void main() {
   vec2 screenP = (gl_FragCoord.xy - 0.5 * u_resolution) / min(u_resolution.x, u_resolution.y) * 2.0;
   float zoom = max(u_zoom, 0.45);
@@ -886,7 +1175,13 @@ void main() {
   else if (u_scene < 20.5) light = binary(p, t);
   else if (u_scene < 21.5) light = quasar(p, t);
   else if (u_scene < 22.5) light = comet(p, t);
-  else light = starburst(p, t);
+  else if (u_scene < 23.5) light = starburst(p, t);
+  else if (u_scene < 24.5) light = aurora(p, t);
+  else if (u_scene < 25.5) light = eclipse(p, t);
+  else if (u_scene < 26.5) light = wormhole(p, t);
+  else if (u_scene < 27.5) light = crabshell(p, t);
+  else if (u_scene < 28.5) light = transit(p, t);
+  else light = orrery(p, t);
 
   // Far stars occluded by planet limbs & black hole event horizons (gCover).
   // In the rare fully zoomed-out vista (u_zoom < 0.95), the surrounding deep-field
@@ -907,10 +1202,11 @@ void main() {
 }
 `
 
-const HORIZON_SCENES = new Set(['sunrise', 'atmosphere'])
+const HORIZON_SCENES = new Set(['sunrise', 'atmosphere', 'aurora'])
 const PILLAR_SCENES = new Set(['pillars', 'ghost'])
 const FIELD_SCENES = new Set(['cloud', 'early', 'formation', 'nebula', 'supercluster', 'darkmatter'])
-const RING_CENTER_SCENES = new Set(['blackhole', 'lion', 'einstein', 'supernova'])
+const RING_CENTER_SCENES = new Set(['blackhole', 'lion', 'einstein', 'supernova', 'eclipse', 'wormhole'])
+const CENTERED_SCENES = new Set(['starburst', 'crabshell', 'transit', 'orrery'])
 
 /**
  * Deterministic per-Song camera zoom:
@@ -922,6 +1218,9 @@ function zoomForSong(_song, u, sceneName) {
   if (sceneName === 'starburst') {
     // Keep M82's diagonal disk, perpendicular superwind plumes, Hubble star, and radar sweep in frame
     return 0.88 + u * 0.28
+  }
+  if (CENTERED_SCENES.has(sceneName)) {
+    return 0.92 + u * 0.52
   }
   if (u < 0.1) {
     // Rare wide reveal (slightly gentler floor on infinite fields so features stay legible)
@@ -947,9 +1246,9 @@ function panForSong(_song, ux, uy, zoom, sceneName) {
   const dx = ux * 2 - 1
   const dy = uy * 2 - 1
 
-  // Rare zoomed-out vista (and M82 starburst): keep the whole cosmic object gracefully centered
-  if (sceneName === 'starburst') {
-    return [dx * 0.07, dy * 0.06]
+  // Rare zoomed-out vista (and centered showcase scenes): keep the whole cosmic object gracefully centered
+  if (CENTERED_SCENES.has(sceneName)) {
+    return [dx * 0.08, dy * 0.07]
   }
   if (zoom < 1.0) {
     if (sceneName === 'ringed') return [-0.22 + dx * 0.08, -0.22 + dy * 0.08]
