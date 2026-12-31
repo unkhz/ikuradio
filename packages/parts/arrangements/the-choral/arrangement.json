@@ -1,0 +1,45 @@
+{
+  "id": "the-choral",
+  "title": "The Choral",
+  "instances": [
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.42, "ceiling": 3, "pattern": "canon", "motif": "abac", "lift": 0.45 } },
+    { "name": "pre-1", "part": "pre-chorus", "parameters": { "wordiness": 0.48, "ceiling": 2, "pattern": "canon", "lift": 0.68 } },
+    { "name": "breath-hall", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.48, "ceiling": 0.5, "pattern": "canon", "motif": "abac", "lift": 0.85 }, "ending": "half" },
+    { "name": "vault-bridge", "part": "bridge", "seconds": 12 },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.46, "ceiling": 1.5, "pattern": "andalusian", "motif": "staircase", "lift": 0.78 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.5, "ceiling": 0, "pattern": "canon", "motif": "abac", "lift": 0.95 }, "ending": "full" },
+    { "name": "coda", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.28, "ceiling": 1, "pattern": "drone", "lift": 0.9 }, "ending": "full" }
+  ],
+  "tempo": [
+    { "bpm": 70 },
+    { "region": "vault-bridge", "bpm": null },
+    { "region": "verse-2", "bpm": 74 },
+    { "region": "coda", "bpm": 62 }
+  ],
+  "tracks": ["voice", "bed", "guide", "drone"],
+  "blocks": [
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.9, "reverb": 0.56 } },
+    { "track": "voice", "key": "voice:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "pre-1", "edge": "end" }, "source": ["pre-1"], "parameters": { "singers": "duet", "breath": "plain", "humanness": 0.95, "reverb": 0.68 } },
+    { "track": "voice", "key": "voice:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"], "gain": 1.04, "parameters": { "singers": "choir", "breath": "plain", "humanness": 1, "reverb": 0.78 } },
+    { "track": "voice", "key": "voice:vault-bridge", "from": { "region": "vault-bridge", "edge": "start" }, "to": { "region": "vault-bridge", "edge": "end" }, "source": ["vault-bridge"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 1.1, "reverb": 0.85 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 1, "reverb": 0.74 } },
+    { "track": "voice", "key": "voice:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"], "gain": 1.1, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 1.05, "reverb": 0.82 } },
+    { "track": "voice", "key": "voice:coda", "from": { "region": "coda", "edge": "start" }, "to": { "region": "coda", "edge": "end" }, "source": ["coda"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 1.15, "reverb": 0.88, "echo": 0.25, "echoBeats": 1 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 3 }, "source": ["verse-1"], "fadeIn": 2.5, "fadeOut": 3, "gain": 0.28, "parameters": { "filter": 0.58, "reverb": 0.65 } },
+    { "track": "bed", "key": "bed:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "breath-hall", "edge": "end", "plus": 2 }, "source": ["pre-1", "breath-hall"], "fadeIn": 1.5, "fadeOut": 2.5, "gain": 0.34, "parameters": { "filter": 0.64, "reverb": 0.72 } },
+    { "track": "bed", "key": "bed:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 1, "fadeOut": 4, "gain": 0.38, "parameters": { "reverb": 0.78 } },
+    { "track": "bed", "key": "bed:vault-bridge", "from": { "region": "vault-bridge", "edge": "start" }, "to": { "region": "vault-bridge", "edge": "end", "plus": 3 }, "source": ["vault-bridge"], "fadeIn": 2.5, "fadeOut": 3, "gain": 0.3, "parameters": { "filter": 0.55, "reverb": 0.84 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 3 }, "source": ["verse-2"], "fadeIn": 1.5, "fadeOut": 3, "gain": 0.36, "parameters": { "reverb": 0.74 } },
+    { "track": "bed", "key": "bed:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 0.8, "fadeOut": 4, "gain": 0.42, "parameters": { "reverb": 0.8 } },
+    { "track": "bed", "key": "bed:coda", "from": { "region": "coda", "edge": "start" }, "to": { "region": "coda", "edge": "end", "plus": 7 }, "source": ["coda"], "fadeIn": 2.5, "fadeOut": 7, "gain": 0.32, "parameters": { "filter": 0.56, "reverb": 0.88 } },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "breath-hall", "edge": "end" }, "source": ["pre-1", "breath-hall"] },
+    { "track": "guide", "key": "guide:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:vault-bridge", "from": { "region": "vault-bridge", "edge": "start" }, "to": { "region": "vault-bridge", "edge": "end" }, "source": ["vault-bridge"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:coda", "from": { "region": "coda", "edge": "start" }, "to": { "region": "coda", "edge": "end" }, "source": ["coda"] },
+    { "track": "drone", "key": "drone:cathedral", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "coda", "edge": "end", "plus": 6 }, "fadeIn": 4, "fadeOut": 8, "gain": 0.36, "parameters": { "warmth": 0.32, "build": 0.82, "movement": 0.38, "octave": -1, "reverb": 0.84 } }
+  ]
+}

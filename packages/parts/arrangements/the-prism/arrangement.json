@@ -1,0 +1,26 @@
+{
+  "id": "the-prism",
+  "title": "The Prism",
+  "minPerspectives": 3,
+  "instances": [
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.55, "ceiling": 2.5 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.58, "ceiling": 0.5 }, "ending": "half" },
+    { "name": "outro", "part": "outro", "parameters": { "lines": 2, "wordiness": 0.36, "ceiling": 1.5 }, "ending": "full" }
+  ],
+  "tempo": [{ "bpm": "mood" }],
+  "tracks": ["voice", "bed", "guide", "drone", "drums", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.95, "reverb": 0.4 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"], "gain": 1.06, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 1, "reverb": 0.52 } },
+    { "track": "voice", "key": "voice:outro", "from": { "region": "outro", "edge": "start" }, "to": { "region": "outro", "edge": "end" }, "source": ["outro"], "parameters": { "singers": "choir", "breath": "soft", "humanness": 1.1, "reverb": 0.76, "echo": 0.32, "echoBeats": 1 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 2.5 }, "source": ["verse-1"], "fadeIn": 1.2, "fadeOut": 2.5, "gain": 0.46, "parameters": { "reverb": 0.42 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 3 }, "source": ["chorus"], "fadeIn": 0.5, "fadeOut": 3, "gain": 0.54, "parameters": { "reverb": 0.5 } },
+    { "track": "bed", "key": "bed:outro", "from": { "region": "outro", "edge": "start" }, "to": { "region": "outro", "edge": "end", "plus": 6 }, "source": ["outro"], "fadeIn": 1.5, "fadeOut": 6, "gain": 0.44, "parameters": { "filter": 0.65, "reverb": 0.76 } },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:outro", "from": { "region": "outro", "edge": "start" }, "to": { "region": "outro", "edge": "end" }, "source": ["outro"] },
+    { "track": "drone", "key": "drone:prism", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "outro", "edge": "end", "plus": 5 }, "fadeIn": 2, "fadeOut": 7, "gain": 0.42, "parameters": { "warmth": 0.42, "build": 0.76, "movement": 0.55, "octave": 0, "reverb": 0.7 } },
+    { "track": "drums", "key": "drums:prism", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 0.8 }, "fadeIn": 0.5, "fadeOut": 1.5, "gain": 0.82, "parameters": { "style": "hand", "intensity": 0.48, "build": 0.88, "swing": 0.1, "halfTime": 0, "reverb": 0.36 } },
+    { "track": "bass", "key": "bass:prism", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "outro", "edge": "end", "plus": 2 }, "fadeIn": 0.4, "fadeOut": 3, "gain": 0.78, "parameters": { "style": "sub", "intensity": 0.65, "build": 0.5, "warmth": 0.48, "swing": 0.08 } }
+  ]
+}

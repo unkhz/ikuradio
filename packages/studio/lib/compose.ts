@@ -556,11 +556,13 @@ export async function composer(
       }
     } else {
       // a new Song's Perspectives are drawn before anything else, since one may turn its weather
+      const beginningArrangement = beginsSong && arrangementOf ? await arrangementOf(place.arrangement) : undefined
       if (beginsSong) {
         const pinnedOnly = queued?.perspectives ?? heardFrom ?? world?.perspectives?.only
         ;({ perspectives, settings } = await perspectivesFor(song, {
           choirSize,
           base: tided.settings,
+          ...(beginningArrangement?.minPerspectives ? { minCount: beginningArrangement.minPerspectives } : {}),
           ...(pinnedOnly !== undefined
             ? { only: pinnedOnly }
             : world?.perspectives

@@ -119,18 +119,44 @@ describe('weighted deterministic Arrangement selection', () => {
     const pool = await poolOf()
     expect(pool.map(({ arrangement, weight }) => [arrangement.id, weight])).toEqual([
       ['the-ascent', 2],
+      ['the-cabaret', 3],
+      ['the-choral', 3],
       ['the-clockwork', 2],
       ['the-cypher', 2],
+      ['the-duel', 3],
+      ['the-hymnal', 3],
       ['the-long-breath', 4],
+      ['the-monolith', 2],
       ['the-nocturne', 2],
+      ['the-prism', 3],
+      ['the-slow-cypher', 3],
       ['the-song', 8],
+      ['the-spiral', 3],
       ['the-triptych', 2],
     ])
-    for (const id of ['the-ascent', 'the-nocturne', 'the-clockwork', 'the-cypher', 'the-triptych']) {
+    for (const id of [
+      'the-ascent',
+      'the-cabaret',
+      'the-choral',
+      'the-clockwork',
+      'the-cypher',
+      'the-duel',
+      'the-hymnal',
+      'the-monolith',
+      'the-nocturne',
+      'the-prism',
+      'the-slow-cypher',
+      'the-spiral',
+      'the-triptych',
+    ]) {
       const one = await chosen(id)
       expect(one.iterations).toBe(1)
       expect(takeOf(one)).toEqual({ id, iterations: 1 })
     }
+    const prism = await chosen('the-prism')
+    expect(prism.arrangement.minPerspectives).toBe(3)
+    expect(prism.arrangement.instances.map((i) => i.part)).toEqual(['verse', 'chorus', 'outro'])
+
     const pick = await chooser()
     const counts = new Map<string, number>()
     for (let s = 1n; s <= 1000n; s++) {
@@ -142,21 +168,33 @@ describe('weighted deterministic Arrangement selection', () => {
     }
     expect([...counts.keys()].sort()).toEqual([
       'the-ascent',
+      'the-cabaret',
+      'the-choral',
       'the-clockwork',
       'the-cypher',
+      'the-duel',
+      'the-hymnal',
       'the-long-breath',
+      'the-monolith',
       'the-nocturne',
+      'the-prism',
+      'the-slow-cypher',
       'the-song',
+      'the-spiral',
       'the-triptych',
     ])
-    // 8/22 (~36%) the-song, 4/22 (~18%) the-long-breath, 2/22 (~9%) each of the five newer arrangements
-    expect(counts.get('the-song')!).toBeGreaterThan(310)
-    expect(counts.get('the-song')!).toBeLessThan(425)
-    expect(counts.get('the-long-breath')!).toBeGreaterThan(140)
-    expect(counts.get('the-long-breath')!).toBeLessThan(230)
-    for (const id of ['the-ascent', 'the-clockwork', 'the-cypher', 'the-nocturne', 'the-triptych']) {
-      expect(counts.get(id)!).toBeGreaterThan(55)
-      expect(counts.get(id)!).toBeLessThan(135)
+    // 8/45 (~17.8%) the-song, 4/45 (~8.9%) the-long-breath, 3/45 (~6.7%) weight-3, 2/45 (~4.4%) weight-2
+    expect(counts.get('the-song')!).toBeGreaterThan(130)
+    expect(counts.get('the-song')!).toBeLessThan(235)
+    expect(counts.get('the-long-breath')!).toBeGreaterThan(55)
+    expect(counts.get('the-long-breath')!).toBeLessThan(130)
+    for (const id of ['the-cabaret', 'the-choral', 'the-duel', 'the-hymnal', 'the-prism', 'the-slow-cypher', 'the-spiral']) {
+      expect(counts.get(id)!).toBeGreaterThan(35)
+      expect(counts.get(id)!).toBeLessThan(105)
+    }
+    for (const id of ['the-ascent', 'the-clockwork', 'the-cypher', 'the-monolith', 'the-nocturne', 'the-triptych']) {
+      expect(counts.get(id)!).toBeGreaterThan(20)
+      expect(counts.get(id)!).toBeLessThan(80)
     }
   })
 

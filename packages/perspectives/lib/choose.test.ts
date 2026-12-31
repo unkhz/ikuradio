@@ -110,6 +110,14 @@ describe('howMany', () => {
     const named = await perspectivesFor(plain, { choirSize: 3, only: ['bridge-beds-atonal'] })
     expect(named.perspectives.map(({ slug }) => slug)).toEqual(['bridge-beds-atonal'])
   })
+
+  it('guarantees at least minCount non-clashing Perspectives when an Arrangement asks for them', async () => {
+    const plain = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].find((song) => howMany(song) === 0)!
+    const refracted = await perspectivesFor(plain, { choirSize: 3, minCount: 3 })
+    expect(refracted.perspectives.length).toBeGreaterThanOrEqual(3)
+    const slugs = refracted.perspectives.map((p) => p.slug)
+    expect(new Set(slugs).size).toBe(slugs.length)
+  })
 })
 
 describe('draw', () => {

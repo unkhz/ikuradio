@@ -186,12 +186,18 @@ console.log(`a Song that begins is made as ${queuedTake ? `queued "${queuedTake.
 // peek the Song's Perspectives before waking the mind so Finnish Songs wake Poro instead of the English model
 const lastBeforeWake = await diary.lastPage()
 const nextPlace = placeOf(wakesAt, lastBeforeWake, queuedTake ? () => queuedTake : pick.take)
-const peekedLang: 'en' | 'fi' = !lastBeforeWake
+const nextArrangement = nextPlace.beginsSong
+  ? queuedDraft && nextPlace.arrangement === queuedDraft.id
+    ? queuedDraft
+    : await pick.byId(nextPlace.arrangement).then((c) => c.arrangement).catch(() => undefined)
+  : undefined
+const peekedLang = !lastBeforeWake
   ? (show.world?.defaultLanguage ?? 'en')
   : nextPlace.beginsSong
     ? (
         await perspectivesFor(`${nextPlace.number}`, {
           choirSize: CHOIR_COUNT,
+          ...(nextArrangement?.minPerspectives ? { minCount: nextArrangement.minPerspectives } : {}),
           ...(queued?.perspectives !== undefined
             ? { only: queued.perspectives }
             : show.world?.perspectives

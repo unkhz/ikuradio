@@ -1,0 +1,45 @@
+{
+  "id": "the-monolith",
+  "title": "The Monolith",
+  "instances": [
+    { "name": "slab-1", "part": "interlude", "parameters": { "bars": 8 } },
+    { "name": "tablet-1", "part": "spoken", "parameters": { "lines": 2, "rate": 0.8 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.36, "ceiling": 4.5, "pattern": "drone", "motif": "riff" } },
+    { "name": "ligament", "part": "bridge", "seconds": 14 },
+    { "name": "tablet-2", "part": "spoken", "parameters": { "lines": 2, "rate": 0.78 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.44, "ceiling": 3, "pattern": "ostinato", "motif": "riff" } },
+    { "name": "monument", "part": "outro", "parameters": { "lines": 3, "wordiness": 0.32, "ceiling": 1, "pattern": "andalusian" }, "ending": "full" },
+    { "name": "slab-end", "part": "interlude", "parameters": { "bars": 6 } }
+  ],
+  "tempo": [
+    { "bpm": 62 },
+    { "region": "tablet-1", "bpm": null },
+    { "region": "verse-1", "bpm": 62 },
+    { "region": "ligament", "bpm": null },
+    { "region": "verse-2", "bpm": 62 }
+  ],
+  "tracks": ["voice", "bed", "guide", "drone", "drums", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:tablet-1", "from": { "region": "tablet-1", "edge": "start" }, "to": { "region": "tablet-1", "edge": "end" }, "source": ["tablet-1"], "gain": 0.94, "parameters": { "breath": "plain", "reverb": 0.62, "echo": 0.3, "echoBeats": 1 } },
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.8, "reverb": 0.66 } },
+    { "track": "voice", "key": "voice:ligament", "from": { "region": "ligament", "edge": "start" }, "to": { "region": "ligament", "edge": "end" }, "source": ["ligament"], "parameters": { "singers": "duet", "breath": "soft", "humanness": 1, "reverb": 0.78 } },
+    { "track": "voice", "key": "voice:tablet-2", "from": { "region": "tablet-2", "edge": "start" }, "to": { "region": "tablet-2", "edge": "end" }, "source": ["tablet-2"], "gain": 0.94, "parameters": { "breath": "plain", "reverb": 0.66, "echo": 0.36, "echoBeats": 1.25 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "duet", "breath": "pressed", "humanness": 0.85, "reverb": 0.64 } },
+    { "track": "voice", "key": "voice:monument", "from": { "region": "monument", "edge": "start" }, "to": { "region": "monument", "edge": "end" }, "source": ["monument"], "gain": 1.08, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 1.05, "reverb": 0.82 } },
+    { "track": "bed", "key": "bed:slab-1", "from": { "region": "slab-1", "edge": "start" }, "to": { "region": "slab-1", "edge": "end", "plus": 4 }, "source": ["slab-1"], "fadeIn": 4, "fadeOut": 4, "gain": 0.44, "parameters": { "filter": 0.46, "reverb": 0.72 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 3.5 }, "source": ["verse-1"], "fadeIn": 2, "fadeOut": 3.5, "gain": 0.46, "parameters": { "filter": 0.54, "reverb": 0.68 } },
+    { "track": "bed", "key": "bed:ligament", "from": { "region": "ligament", "edge": "start" }, "to": { "region": "ligament", "edge": "end", "plus": 3.5 }, "source": ["ligament"], "fadeIn": 2.5, "fadeOut": 3.5, "gain": 0.4, "parameters": { "filter": 0.5, "reverb": 0.76 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 3.5 }, "source": ["verse-2"], "fadeIn": 2, "fadeOut": 3.5, "gain": 0.5, "parameters": { "filter": 0.62, "reverb": 0.68 } },
+    { "track": "bed", "key": "bed:monument", "from": { "region": "monument", "edge": "start" }, "to": { "region": "monument", "edge": "end", "plus": 5 }, "source": ["monument"], "fadeIn": 1.5, "fadeOut": 5, "gain": 0.54, "parameters": { "reverb": 0.78 } },
+    { "track": "bed", "key": "bed:slab-end", "from": { "region": "slab-end", "edge": "start" }, "to": { "region": "slab-end", "edge": "end", "plus": 6 }, "source": ["slab-end"], "fadeIn": 2, "fadeOut": 6, "gain": 0.38, "parameters": { "filter": 0.42, "reverb": 0.84 } },
+    { "track": "guide", "key": "guide:slab-1", "from": { "region": "slab-1", "edge": "start" }, "to": { "region": "slab-1", "edge": "end" }, "source": ["slab-1"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:ligament", "from": { "region": "ligament", "edge": "start" }, "to": { "region": "ligament", "edge": "end" }, "source": ["ligament"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:monument", "from": { "region": "monument", "edge": "start" }, "to": { "region": "monument", "edge": "end" }, "source": ["monument"] },
+    { "track": "guide", "key": "guide:slab-end", "from": { "region": "slab-end", "edge": "start" }, "to": { "region": "slab-end", "edge": "end" }, "source": ["slab-end"] },
+    { "track": "drone", "key": "drone:wall", "from": { "region": "slab-1", "edge": "start" }, "to": { "region": "slab-end", "edge": "end", "plus": 6 }, "fadeIn": 5, "fadeOut": 8, "gain": 0.68, "parameters": { "warmth": 0.24, "build": 0.78, "movement": 0.42, "octave": -1, "reverb": 0.76 } },
+    { "track": "bass", "key": "bass:weight", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "monument", "edge": "end", "plus": 2 }, "fadeIn": 3, "fadeOut": 4, "gain": 0.74, "parameters": { "style": "sub", "intensity": 0.45, "build": 0.85, "warmth": 0.34, "swing": 0 } },
+    { "track": "drums", "key": "drums:anvil", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "monument", "edge": "end" }, "fadeIn": 2, "fadeOut": 3, "gain": 0.78, "parameters": { "style": "industrial", "intensity": 0.48, "build": 0.88, "swing": 0, "halfTime": 1, "reverb": 0.72 } }
+  ]
+}

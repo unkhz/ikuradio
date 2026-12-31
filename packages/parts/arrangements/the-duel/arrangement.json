@@ -1,0 +1,49 @@
+{
+  "id": "the-duel",
+  "title": "The Duel",
+  "instances": [
+    { "name": "stance", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.5, "ceiling": 5, "pattern": "drone", "motif": "call-response" } },
+    { "name": "answer-1", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.48, "ceiling": 0, "pattern": "andalusian", "motif": "call-response", "lift": 0.85 }, "ending": "half" },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.58, "ceiling": 4, "pattern": "shuttle", "motif": "call-response" } },
+    { "name": "answer-2", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.52, "ceiling": 0, "pattern": "andalusian", "motif": "call-response", "lift": 0.9 }, "ending": "half" },
+    { "name": "standoff", "part": "bridge", "seconds": 10 },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.58, "ceiling": 0, "pattern": "andalusian", "motif": "call-response", "lift": 0.92 }, "ending": "full" },
+    { "name": "parting", "part": "refrain", "parameters": { "lines": 1, "wordiness": 0.3, "ceiling": 4, "pattern": "drone" }, "ending": "full" }
+  ],
+  "tempo": [
+    { "bpm": "mood" },
+    { "region": "standoff", "bpm": null },
+    { "region": "chorus", "bpm": "mood" }
+  ],
+  "tracks": ["voice", "bed", "guide", "pulse", "drums", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.85, "reverb": 0.25 } },
+    { "track": "voice", "key": "voice:answer-1", "from": { "region": "answer-1", "edge": "start" }, "to": { "region": "answer-1", "edge": "end" }, "source": ["answer-1"], "gain": 1.06, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 0.95, "reverb": 0.66 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.85, "reverb": 0.28 } },
+    { "track": "voice", "key": "voice:answer-2", "from": { "region": "answer-2", "edge": "start" }, "to": { "region": "answer-2", "edge": "end" }, "source": ["answer-2"], "gain": 1.08, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 0.95, "reverb": 0.7 } },
+    { "track": "voice", "key": "voice:standoff", "from": { "region": "standoff", "edge": "start" }, "to": { "region": "standoff", "edge": "end" }, "source": ["standoff"], "parameters": { "singers": "duet", "breath": "soft", "humanness": 1, "reverb": 0.58 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"], "gain": 1.1, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 1, "reverb": 0.62 } },
+    { "track": "voice", "key": "voice:parting", "from": { "region": "parting", "edge": "start" }, "to": { "region": "parting", "edge": "end" }, "source": ["parting"], "gain": 0.92, "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.9, "reverb": 0.55 } },
+    { "track": "bed", "key": "bed:stance", "from": { "region": "stance", "edge": "start" }, "to": { "region": "stance", "edge": "end", "plus": 2 }, "source": ["stance"], "fadeIn": 1.5, "fadeOut": 2, "gain": 0.4, "parameters": { "reverb": 0.45 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 1.5 }, "source": ["verse-1"], "fadeIn": 0.6, "fadeOut": 1.5, "gain": 0.36, "parameters": { "filter": 0.62, "reverb": 0.32 } },
+    { "track": "bed", "key": "bed:answer-1", "from": { "region": "answer-1", "edge": "start" }, "to": { "region": "answer-1", "edge": "end", "plus": 2.5 }, "source": ["answer-1"], "fadeIn": 0.3, "fadeOut": 2.5, "gain": 0.52, "parameters": { "reverb": 0.62 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 1.5 }, "source": ["verse-2"], "fadeIn": 0.5, "fadeOut": 1.5, "gain": 0.38, "parameters": { "filter": 0.66, "reverb": 0.34 } },
+    { "track": "bed", "key": "bed:answer-2", "from": { "region": "answer-2", "edge": "start" }, "to": { "region": "answer-2", "edge": "end", "plus": 2.5 }, "source": ["answer-2"], "fadeIn": 0.3, "fadeOut": 2.5, "gain": 0.54, "parameters": { "reverb": 0.65 } },
+    { "track": "bed", "key": "bed:standoff", "from": { "region": "standoff", "edge": "start" }, "to": { "region": "standoff", "edge": "end", "plus": 2.5 }, "source": ["standoff"], "fadeIn": 1.5, "fadeOut": 2.5, "gain": 0.38, "parameters": { "filter": 0.55, "reverb": 0.6 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 4 }, "source": ["chorus"], "fadeIn": 0.3, "fadeOut": 4, "gain": 0.56, "parameters": { "reverb": 0.58 } },
+    { "track": "bed", "key": "bed:parting", "from": { "region": "parting", "edge": "start" }, "to": { "region": "parting", "edge": "end", "plus": 5 }, "source": ["parting"], "fadeIn": 1, "fadeOut": 5, "gain": 0.34, "parameters": { "filter": 0.52, "reverb": 0.64 } },
+    { "track": "guide", "key": "guide:stance", "from": { "region": "stance", "edge": "start" }, "to": { "region": "stance", "edge": "end" }, "source": ["stance"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:answer-1", "from": { "region": "answer-1", "edge": "start" }, "to": { "region": "answer-1", "edge": "end" }, "source": ["answer-1"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:answer-2", "from": { "region": "answer-2", "edge": "start" }, "to": { "region": "answer-2", "edge": "end" }, "source": ["answer-2"] },
+    { "track": "guide", "key": "guide:standoff", "from": { "region": "standoff", "edge": "start" }, "to": { "region": "standoff", "edge": "end" }, "source": ["standoff"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:parting", "from": { "region": "parting", "edge": "start" }, "to": { "region": "parting", "edge": "end" }, "source": ["parting"] },
+    { "track": "drums", "key": "drums:hand-1", "from": { "region": "stance", "edge": "start" }, "to": { "region": "answer-2", "edge": "end" }, "fadeIn": 0.6, "fadeOut": 1, "gain": 0.84, "parameters": { "style": "hand", "kit": "hand", "intensity": 0.54, "build": 0.82, "swing": 0.14, "halfTime": 0, "reverb": 0.34 } },
+    { "track": "drums", "key": "drums:hand-2", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 1 }, "fadeIn": 0.2, "fadeOut": 1.8, "gain": 0.9, "parameters": { "style": "hand", "kit": "hand", "intensity": 0.78, "build": 0.94, "swing": 0.12, "halfTime": 0, "reverb": 0.42 } },
+    { "track": "pulse", "key": "pulse:lift", "from": { "region": "answer-2", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "fadeIn": 0.5, "fadeOut": 1.2, "gain": 0.62, "parameters": { "density": 0.56, "swing": 0.12, "tone": 0.72, "pan": -0.25, "reverb": 0.4 } },
+    { "track": "bass", "key": "bass:duel", "from": { "region": "answer-1", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 1.5 }, "fadeIn": 0.3, "fadeOut": 2, "gain": 0.8, "parameters": { "style": "boombap", "intensity": 0.58, "build": 0.86, "warmth": 0.5, "swing": 0.12 } }
+  ]
+}

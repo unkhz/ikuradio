@@ -34,11 +34,19 @@ describe('the real parts and Arrangements', () => {
     expect(arrangements.map(({ id }) => id)).toEqual([
       'tempo-turns',
       'the-ascent',
+      'the-cabaret',
+      'the-choral',
       'the-clockwork',
       'the-cypher',
+      'the-duel',
+      'the-hymnal',
       'the-long-breath',
+      'the-monolith',
       'the-nocturne',
+      'the-prism',
+      'the-slow-cypher',
       'the-song',
+      'the-spiral',
       'the-triptych',
     ])
     const song = arrangements.find(({ id }) => id === 'the-song')

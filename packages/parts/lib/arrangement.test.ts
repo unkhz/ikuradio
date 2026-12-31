@@ -65,6 +65,8 @@ describe('the first Arrangement is the Song as it always was', () => {
     const without: Arrangement = { id: 'plain', title: 'Plain', instances: [{ name: 'a', part: 'verse' }, { name: 'b', part: 'chorus' }] }
     expect(refuseArrangement(without, records, tracks)).toBeUndefined()
     expect(placesOf(without, 1n).map(({ before, after }) => [before, after])).toEqual([[undefined, 'chorus'], ['verse', undefined]])
+    expect(refuseArrangement({ ...without, minPerspectives: 3 }, records, tracks)).toBeUndefined()
+    expect(refuseArrangement({ ...without, minPerspectives: 12 }, records, tracks)).toBeDefined()
   })
 
   it("ends as its instance says, else as the part says, and the very last at home: only the final chorus says", () => {

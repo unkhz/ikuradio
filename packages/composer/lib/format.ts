@@ -2,7 +2,7 @@
 // Block to a line, the rest inline. The editor saves what this says, so that a file made in it and a file written by hand are the same text.
 
 const keyOrder: Record<string, readonly string[]> = {
-  arrangement: ['id', 'title', 'instances', 'tempo', 'turns', 'tracks', 'blocks'],
+  arrangement: ['id', 'title', 'minPerspectives', 'instances', 'tempo', 'turns', 'tracks', 'blocks'],
   instance: ['name', 'part', 'parameters', 'seconds', 'continues', 'ending'],
   tempo: ['region', 'hearing', 'bpm'],
   anchor: ['region', 'hearing', 'edge', 'plus'],

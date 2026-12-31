@@ -1,0 +1,47 @@
+{
+  "id": "the-slow-cypher",
+  "title": "The Slow Cypher",
+  "instances": [
+    { "name": "smoke-in", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "flow-1", "part": "flow", "parameters": { "lines": 6, "wordiness": 0.64, "pace": 0.76, "hype": 0.32 } },
+    { "name": "air-refrain", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.32, "ceiling": 3, "pattern": "shuttle" }, "ending": "half" },
+    { "name": "flow-2", "part": "flow", "parameters": { "lines": 6, "wordiness": 0.7, "pace": 0.8, "hype": 0.48 } },
+    { "name": "pocket-drop", "part": "silence", "parameters": { "seconds": 1.8 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.52, "ceiling": 1.5, "pattern": "andalusian", "motif": "abac", "swing": 0.25 }, "ending": "full" },
+    { "name": "sign-off", "part": "spoken", "parameters": { "lines": 2, "rate": 0.82 } },
+    { "name": "fade-out", "part": "interlude", "parameters": { "bars": 4 } }
+  ],
+  "tempo": [
+    { "bpm": 76 },
+    { "region": "sign-off", "bpm": null },
+    { "region": "fade-out", "bpm": 76 }
+  ],
+  "tracks": ["voice", "bed", "guide", "drone", "drums", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:flow-1", "from": { "region": "flow-1", "edge": "start" }, "to": { "region": "flow-1", "edge": "end" }, "source": ["flow-1"], "gain": 1.04, "parameters": { "singers": "duet", "breath": "soft", "humanness": 0.7, "reverb": 0.24 } },
+    { "track": "voice", "key": "voice:air-refrain", "from": { "region": "air-refrain", "edge": "start" }, "to": { "region": "air-refrain", "edge": "end" }, "source": ["air-refrain"], "gain": 0.94, "parameters": { "singers": "duet", "breath": "soft", "humanness": 0.95, "reverb": 0.72, "echo": 0.36, "echoBeats": 0.75 } },
+    { "track": "voice", "key": "voice:flow-2", "from": { "region": "flow-2", "edge": "start" }, "to": { "region": "flow-2", "edge": "end" }, "source": ["flow-2"], "gain": 1.06, "parameters": { "singers": "duet", "breath": "plain", "humanness": 0.72, "reverb": 0.26, "echo": 0.16, "echoBeats": 0.75 } },
+    { "track": "voice", "key": "voice:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"], "gain": 1.05, "parameters": { "singers": "choir", "breath": "soft", "humanness": 1, "reverb": 0.58 } },
+    { "track": "voice", "key": "voice:sign-off", "from": { "region": "sign-off", "edge": "start" }, "to": { "region": "sign-off", "edge": "end" }, "source": ["sign-off"], "gain": 0.9, "parameters": { "breath": "soft", "reverb": 0.62, "echo": 0.38, "echoBeats": 1 } },
+    { "track": "bed", "key": "bed:smoke-in", "from": { "region": "smoke-in", "edge": "start" }, "to": { "region": "smoke-in", "edge": "end", "plus": 3 }, "source": ["smoke-in"], "fadeIn": 2.5, "fadeOut": 3, "gain": 0.42, "parameters": { "filter": 0.5, "reverb": 0.62 } },
+    { "track": "bed", "key": "bed:flow-1", "from": { "region": "flow-1", "edge": "start" }, "to": { "region": "flow-1", "edge": "end", "plus": 2.5 }, "source": ["flow-1"], "fadeIn": 0.5, "fadeOut": 2.5, "gain": 0.36, "parameters": { "filter": 0.58, "reverb": 0.36 } },
+    { "track": "bed", "key": "bed:air-refrain", "from": { "region": "air-refrain", "edge": "start" }, "to": { "region": "air-refrain", "edge": "end", "plus": 3 }, "source": ["air-refrain"], "fadeIn": 1.5, "fadeOut": 3, "gain": 0.44, "parameters": { "reverb": 0.68 } },
+    { "track": "bed", "key": "bed:flow-2", "from": { "region": "flow-2", "edge": "start" }, "to": { "region": "flow-2", "edge": "end", "plus": 1 }, "source": ["flow-2"], "fadeIn": 0.4, "fadeOut": 1, "gain": 0.38, "parameters": { "filter": 0.62, "reverb": 0.36, "echo": 0.22, "echoBeats": 0.75 } },
+    { "track": "bed", "key": "bed:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 4.5 }, "source": ["chorus"], "fadeIn": 0.5, "fadeOut": 4.5, "gain": 0.52, "parameters": { "reverb": 0.55 } },
+    { "track": "bed", "key": "bed:fade-out", "from": { "region": "fade-out", "edge": "start" }, "to": { "region": "fade-out", "edge": "end", "plus": 5 }, "source": ["fade-out"], "fadeIn": 2, "fadeOut": 5, "gain": 0.36, "parameters": { "filter": 0.48, "reverb": 0.74 } },
+    { "track": "guide", "key": "guide:smoke-in", "from": { "region": "smoke-in", "edge": "start" }, "to": { "region": "smoke-in", "edge": "end" }, "source": ["smoke-in"] },
+    { "track": "guide", "key": "guide:flow-1", "from": { "region": "flow-1", "edge": "start" }, "to": { "region": "flow-1", "edge": "end" }, "source": ["flow-1"] },
+    { "track": "guide", "key": "guide:air-refrain", "from": { "region": "air-refrain", "edge": "start" }, "to": { "region": "air-refrain", "edge": "end" }, "source": ["air-refrain"] },
+    { "track": "guide", "key": "guide:flow-2", "from": { "region": "flow-2", "edge": "start" }, "to": { "region": "flow-2", "edge": "end" }, "source": ["flow-2"] },
+    { "track": "guide", "key": "guide:chorus", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:fade-out", "from": { "region": "fade-out", "edge": "start" }, "to": { "region": "fade-out", "edge": "end" }, "source": ["fade-out"] },
+    { "track": "drone", "key": "drone:haze", "from": { "region": "smoke-in", "edge": "start" }, "to": { "region": "air-refrain", "edge": "end", "plus": 1 }, "fadeIn": 3, "fadeOut": 1.5, "gain": 0.48, "parameters": { "warmth": 0.34, "build": 0.58, "movement": 0.42, "octave": -1, "reverb": 0.68 } },
+    { "track": "drone", "key": "drone:tail", "from": { "region": "sign-off", "edge": "start" }, "to": { "region": "fade-out", "edge": "end", "plus": 5 }, "fadeIn": 2, "fadeOut": 6, "gain": 0.46, "parameters": { "warmth": 0.52, "build": 0.14, "movement": 0.3, "octave": -1, "reverb": 0.76 } },
+    { "track": "drums", "key": "drums:lazy-1", "from": { "region": "flow-1", "edge": "start" }, "to": { "region": "flow-1", "edge": "end" }, "fadeIn": 0.12, "fadeOut": 0.5, "gain": 0.88, "parameters": { "style": "boombap", "intensity": 0.52, "build": 0.72, "swing": 0.24, "halfTime": 0, "reverb": 0.28 } },
+    { "track": "drums", "key": "drums:lazy-2", "from": { "region": "flow-2", "edge": "start" }, "to": { "region": "flow-2", "edge": "end" }, "fadeIn": 0.08, "fadeOut": 0.3, "gain": 0.92, "parameters": { "style": "boombap", "intensity": 0.62, "build": 0.82, "swing": 0.24, "halfTime": 0, "reverb": 0.3 } },
+    { "track": "drums", "key": "drums:hook", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end" }, "fadeIn": 0.15, "fadeOut": 1.4, "gain": 0.86, "parameters": { "style": "boombap", "intensity": 0.7, "build": 0.8, "swing": 0.2, "halfTime": 0, "reverb": 0.38 } },
+    { "track": "bass", "key": "bass:lazy-1", "from": { "region": "flow-1", "edge": "start" }, "to": { "region": "flow-1", "edge": "end" }, "fadeIn": 0.12, "fadeOut": 0.5, "gain": 0.9, "parameters": { "style": "sub", "intensity": 0.58, "build": 0.74, "warmth": 0.44, "swing": 0.22 } },
+    { "track": "bass", "key": "bass:lazy-2", "from": { "region": "flow-2", "edge": "start" }, "to": { "region": "flow-2", "edge": "end" }, "fadeIn": 0.08, "fadeOut": 0.3, "gain": 0.94, "parameters": { "style": "boombap", "intensity": 0.66, "build": 0.84, "warmth": 0.52, "swing": 0.22 } },
+    { "track": "bass", "key": "bass:hook", "from": { "region": "chorus", "edge": "start" }, "to": { "region": "chorus", "edge": "end", "plus": 1.8 }, "fadeIn": 0.15, "fadeOut": 2, "gain": 0.9, "parameters": { "style": "sub", "intensity": 0.72, "build": 0.8, "warmth": 0.4, "swing": 0.2 } }
+  ]
+}

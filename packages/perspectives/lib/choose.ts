@@ -149,6 +149,7 @@ export async function perspectivesFor(
   song: string,
   {
     count = howMany(song),
+    minCount = 0,
     choirSize,
     only,
     always,
@@ -157,6 +158,8 @@ export async function perspectivesFor(
     base,
   }: {
     count?: number
+    /** Floor on how many additional non-clashing Perspectives to draw (e.g. from an Arrangement's `minPerspectives`). */
+    minCount?: number
     choirSize: number
     only?: readonly string[]
     /** Perspectives always active on this Song before drawing additional non-clashing ones. */
@@ -185,7 +188,8 @@ export async function perspectivesFor(
   const pool = records.filter(
     (r) => !excluded.has(r.slug) && !required.some((req) => req.slug === r.slug || clash(req, r)),
   )
-  return resolve([...required, ...draw(pool, song, count)], song, choirSize, base)
+  const target = Math.max(count, Math.max(0, minCount - required.length))
+  return resolve([...required, ...draw(pool, song, target)], song, choirSize, base)
 }
 
 /** How a Song's Perspectives read, for anyone watching, after the word "heard". */

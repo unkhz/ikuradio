@@ -1,0 +1,45 @@
+{
+  "id": "the-cabaret",
+  "title": "The Cabaret",
+  "instances": [
+    { "name": "curtain-up", "part": "spoken", "parameters": { "lines": 2, "rate": 0.94 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "wordiness": 0.6, "ceiling": 2.5, "pattern": "jazz", "motif": "abac", "swing": 0.72 } },
+    { "name": "pre-1", "part": "pre-chorus", "parameters": { "wordiness": 0.58, "ceiling": 1.5, "pattern": "blues-8", "swing": 0.72 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0.5, "pattern": "jazz", "motif": "call-response", "swing": 0.7, "bounce": 0.62 }, "ending": "half" },
+    { "name": "spotlight", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "wordiness": 0.64, "ceiling": 2, "pattern": "blues-8", "motif": "aab", "swing": 0.78 } },
+    { "name": "chorus", "part": "chorus", "parameters": { "wordiness": 0.55, "ceiling": 0.5, "pattern": "jazz", "motif": "call-response", "swing": 0.7, "bounce": 0.65 }, "ending": "full" },
+    { "name": "bow", "part": "refrain", "parameters": { "lines": 2, "wordiness": 0.35, "pattern": "jazz", "swing": 0.65 }, "ending": "full" }
+  ],
+  "tempo": [
+    { "bpm": null },
+    { "region": "verse-1", "bpm": 94 },
+    { "region": "bow", "bpm": 84 }
+  ],
+  "tracks": ["voice", "bed", "guide", "drums", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:curtain-up", "from": { "region": "curtain-up", "edge": "start" }, "to": { "region": "curtain-up", "edge": "end" }, "source": ["curtain-up"], "gain": 0.96, "parameters": { "breath": "plain", "reverb": 0.34 } },
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "plain", "humanness": 0.95, "reverb": 0.34 } },
+    { "track": "voice", "key": "voice:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "pre-1", "edge": "end" }, "source": ["pre-1"], "parameters": { "singers": "duet", "breath": "plain", "humanness": 0.95, "reverb": 0.38 } },
+    { "track": "voice", "key": "voice:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"], "gain": 1.04, "parameters": { "singers": "choir", "breath": "plain", "humanness": 1, "reverb": 0.42 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "solo", "breath": "pressed", "humanness": 1.05, "reverb": 0.36 } },
+    { "track": "voice", "key": "voice:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"], "gain": 1.06, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 1, "reverb": 0.44 } },
+    { "track": "voice", "key": "voice:bow", "from": { "region": "bow", "edge": "start" }, "to": { "region": "bow", "edge": "end" }, "source": ["bow"], "gain": 0.94, "parameters": { "singers": "solo", "breath": "soft", "humanness": 1.05, "reverb": 0.52 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 2 }, "source": ["verse-1"], "fadeIn": 0.8, "fadeOut": 2, "gain": 0.42, "parameters": { "reverb": 0.36 } },
+    { "track": "bed", "key": "bed:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "pre-1", "edge": "end", "plus": 2 }, "source": ["pre-1"], "fadeIn": 0.5, "fadeOut": 2, "gain": 0.46, "parameters": { "reverb": 0.38 } },
+    { "track": "bed", "key": "bed:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end", "plus": 2.5 }, "source": ["chorus"], "fadeIn": 0.4, "fadeOut": 2.5, "gain": 0.5, "parameters": { "reverb": 0.42 } },
+    { "track": "bed", "key": "bed:spotlight", "from": { "region": "spotlight", "edge": "start" }, "to": { "region": "spotlight", "edge": "end", "plus": 2 }, "source": ["spotlight"], "fadeIn": 0.6, "fadeOut": 2, "gain": 0.48, "parameters": { "reverb": 0.4 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 2 }, "source": ["verse-2"], "fadeIn": 0.5, "fadeOut": 2, "gain": 0.46, "parameters": { "reverb": 0.38 } },
+    { "track": "bed", "key": "bed:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end", "plus": 2.5 }, "source": ["chorus"], "fadeIn": 0.4, "fadeOut": 2.5, "gain": 0.52, "parameters": { "reverb": 0.44 } },
+    { "track": "bed", "key": "bed:bow", "from": { "region": "bow", "edge": "start" }, "to": { "region": "bow", "edge": "end", "plus": 4.5 }, "source": ["bow"], "fadeIn": 0.8, "fadeOut": 4.5, "gain": 0.4, "parameters": { "reverb": 0.5 } },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:pre-1", "from": { "region": "pre-1", "edge": "start" }, "to": { "region": "pre-1", "edge": "end" }, "source": ["pre-1"] },
+    { "track": "guide", "key": "guide:chorus:1", "from": { "region": "chorus", "hearing": 1, "edge": "start" }, "to": { "region": "chorus", "hearing": 1, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:spotlight", "from": { "region": "spotlight", "edge": "start" }, "to": { "region": "spotlight", "edge": "end" }, "source": ["spotlight"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:chorus:2", "from": { "region": "chorus", "hearing": 2, "edge": "start" }, "to": { "region": "chorus", "hearing": 2, "edge": "end" }, "source": ["chorus"] },
+    { "track": "guide", "key": "guide:bow", "from": { "region": "bow", "edge": "start" }, "to": { "region": "bow", "edge": "end" }, "source": ["bow"] },
+    { "track": "drums", "key": "drums:brush", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "bow", "edge": "end", "plus": 1 }, "fadeIn": 0.4, "fadeOut": 2.5, "gain": 0.78, "parameters": { "style": "brush", "kit": "brush", "intensity": 0.52, "build": 0.76, "swing": 0.38, "halfTime": 0, "reverb": 0.3 } },
+    { "track": "bass", "key": "bass:walk", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "bow", "edge": "end", "plus": 1.5 }, "fadeIn": 0.4, "fadeOut": 2.5, "gain": 0.84, "parameters": { "style": "walking", "intensity": 0.62, "build": 0.82, "warmth": 0.56, "swing": 0.35 } }
+  ]
+}

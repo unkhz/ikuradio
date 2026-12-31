@@ -1,0 +1,41 @@
+{
+  "id": "the-hymnal",
+  "title": "The Hymnal",
+  "instances": [
+    { "name": "opening-air", "part": "interlude", "parameters": { "bars": 4 } },
+    { "name": "invocation", "part": "spoken", "parameters": { "lines": 1, "rate": 0.86 } },
+    { "name": "verse-1", "part": "verse", "parameters": { "strophe": 1, "refrain": "tail-1", "wordiness": 0.58, "ceiling": 2.4, "pattern": "folk", "motif": "abac", "lift": 0.4 } },
+    { "name": "verse-2", "part": "verse", "parameters": { "strophe": 1, "refrain": "tail-1", "wordiness": 0.58, "ceiling": 2.2, "pattern": "folk", "motif": "abac", "lift": 0.55 } },
+    { "name": "verse-3", "part": "verse", "parameters": { "strophe": 1, "refrain": "tail-1", "wordiness": 0.58, "ceiling": 2, "pattern": "folk", "motif": "abac", "lift": 0.72 } },
+    { "name": "verse-4", "part": "verse", "parameters": { "strophe": 1, "refrain": "tail-1", "wordiness": 0.58, "ceiling": 1.6, "pattern": "folk", "motif": "abac", "lift": 0.88 }, "ending": "full" },
+    { "name": "amen", "part": "outro", "parameters": { "lines": 2, "wordiness": 0.3, "ceiling": 2, "pattern": "canon" }, "ending": "full" }
+  ],
+  "tempo": [
+    { "bpm": "mood" },
+    { "region": "invocation", "bpm": null },
+    { "region": "verse-1", "bpm": "mood" }
+  ],
+  "tracks": ["voice", "bed", "guide", "drone", "bass"],
+  "blocks": [
+    { "track": "voice", "key": "voice:invocation", "from": { "region": "invocation", "edge": "start" }, "to": { "region": "invocation", "edge": "end" }, "source": ["invocation"], "gain": 0.92, "parameters": { "breath": "soft", "reverb": 0.48 } },
+    { "track": "voice", "key": "voice:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"], "parameters": { "singers": "solo", "breath": "soft", "humanness": 0.85, "reverb": 0.44 } },
+    { "track": "voice", "key": "voice:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"], "parameters": { "singers": "duet", "breath": "plain", "humanness": 0.88, "reverb": 0.5 } },
+    { "track": "voice", "key": "voice:verse-3", "from": { "region": "verse-3", "edge": "start" }, "to": { "region": "verse-3", "edge": "end" }, "source": ["verse-3"], "parameters": { "singers": "choir", "breath": "plain", "humanness": 0.92, "reverb": 0.58 } },
+    { "track": "voice", "key": "voice:verse-4", "from": { "region": "verse-4", "edge": "start" }, "to": { "region": "verse-4", "edge": "end" }, "source": ["verse-4"], "gain": 1.05, "parameters": { "singers": "choir", "breath": "pressed", "humanness": 0.92, "reverb": 0.64 } },
+    { "track": "voice", "key": "voice:amen", "from": { "region": "amen", "edge": "start" }, "to": { "region": "amen", "edge": "end" }, "source": ["amen"], "gain": 0.96, "parameters": { "singers": "choir", "breath": "soft", "humanness": 1, "reverb": 0.78 } },
+    { "track": "bed", "key": "bed:opening-air", "from": { "region": "opening-air", "edge": "start" }, "to": { "region": "invocation", "edge": "end", "plus": 2 }, "source": ["opening-air"], "fadeIn": 2, "fadeOut": 2.5, "gain": 0.4, "parameters": { "reverb": 0.52 } },
+    { "track": "bed", "key": "bed:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end", "plus": 3 }, "source": ["verse-1"], "fadeIn": 1.2, "fadeOut": 3, "gain": 0.42, "parameters": { "reverb": 0.45 } },
+    { "track": "bed", "key": "bed:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end", "plus": 3 }, "source": ["verse-2"], "fadeIn": 1, "fadeOut": 3, "gain": 0.46, "parameters": { "reverb": 0.48 } },
+    { "track": "bed", "key": "bed:verse-3", "from": { "region": "verse-3", "edge": "start" }, "to": { "region": "verse-3", "edge": "end", "plus": 3 }, "source": ["verse-3"], "fadeIn": 1, "fadeOut": 3, "gain": 0.5, "parameters": { "reverb": 0.54 } },
+    { "track": "bed", "key": "bed:verse-4", "from": { "region": "verse-4", "edge": "start" }, "to": { "region": "verse-4", "edge": "end", "plus": 3.5 }, "source": ["verse-4"], "fadeIn": 0.8, "fadeOut": 3.5, "gain": 0.54, "parameters": { "reverb": 0.58 } },
+    { "track": "bed", "key": "bed:amen", "from": { "region": "amen", "edge": "start" }, "to": { "region": "amen", "edge": "end", "plus": 6 }, "source": ["amen"], "fadeIn": 1.5, "fadeOut": 6, "gain": 0.44, "parameters": { "filter": 0.68, "reverb": 0.78 } },
+    { "track": "guide", "key": "guide:opening-air", "from": { "region": "opening-air", "edge": "start" }, "to": { "region": "opening-air", "edge": "end" }, "source": ["opening-air"] },
+    { "track": "guide", "key": "guide:verse-1", "from": { "region": "verse-1", "edge": "start" }, "to": { "region": "verse-1", "edge": "end" }, "source": ["verse-1"] },
+    { "track": "guide", "key": "guide:verse-2", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "verse-2", "edge": "end" }, "source": ["verse-2"] },
+    { "track": "guide", "key": "guide:verse-3", "from": { "region": "verse-3", "edge": "start" }, "to": { "region": "verse-3", "edge": "end" }, "source": ["verse-3"] },
+    { "track": "guide", "key": "guide:verse-4", "from": { "region": "verse-4", "edge": "start" }, "to": { "region": "verse-4", "edge": "end" }, "source": ["verse-4"] },
+    { "track": "guide", "key": "guide:amen", "from": { "region": "amen", "edge": "start" }, "to": { "region": "amen", "edge": "end" }, "source": ["amen"] },
+    { "track": "drone", "key": "drone:nave", "from": { "region": "verse-2", "edge": "start" }, "to": { "region": "amen", "edge": "end", "plus": 5 }, "fadeIn": 3.5, "fadeOut": 7, "gain": 0.34, "parameters": { "warmth": 0.48, "build": 0.78, "movement": 0.3, "octave": 0, "reverb": 0.68 } },
+    { "track": "bass", "key": "bass:pedal", "from": { "region": "verse-3", "edge": "start" }, "to": { "region": "verse-4", "edge": "end", "plus": 2 }, "fadeIn": 1.5, "fadeOut": 2.5, "gain": 0.52, "parameters": { "style": "sub", "intensity": 0.48, "build": 0.72, "warmth": 0.36, "swing": 0 } }
+  ]
+}
