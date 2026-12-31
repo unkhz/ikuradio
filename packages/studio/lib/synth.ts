@@ -168,19 +168,75 @@ export async function renderSynths(
     }
   }
 
+  const validDrumStyles = new Set([
+    'tribal',
+    'trance',
+    'ritual',
+    'boombap',
+    'brush',
+    'motorik',
+    'industrial',
+    'hand',
+  ] as const)
+  const validDrumKits = new Set(['acoustic', 'brush', 'hand', 'industrial', 'analog', 'sub808'] as const)
+  type DrumStyle = Extract<SynthSpec, { kind: 'drums' }>['style']
+  type DrumKit = NonNullable<Extract<SynthSpec, { kind: 'drums' }>['kit']>
+
+  const pickDrumKit = (style: DrumStyle, explicitKit: unknown, songKey: string): DrumKit => {
+    if (typeof explicitKit === 'string' && validDrumKits.has(explicitKit as DrumKit)) return explicitKit as DrumKit
+    if (style === 'brush') return 'brush'
+    if (style === 'hand') return 'hand'
+    if (style === 'industrial') return 'industrial'
+    if (style === 'motorik') return 'acoustic'
+    const text = `${mood.descriptions.join(' ')} ${mood.character.sound ?? ''}`.toLowerCase()
+    if (/\b(jazz|swing|cabaret|bossa|lounge|brush|nocturne|waltz)\b/.test(text)) return 'brush'
+    if (/\b(industrial|metal|anvil|clockwork|foundry|mechanical|noise|concrete|factory|steel)\b/.test(text)) return 'industrial'
+    if (/\b(folk|kantele|acoustic|chamber|wood|tribal|taiko|djembe|tabla|frame|nordic|celtic|medieval|sacred)\b/.test(text)) {
+      return style === 'boombap' ? 'acoustic' : 'hand'
+    }
+    if (/\b(synth|analog|berlin|kraut|vapor|electro|retro|cassette|lofi|lo-fi|dub)\b/.test(text)) return 'analog'
+    // Deterministic per-Song kit rotation biased toward non-808 organic & analog timbres
+    let h = 2166136261
+    for (let i = 0; i < songKey.length; i++) {
+      h ^= songKey.charCodeAt(i)
+      h = Math.imul(h, 16777619)
+    }
+    const pool: DrumKit[] =
+      style === 'boombap'
+        ? ['acoustic', 'analog', 'acoustic', 'brush', 'sub808']
+        : style === 'trance'
+          ? ['analog', 'industrial', 'acoustic', 'sub808']
+          : ['hand', 'acoustic', 'analog', 'industrial', 'hand', 'sub808']
+    return pool[(h >>> 0) % pool.length]!
+  }
+
+  const pickDrumGroove = (style: DrumStyle, songKey: string): number => {
+    let h = 0x811c9dc5
+    const key = `${songKey}:${style}`
+    for (let i = 0; i < key.length; i++) {
+      h ^= key.charCodeAt(i)
+      h = Math.imul(h, 16777619)
+    }
+    return (h >>> 0) % 4
+  }
+
   for (const making of asked.drums) {
     for (const [n, placing] of making.placings.entries()) {
       // drums are strictly silent in free time
       if (placing.bpm === null || !(placing.bpm > 0)) continue
       const at = placing.at - offset
       const params = placing.parameters ?? {}
-      const style =
-        params.style === 'trance' || params.style === 'ritual' || params.style === 'boombap'
-          ? params.style
+      const style: DrumStyle =
+        typeof params.style === 'string' && validDrumStyles.has(params.style as DrumStyle)
+          ? (params.style as DrumStyle)
           : 'tribal'
+      const kit = pickDrumKit(style, params.kit, `${songNumber}`)
+      const groove = pickDrumGroove(style, `${songNumber}`)
       const spec: Extract<SynthSpec, { kind: 'drums' }> = {
         kind: 'drums',
         style,
+        kit,
+        groove,
         mode: mood.character.mode,
         tonic,
         bpm: placing.bpm,

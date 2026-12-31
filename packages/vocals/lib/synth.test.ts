@@ -129,6 +129,42 @@ describe('procedural synth tracks (drone & pulse)', () => {
     expect(silent.every((s) => s === 0)).toBe(true)
   })
 
+  it('renders all 8 drum styles, 6 distinct timbre kits, and 4 grooves with bit-for-bit browser synth.js parity', () => {
+    const browserSource = readFileSync(new URL('../../ui/public/synth.js', import.meta.url), 'utf8')
+    const sandbox: { ikuradioSynth?: { render: (spec: unknown) => Float32Array } } = {}
+    new Function('globalThis', browserSource)(sandbox)
+
+    const styles = ['tribal', 'trance', 'ritual', 'boombap', 'brush', 'motorik', 'industrial', 'hand'] as const
+    const kits = ['acoustic', 'brush', 'hand', 'industrial', 'analog', 'sub808'] as const
+
+    // Every style produces non-silent bounded audio and matches browser synth.js sample-for-sample
+    for (const style of styles) {
+      const groove0 = renderDrums({ kind: 'drums', style, groove: 0, mode: 'dorian', tonic: 45, bpm: 92, seconds: 3, intensity: 0.7, build: 0.85, seed: `s-${style}` })
+      const groove2 = renderDrums({ kind: 'drums', style, groove: 2, mode: 'dorian', tonic: 45, bpm: 92, seconds: 3, intensity: 0.7, build: 0.85, seed: `s-${style}` })
+      expect(groove0).not.toEqual(groove2)
+      const browser0 = sandbox.ikuradioSynth!.render({ kind: 'drums', style, groove: 0, mode: 'dorian', tonic: 45, bpm: 92, seconds: 3, intensity: 0.7, build: 0.85, seed: `s-${style}` })
+      expect(browser0).toEqual(groove0)
+      let peak = 0
+      for (let i = 0; i < groove0.length; i++) peak = Math.max(peak, Math.abs(groove0[i]!))
+      expect(peak).toBeGreaterThan(0.12)
+      expect(peak).toBeLessThanOrEqual(0.8)
+    }
+
+    // All 6 kits produce genuinely distinct waveforms for the same groove & seed, with 100% browser parity
+    const renderedKits = kits.map((kit) => {
+      const spec = { kind: 'drums' as const, style: 'boombap' as const, kit, groove: 1, mode: 'aeolian', tonic: 45, bpm: 84, seconds: 2, intensity: 0.75, build: 0.85, seed: 'kit-diff' }
+      const native = renderDrums(spec)
+      const browser = sandbox.ikuradioSynth!.render(spec)
+      expect(browser).toEqual(native)
+      return native
+    })
+    for (let i = 0; i < renderedKits.length; i++) {
+      for (let j = i + 1; j < renderedKits.length; j++) {
+        expect(renderedKits[i]).not.toEqual(renderedKits[j])
+      }
+    }
+  })
+
   it('renders chromatic and modulated drone chords smoothly with bounded peaks', () => {
     const chrom = renderDrone({
       kind: 'drone',

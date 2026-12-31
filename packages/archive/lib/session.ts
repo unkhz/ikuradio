@@ -249,7 +249,9 @@ export type SessionSynth =
     }
   | {
       kind: 'drums'
-      style: 'tribal' | 'trance' | 'ritual' | 'boombap'
+      style: 'tribal' | 'trance' | 'ritual' | 'boombap' | 'brush' | 'motorik' | 'industrial' | 'hand'
+      kit?: 'sub808' | 'acoustic' | 'brush' | 'hand' | 'industrial' | 'analog'
+      groove?: number
       mode: string
       tonic: number
       bpm: number
