@@ -68,7 +68,7 @@ export type Settings = {
    * key, if they lose it. Hooked where a section's bed is grown, and where
    * its guide is hummed.
    */
-  'bridge-beds': { instead?: string; melody: boolean; row?: number[] }
+  'bridge-beds': { instead?: string; melody: boolean; row?: number[]; silent?: boolean }
   /**
    * Whether the Song plays its verse as it remembers it, or as a melody
    * written anew for this Song alone, to the verse's own rhythm. The tune
@@ -102,17 +102,19 @@ export type Settings = {
    */
   lyrics: { verse: Lyrics; chorus: Lyrics }
   /**
-   * Which language the Song is written and sung in: `'en'` by default, or
-   * `'fi'` for Finnish (written by Poro and sung via Chimera's Finnish front end).
-   * Hooked where the Studio wakes the mind, composes lyrics, and performs takes.
+   * Which language the Song is written and sung in: `'en'` by default, `'fi'`
+   * for Finnish (Poro + Chimera Finnish front end), or `'es'` for Spanish
+   * (Chimera Spanish front end). Hooked where the Studio wakes the mind,
+   * composes lyrics, and performs takes.
    */
-  language: { code: 'en' | 'fi' }
+  language: { code: 'en' | 'fi' | 'es' }
   /**
    * Chimera vocal timbre and personality shaping for the lead and backing harmonies.
    * Turned by extreme singer Perspectives (operatic ring, whisper, gravel/growl,
-   * chimeric hybrids). Hooked where the choir is gathered and where each take is performed.
+   * chimeric hybrids) or per-part whisper delivery (`whisperPart`).
+   * Hooked where the choir is gathered and where each take is performed.
    */
-  voice: { lead: VoiceTone; harmony: VoiceTone }
+  voice: { lead: VoiceTone; harmony: VoiceTone; whisperPart?: 'verse' | 'chorus' }
 }
 
 /** Chimera vocal timbre and tract shaping for one choir role (`lead` or `harmony`). */

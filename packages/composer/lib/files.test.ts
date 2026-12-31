@@ -32,7 +32,7 @@ describe("every Perspective's record, at the Composer", () => {
     const checked = await post('/perspective/check', full)
     expect(checked.odds.active).toBe(true)
     expect(checked.odds.share).toBeCloseTo(full.weight / checked.odds.total, 9)
-    expect(checked.clashes.map((one: any) => one.slug).sort()).toEqual(['choir-in-the-verses', 'choir-lone'])
+    expect(checked.clashes.map((one: any) => one.slug).sort()).toEqual(['choir-cathedral', 'choir-in-the-verses', 'choir-lone'])
     expect(checked.turn).toBe(true)
     expect(checked.changed.find((leaf: any) => leaf.path.join('.') === 'choir.size')).toMatchObject({ without: 1, with: 4 })
     // heavier, it is drawn more; retired, never

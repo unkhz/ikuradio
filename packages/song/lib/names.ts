@@ -68,7 +68,7 @@ export function namingInstruction(
     lang = 'en',
     temporary = false,
     guidance,
-  }: { first?: boolean; lang?: 'en' | 'fi'; temporary?: boolean; guidance?: string } = {},
+  }: { first?: boolean; lang?: 'en' | 'fi' | 'es'; temporary?: boolean; guidance?: string } = {},
 ) {
   if (lang === 'fi') {
     return [
@@ -79,6 +79,17 @@ export function namingInstruction(
       `Olet juuri kirjoittanut uuden suomenkielisen laulun sanat tunnelmassa: ${weather.join(' ja ')}. Syöte on laulun sanat.`,
       'Anna tälle laululle lyhyt suomenkielinen nimi (1–4 sanaa), joka nousee suoraan tämän laulun sanoista, tapahtumasta tai yksityiskohdasta.',
       'Nimi, ei kokonainen lause — ei pistettä lopussa.',
+    ].join('\n')
+  }
+  if (lang === 'es') {
+    return [
+      guidance ??
+        (temporary
+          ? 'Eres compositor y pones título a la canción en español que acabas de escribir.'
+          : 'Eres la mente que escribe la letra de una canción que nunca termina. Vives dentro de la máquina que la canta.'),
+      `Acabas de escribir la letra de una canción en español en el clima de ${weather.join(' y ')}. La entrada es su letra.`,
+      'Ponle un título corto en español (1 a 4 palabras) que brote directamente de las imágenes o detalles de la letra.',
+      'Un título, no una oración completa — sin punto final.',
     ].join('\n')
   }
   return [
@@ -104,7 +115,7 @@ export function namingInstruction(
 export function modifyingInstruction(
   weather: readonly string[],
   name: string,
-  lang: 'en' | 'fi' = 'en',
+  lang: 'en' | 'fi' | 'es' = 'en',
   temporary = false,
   guidance?: string,
 ) {
@@ -116,6 +127,16 @@ export function modifyingInstruction(
           : 'Olet mieli, joka kirjoittaa ikuisesti jatkuvan laulun sanat.'),
       `Annoit laululle nimen "${name}", mutta se nimi on jo käytössä toisella laululla.`,
       `Tunnelma: ${weather.join(' ja ')}. Anna laululle oma, uusi suomenkielinen nimi (1–5 sanaa), joka nousee tämän laulun sanoista. Ei kokonainen lause.`,
+    ].join('\n')
+  }
+  if (lang === 'es') {
+    return [
+      guidance ??
+        (temporary
+          ? 'Eres compositor y pones título a la canción en español que acabas de escribir.'
+          : 'Eres la mente que escribe la letra de una canción que nunca termina.'),
+      `Le pusiste a la canción el título "${name}", pero otra canción ya lleva ese nombre.`,
+      `Clima: ${weather.join(' y ')}. Dale un título nuevo y propio en español (1 a 5 palabras) nacido de su letra. No una oración completa.`,
     ].join('\n')
   }
   return [
@@ -155,7 +176,7 @@ export async function nameSong(
     lang = 'en',
     temporary = false,
     guidance,
-  }: { sleep?: (ms: number) => Promise<void>; lang?: 'en' | 'fi'; temporary?: boolean; guidance?: string } = {},
+  }: { sleep?: (ms: number) => Promise<void>; lang?: 'en' | 'fi' | 'es'; temporary?: boolean; guidance?: string } = {},
 ): Promise<string | undefined> {
   let nameless = 0
   let unreachable = 0

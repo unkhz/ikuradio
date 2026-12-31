@@ -72,7 +72,9 @@ export type ResolvedInstance = {
   humanness: number
   breath?: string
   voiceTone?: { lead?: VoiceTone; harmony?: VoiceTone }
-  lang: 'en' | 'fi'
+  lang: 'en' | 'fi' | 'es'
+  /** True when the `part-whisper` Perspective redirects this written part to aspirated whispered delivery instead of singing. */
+  whisper?: boolean
   bridge: {
     humming: number
     choir: boolean
@@ -118,6 +120,7 @@ function resolvedScope(inst: {
   singersCount: number
   breath?: string
   humanness: number
+  whisper?: boolean
   moodMode: ModeName
   moodBpm: number
 }): string {
@@ -149,6 +152,7 @@ function resolvedScope(inst: {
   tags.push(`sg=${inst.singersCount}`)
   if (inst.breath) tags.push(`br=${inst.breath}`)
   tags.push(`hum=${round3(inst.humanness)}`)
+  if (inst.whisper) tags.push('wsp=1')
   return `@${tags.join(',')}`
 }
 
@@ -170,8 +174,8 @@ export function resolveInstances(
   const lang = settings.language?.code ?? 'en'
   const baseHumanness = settings.humanness.scale
   const bridgeSettings = {
-    humming: settings['bridge-singers'].humming,
-    choir: settings['bridge-singers'].choir,
+    humming: settings['bridge-beds'].silent ? 0 : settings['bridge-singers'].humming,
+    choir: settings['bridge-beds'].silent ? false : settings['bridge-singers'].choir,
     ...(settings['bridge-voice'].syllables ? { scat: settings['bridge-voice'].syllables } : {}),
   }
 
@@ -228,6 +232,7 @@ export function resolveInstances(
       typeof p.voice?.humanness === 'number' ? baseHumanness * p.voice.humanness : baseHumanness
     const breath = typeof p.voice?.breath === 'string' ? p.voice.breath : undefined
     const voiceTone = settings.voice
+    const whisper = Boolean(settings.voice?.whisperPart && settings.voice.whisperPart === p.type && words === 'written')
 
     const extras = {
       ...(numParam(p.parameters, 'bars') !== undefined ? { bars: numParam(p.parameters, 'bars') } : {}),
@@ -249,6 +254,7 @@ export function resolveInstances(
       singersCount: singers.length,
       breath,
       humanness,
+      whisper,
       moodMode,
       moodBpm,
     })
@@ -273,6 +279,7 @@ export function resolveInstances(
       humanness,
       ...(breath ? { breath } : {}),
       ...(voiceTone ? { voiceTone } : {}),
+      ...(whisper ? { whisper } : {}),
       lang,
       bridge: bridgeSettings,
       extras,

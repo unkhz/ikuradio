@@ -49,7 +49,7 @@ describe('the Perspectives', () => {
         expect(settings.development.ornaments).toBeLessThanOrEqual(3)
         expect(settings.development.steps).toBeLessThanOrEqual(2)
         expect(settings.choir.size).toBeGreaterThanOrEqual(1)
-        expect(settings.choir.size).toBeLessThanOrEqual(4)
+        expect(settings.choir.size).toBeLessThanOrEqual(6)
         expect(settings.humanness.scale).toBeGreaterThan(0)
         expect(settings.humanness.scale).toBeLessThanOrEqual(2)
         expect(settings['bridge-singers'].humming).toBeGreaterThanOrEqual(0)

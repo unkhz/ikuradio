@@ -205,7 +205,7 @@ export {
 export type Singer = 'male' | 'female' | 'child'
 
 /** Language front end for Chimera's built-in Latin-script router (`'en'` when omitted). */
-export type VoiceLang = 'en' | 'tr' | 'fi'
+export type VoiceLang = 'en' | 'tr' | 'fi' | 'es'
 
 /** Continuous Chimera vocal-tract body blend (0..1 each; `{ female: 0, child: 0 }` is male). */
 export type BodyMix = { female: number; child: number }

@@ -103,10 +103,12 @@ export function frequenciesOf(session: Session): FrequencyTag[] {
     if (priority || !bySlug.has(slug)) bySlug.set(slug, name.trim())
   }
 
-  // 1. Perspectives (merging `language-finnish` / `lang-finnish` onto `finnish` so the words speak for themselves)
+  // 1. Perspectives (merging language perspectives onto their language slug so the words speak for themselves)
   for (const p of session.perspectives ?? []) {
     if (p.slug === 'lang-finnish' || p.slug === 'language-finnish') {
       add('finnish', 'Finnish')
+    } else if (p.slug === 'lang-spanish' || p.slug === 'language-spanish') {
+      add('spanish', 'Spanish')
     } else {
       add(p.slug, p.title)
     }

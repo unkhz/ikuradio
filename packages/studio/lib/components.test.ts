@@ -458,4 +458,49 @@ describe('Studio support for new parts, voice controls, drone, and pulse', () =>
       for (const s of synths) rmSync(s.file, { force: true })
     }
   })
+
+  it('performs part-whisper as aspirated whisper speech on the chosen part while singing other parts and keeps bridge-silence silent', async () => {
+    const { perspectivesFor } = await import('perspectives')
+    const { perform } = await import('./perform.js')
+    const { resolveInstances } = await import('./resolve.js')
+    const { growBeds } = await import('music')
+    const base = madeFromSession(archived)[0]!
+
+    const whisperRes = await perspectivesFor('10005', { choirSize: 3, only: ['part-whisper', 'bridge-silence', 'melody-delta-blues'] })
+    const chosenPart = whisperRes.settings.voice.whisperPart
+    expect(chosenPart === 'verse' || chosenPart === 'chorus').toBe(true)
+    expect(whisperRes.settings['bridge-beds'].silent).toBe(true)
+    expect(whisperRes.settings.melody.verse.bend).toBeGreaterThanOrEqual(0.85)
+
+    const iter = {
+      ...base.composed,
+      settings: whisperRes.settings,
+      perspectives: whisperRes.perspectives,
+    }
+    const performedParts = [
+      { name: 'verse-1', type: 'verse', content: 'Quiet wind moves over stone,\nsoft grey mist along the wall.', index: 0, words: 'written' as const },
+      { name: 'bridge-1', type: 'bridge', content: '', index: 0, words: 'none' as const },
+      { name: 'chorus', type: 'chorus', content: 'Turn the dial toward the dark,\nhear the signal cross the night.', index: 0, words: 'written' as const },
+    ]
+    const resolved = resolveInstances(iter, performedParts)
+    expect(resolved[1]!.bridge.humming).toBe(0)
+    expect(resolved[chosenPart === 'verse' ? 0 : 2]!.whisper).toBe(true)
+    expect(resolved[chosenPart === 'verse' ? 2 : 0]!.whisper).toBeUndefined()
+
+    const lines = await perform(iter, [], performedParts)
+    const whisperedLines = lines.filter((l) => l.part === chosenPart)
+    const sungLines = lines.filter((l) => l.part === (chosenPart === 'verse' ? 'chorus' : 'verse'))
+    expect(whisperedLines.length).toBe(2)
+    expect(whisperedLines.every((l) => Boolean(l.speech) && l.speech!.breathiness! >= 0.9 && l.voices.length === 0)).toBe(true)
+    expect(sungLines.length).toBe(2)
+    expect(sungLines.every((l) => l.voices.length > 0 && !l.speech)).toBe(true)
+
+    const grew = await growBeds(
+      [{ key: 'bed:bridge-1', kind: 'bridge:verse>chorus', part: 'bridge', seconds: 8 }],
+      firstMood,
+      { bridgeBeds: whisperRes.settings['bridge-beds'] },
+    )
+    expect(grew.grown).toBe(0)
+    expect(grew.beds.size).toBe(0)
+  })
 })

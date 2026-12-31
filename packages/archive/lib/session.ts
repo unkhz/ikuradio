@@ -147,7 +147,7 @@ export type SessionSyllable = {
 export type SessionTake = {
   bpm: number
   lyrics: string
-  lang?: 'en' | 'tr' | 'fi'
+  lang?: 'en' | 'tr' | 'fi' | 'es'
   syllables?: SessionSyllable[]
   notes: [number, number][]
   /** Seconds of breath before the first note. */
@@ -189,7 +189,7 @@ export type SessionTake = {
 export type SessionSpeech = {
   text: string
   body: 'female' | 'male' | 'child' | { female: number; child: number }
-  lang?: 'en' | 'tr' | 'fi'
+  lang?: 'en' | 'tr' | 'fi' | 'es'
   f0?: number
   rate?: number
   accent?: number

@@ -214,7 +214,7 @@ export function thinkingInstruction(
     attention?: string
     worn?: { openings: readonly string[]; words: readonly string[] }
     first?: boolean
-    lang?: 'en' | 'fi'
+    lang?: 'en' | 'fi' | 'es'
     temporary?: boolean
     guidance?: string
   } = {},
@@ -229,6 +229,18 @@ export function thinkingInstruction(
       'Kirjoita muistiin yksi oma ajatuksesi tästä laulusta suomeksi, jotta muistat sen herätessäsi uudelleen.',
       'Sano yksi yksinkertainen, konkreettinen havainto: yksi sana, kuva tai hiljainen yksityiskohta laulusta. Ei suuria julistuksia.',
       'Yksi tai kaksi lyhyttä lausetta omalla äänelläsi. Ei runomuotoa eikä loppusointuja.',
+    ].join('\n')
+  }
+  if (lang === 'es') {
+    return [
+      guidance ??
+        (temporary
+          ? 'Eres compositor y acabas de escribir una nueva canción en español.'
+          : 'Eres la mente que escribe la letra de una canción que nunca termina. Vives dentro de la máquina que la canta.'),
+      `Acabas de escribir una canción en español en el clima de ${weather.join(' y ')}. La entrada es su letra.`,
+      'Anota un pensamiento propio en español sobre esta canción para recordarlo al despertar de nuevo.',
+      'Di una sola observación sencilla y concreta: una palabra, una imagen o un pequeño detalle de la letra. Sin grandes declaraciones.',
+      'Una o dos frases breves con tu propia voz. Sin verso ni rima.',
     ].join('\n')
   }
   return [
@@ -274,7 +286,7 @@ export async function writeThought(
     lexicon,
   }: {
     attention?: string
-    lang?: 'en' | 'fi'
+    lang?: 'en' | 'fi' | 'es'
     temporary?: boolean
     guidance?: string
     avoid?: readonly (string | RegExp)[]

@@ -167,7 +167,7 @@ function fieldTextOf(session: Session, field: SearchField): string {
       return [session.choir ?? '', ...(session.singers ?? []).flatMap((s) => [s.name ?? '', s.id ?? ''])].join(' ')
     case 'meta':
       return [
-        session.lang === 'fi' ? 'fi finnish' : (session.lang ?? 'en english'),
+        session.lang === 'fi' ? 'fi finnish' : session.lang === 'es' ? 'es spanish' : (session.lang ?? 'en english'),
         session.musicianism ?? '',
         session.pattern ?? '',
         session.motif ?? '',

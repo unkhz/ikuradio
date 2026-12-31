@@ -476,7 +476,7 @@ export async function perform(
       ? undefined
       : await stressedLine(line, syllables, { lang: inst.lang })
     const explicitSyllables =
-      !hummed && inst.lang !== 'fi' && hasSpecialWord(words)
+      !hummed && inst.lang === 'en' && hasSpecialWord(words)
         ? await resolveLineSyllables(words).catch(() => undefined)
         : undefined
     const baseLineOpts = {
@@ -660,6 +660,52 @@ export async function perform(
       voiced: scoreSeconds(score) - rest,
       ...grownOf(inst.type, index, score, explicit),
       quickest: Math.round(fastest * 1000) / 1000,
+      ...(written ? { written } : {}),
+      ...instanceTags(inst),
+    }
+  }
+
+  /**
+   * Whispers one written line through Chimera's speaking throat with heavy
+   * aspiration (`part-whisper` Perspective) instead of singing it, while keeping
+   * the section's harmonic guide (`written`) and bar duration intact so beds align.
+   */
+  const whisperLine = async (
+    inst: ResolvedInstance,
+    index: number,
+    line: string,
+    fitted: Promise<Fitted & { hummed: boolean }>,
+    written?: Written,
+  ): Promise<Omit<SungLine, 'at'>> => {
+    const { score } = await fitted
+    const [lead] = inst.singers
+    const speech: SpeechSpec = {
+      text: line,
+      body: lead!.body,
+      ...(inst.lang !== 'en' ? { lang: inst.lang } : {}),
+      rate: 0.84,
+      breathiness: 0.92,
+      tension: 0.16,
+      pressure: 6.2,
+      brightness: 0.22,
+      vibratoRate: 4.5,
+    }
+    const said = await speakInto(speech)
+    const barSeconds = scoreSeconds(score)
+    const seconds = Math.max(said.seconds + 0.35, barSeconds)
+    return {
+      part: inst.type,
+      region: inst.region,
+      words: 'spoken',
+      index,
+      lyrics: line,
+      file: said.file,
+      voices: [],
+      speech,
+      recordings: [said.file],
+      seconds,
+      enters: 0.06,
+      voiced: said.seconds,
       ...(written ? { written } : {}),
       ...instanceTags(inst),
     }
@@ -1113,7 +1159,14 @@ export async function perform(
     }
     for (const { line, index } of writtenLines) {
       const key = lineKey(inst.type, index, line, inst.scope)
-      if (!takes.has(key)) takes.set(key, sing(inst, index, line, fits.get(key)!, written.get(key), key, explicit))
+      if (!takes.has(key)) {
+        takes.set(
+          key,
+          inst.whisper
+            ? whisperLine(inst, index, line, fits.get(key)!, written.get(key))
+            : sing(inst, index, line, fits.get(key)!, written.get(key), key, explicit),
+        )
+      }
       order.push(takes.get(key)!.then((sungLine) => ({ ...sungLine, region: s })))
     }
   }

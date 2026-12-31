@@ -300,6 +300,9 @@ function metaOf(session: Session): string {
   if (lang === 'fi') {
     tokens.add('fi')
     tokens.add('finnish')
+  } else if (lang === 'es') {
+    tokens.add('es')
+    tokens.add('spanish')
   } else if (lang) {
     tokens.add(lang)
   } else {

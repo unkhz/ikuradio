@@ -16,7 +16,7 @@
 import { chooseMusicianism, firstMood, hear, nextMood, type Mood, type Musicianism } from 'mood'
 import type { ShowWorld } from 'shows'
 import { fieldsOf, iterationsOf, partsById, tempoOf, type Arrangement, type Part } from 'parts'
-import { firstFinnishLyrics, firstLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories, type RefrainMode } from 'song'
+import { firstFinnishLyrics, firstLyrics, firstSpanishLyrics, forgotten, longWear, versesOf, wordinessWords, wordyCount, wornDeep, writeLyrics, type ExtraPartAsk, type Fitting, type Lyrics, type Memories, type RefrainMode } from 'song'
 import { countSyllables, firstChoir, gather, type Choir } from 'vocals'
 import {
   evolve,
@@ -172,7 +172,7 @@ export function extraPartsFor(
   rate: number,
   parts: ReadonlyMap<string, Part>,
   lyrics: Settings['lyrics'] = defaults(1).lyrics,
-  lang: 'en' | 'fi' = 'en',
+  lang: 'en' | 'fi' | 'es' = 'en',
   melody: Settings['melody'] = defaults(1).melody,
 ): ExtraPartAsk[] {
   const passOf = iterationsOf(arrangement.instances, arrangement.turns)
@@ -333,7 +333,7 @@ export function fittingFor(
   rate: number,
   lyrics: Settings['lyrics'] = defaults(1).lyrics,
   overrides?: Partial<Record<keyof Lyrics, FieldOverride>>,
-  lang: 'en' | 'fi' = 'en',
+  lang: 'en' | 'fi' | 'es' = 'en',
   measure?: (text: string) => Promise<number>,
   melody: Settings['melody'] = defaults(1).melody,
 ): Fitting {
@@ -633,9 +633,9 @@ export async function composer(
       // pages written before the tune could change remember the tune it was born with
       const known = last.tune ?? firstTune
       tune = beginsSong ? evolve(known, song) : known
-      // keep English and Finnish lyric lineages separate across diary transitions
-      const lang: 'en' | 'fi' = settings.language?.code ?? 'en'
-      const pageLang = (page: Page): 'en' | 'fi' => page.settings?.language?.code ?? 'en'
+      // keep English, Finnish, and Spanish lyric lineages separate across diary transitions
+      const lang: 'en' | 'fi' | 'es' = settings.language?.code ?? 'en'
+      const pageLang = (page: Page): 'en' | 'fi' | 'es' => page.settings?.language?.code ?? 'en'
       const recentPages = await diary.recent({ count: longWear, before: iteration })
       const sameLangPages = recentPages.filter((page) => pageLang(page) === lang)
       const previousLyrics =
@@ -644,7 +644,7 @@ export async function composer(
           : sameLangPages.reduce<Page | undefined>(
               (latest, page) => (!latest || BigInt(page.iteration) > BigInt(latest.iteration) ? page : latest),
               undefined,
-            )?.lyrics ?? (lang === 'fi' ? firstFinnishLyrics : firstLyrics)
+            )?.lyrics ?? (lang === 'fi' ? firstFinnishLyrics : lang === 'es' ? firstSpanishLyrics : firstLyrics)
       // the words the song has leaned on for a day or so rest, until they are not worn so deep
       const deep = wornDeep(
         sameLangPages.map(({ lyrics }) => versesOf(lyrics)),

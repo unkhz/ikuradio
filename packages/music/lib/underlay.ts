@@ -62,7 +62,7 @@ export async function underlay(
      * whether they follow the guide's melody: a Song's Perspective on its
      * bridges. Without it, a bridge's bed is grown like any other.
      */
-    bridgeBeds?: { instead?: string; melody: boolean }
+    bridgeBeds?: { instead?: string; melody: boolean; silent?: boolean }
     /**
      * A guide hum for each kind of bed, the lead's slow reading of its
      * melody: what the Music listens to, if given, instead of the sung voice.
@@ -81,6 +81,7 @@ export async function underlay(
   const departed: string[] = []
   let grown = 0
   for (const [i, section] of all.entries()) {
+    if (section.part === 'bridge' && bridgeBeds?.silent) continue
     const guided = guides?.get(i)
     if (guided) {
       // a section with a guide of its own: its own bed, from the shelf only if it grew from this guide
@@ -161,7 +162,7 @@ export type BedAsked = {
 export async function growBeds(
   asked: readonly BedAsked[],
   mood: Mood,
-  { shelf, iteration = 0n, bridgeBeds }: { shelf?: Shelf; iteration?: bigint; bridgeBeds?: { instead?: string; melody: boolean } } = {},
+  { shelf, iteration = 0n, bridgeBeds }: { shelf?: Shelf; iteration?: bigint; bridgeBeds?: { instead?: string; melody: boolean; silent?: boolean } } = {},
 ): Promise<{ beds: Map<string, string>; departed: string[]; grown: number }> {
   const song = songOf(mood)
   const beds = new Map<string, string>()
@@ -170,6 +171,7 @@ export async function growBeds(
   const departed: string[] = []
   let grown = 0
   for (const ask of asked) {
+    if (ask.part === 'bridge' && bridgeBeds?.silent) continue
     const turned = ask.part === 'bridge' ? bridgeBeds : undefined
     const atMood = ask.tempo === undefined || ask.tempo === mood.character.tempo
     const told = turned?.instead
