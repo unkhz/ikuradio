@@ -35,8 +35,8 @@ describe('band', () => {
 })
 
 describe('musicianisms', () => {
-  it('supports band, imaginarium, concrete, and direct strategies', () => {
-    expect([...musicianisms]).toEqual(['band', 'imaginarium', 'concrete', 'direct'])
+  it('supports band, imaginarium, concrete, direct, soloist, and chamber strategies', () => {
+    expect([...musicianisms]).toEqual(['band', 'imaginarium', 'concrete', 'direct', 'soloist', 'chamber'])
   })
 
   it('builds direct MusicGen prompts directly from Mood descriptions', () => {
@@ -49,10 +49,15 @@ describe('musicianisms', () => {
     const imagInst = instructionFor(['aeolian'], undefined, 'imaginarium')
     const concInst = instructionFor(['aeolian'], undefined, 'concrete')
     const dirInst = instructionFor(['aeolian'], undefined, 'direct')
+    const soloInst = instructionFor(['aeolian'], undefined, 'soloist')
+    const chamberInst = instructionFor(['aeolian'], undefined, 'chamber')
     expect(bandInst).toContain('sound of the band')
     expect(imagInst).toContain('no limits')
     expect(concInst).toContain('musique concrète')
     expect(concInst).toContain('Do not name conventional musical instruments')
+    expect(soloInst).toContain('ONE single instrument only')
+    expect(chamberInst).toContain('two to four instruments')
+    expect(chamberInst).toContain('Do not include synthesizers')
     expect(dirInst).not.toContain('sound of the band')
     expect(dirInst).not.toContain('musique concrète')
     // bandGuidance must not override musique concrète's no-conventional-instruments rule
@@ -62,7 +67,7 @@ describe('musicianisms', () => {
 
   it('reads all active Musicianism arkku records with valid weights and prose', () => {
     const records = readMusicianisms()
-    expect(records.map((r) => r.slug)).toEqual(['band', 'concrete', 'direct', 'imaginarium'])
+    expect(records.map((r) => r.slug)).toEqual(['band', 'chamber', 'concrete', 'direct', 'imaginarium', 'soloist'])
     for (const r of records) {
       expect(r.state).toBe('active')
       expect(r.weight).toBeGreaterThan(0)
@@ -75,16 +80,18 @@ describe('musicianisms', () => {
 
   it('deterministically chooses a musicianism strategy per Song according to weights', () => {
     expect(chooseMusicianism(4775)).toBe(chooseMusicianism('4775'))
-    const counts = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+    const counts = { band: 0, imaginarium: 0, concrete: 0, direct: 0, soloist: 0, chamber: 0 }
     for (let song = 1; song <= 1000; song++) {
       counts[chooseMusicianism(song, defaultMusicianismWeights)]++
     }
-    expect(counts.band).toBeGreaterThan(380)
-    expect(counts.imaginarium).toBeGreaterThan(230)
-    expect(counts.direct).toBeGreaterThan(100)
-    expect(counts.concrete).toBeGreaterThan(60)
+    expect(counts.band).toBeGreaterThan(280)
+    expect(counts.imaginarium).toBeGreaterThan(170)
+    expect(counts.chamber).toBeGreaterThan(100)
+    expect(counts.direct).toBeGreaterThan(75)
+    expect(counts.soloist).toBeGreaterThan(75)
+    expect(counts.concrete).toBeGreaterThan(45)
 
-    const jouluCounts = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+    const jouluCounts = { band: 0, imaginarium: 0, concrete: 0, direct: 0, soloist: 0, chamber: 0 }
     for (let song = 1; song <= 400; song++) {
       jouluCounts[chooseMusicianism(song, { band: 65, imaginarium: 35, concrete: 0, direct: 0 })]++
     }
@@ -92,6 +99,8 @@ describe('musicianisms', () => {
     expect(jouluCounts.imaginarium).toBeGreaterThan(100)
     expect(jouluCounts.concrete).toBe(0)
     expect(jouluCounts.direct).toBe(0)
+    expect(jouluCounts.soloist).toBe(0)
+    expect(jouluCounts.chamber).toBe(0)
     expect(chooseMusicianism(1, { band: 0, imaginarium: 0, concrete: 0, direct: 0 })).toBe('band')
   })
 })

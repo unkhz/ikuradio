@@ -14,7 +14,7 @@ import { samplePalette, type MoodWorld } from './palette.js'
 import { describeWeather } from './weather.js'
 
 /** How a Song's Mood is translated into the sound prompt fed to MusicGen. */
-export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct'] as const
+export const musicianisms = ['band', 'imaginarium', 'concrete', 'direct', 'soloist', 'chamber'] as const
 export type Musicianism = (typeof musicianisms)[number]
 
 export type MusicianismState = 'draft' | 'active' | 'retired'
@@ -37,7 +37,9 @@ export const musicianismsHome = fileURLToPath(new URL('../musicianisms/', import
 export const defaultMusicianismWeights: Readonly<Record<Musicianism, number>> = {
   band: 9,
   imaginarium: 6,
+  chamber: 4,
   direct: 3,
+  soloist: 3,
   concrete: 2,
 }
 
@@ -92,7 +94,14 @@ export function readMusicianisms(home = musicianismsHome): MusicianismRecord[] {
 export function musicianismWeightsFromRecords(home = musicianismsHome): Record<Musicianism, number> {
   const records = readMusicianisms(home)
   if (records.length === 0) return { ...defaultMusicianismWeights }
-  const out: Record<Musicianism, number> = { band: 0, imaginarium: 0, concrete: 0, direct: 0 }
+  const out: Record<Musicianism, number> = {
+    band: 0,
+    imaginarium: 0,
+    concrete: 0,
+    direct: 0,
+    soloist: 0,
+    chamber: 0,
+  }
   for (const r of records) {
     if (r.state === 'active') out[r.strategy] = r.weight
   }
@@ -181,7 +190,11 @@ export function instructionFor(
         ? '\n\nTranslate the mood freely into a vivid, specific instrumental music description for a music generator, in English, in at most fourteen words. There are no limits on genre, era, synths, chips, acoustic instruments, foley, or production textures — honor every part of the mood faithfully and invent whatever sonic world it truly calls for. Do not mention singing, a voice, or words.'
         : musicianism === 'concrete'
           ? '\n\nTranslate the mood into musique concrète in English, in at most fourteen words: describe only physical materials, natural and mechanical soundscapes, foley, resonant objects, room acoustics, and tape textures (for example: crackling dry cedar, bowed sheet metal, wind through stone pipes, rain on glass, distant rumble, tape hiss). Do not name conventional musical instruments (no piano, guitar, strings, drums, synths, brass, or woodwinds) and do not mention singing, a voice, or words.'
-          : '\n\nDescribe the sound of the band that plays under the voice in that mood, in English, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.'
+          : musicianism === 'soloist'
+            ? '\n\nDescribe a stark, intimate solo instrumental accompaniment in English, in at most twelve words: pick ONE single instrument only (for example: solo Finnish concert kantele, solo cathedral pipe organ, solo cello, solo prepared piano, solo musical saw, solo theremin, solo classical guitar, solo french horn, or solo marimba) with its playing touch and room acoustics. Name only that one instrument — no ensemble, no backing band, no drums, and do not mention singing, a voice, or words.'
+            : musicianism === 'chamber'
+              ? '\n\nDescribe an acoustic chamber ensemble of strictly two to four instruments in English, in at most fourteen words: name 2–4 acoustic instruments playing together in natural room acoustics (strings, woodwinds, brass, harp, kantele, piano, glockenspiel, or plucked acoustic instruments). Do not include synthesizers, drum machines, electronic effects, or heavy rock drums, and do not mention singing, a voice, or words.'
+              : '\n\nDescribe the sound of the band that plays under the voice in that mood, in English, in at most twelve words, the way a musician would say it to the band: name specific instruments, style, and texture. Reach widely across acoustic, orchestral, world, jazz, folk, and electronic instruments — do not default to plain piano or violin unless the mood truly asks for them. Do not mention singing, a voice or words.'
   const base = `${role} You are given the mood of the song: a few words, blended. Decide how the song's melody should sound in that mood.
 
 Choose a mode:
@@ -286,13 +299,17 @@ export async function hear(
         .filter((note): note is string => Boolean(note))
       const notesBlock = moodNotes.length ? [`Mood notes:\n${moodNotes.map((n) => `- ${n}`).join('\n')}`] : []
       const input =
-        musicianism === 'band'
+        musicianism === 'band' || musicianism === 'soloist' || musicianism === 'chamber'
           ? (() => {
               const palette = samplePalette(Math.random, { world })
+              const acousticOnly =
+                musicianism === 'chamber'
+                  ? palette.instruments.filter((inst) => !/\b(synth|303|808|moog|juno|buchla|fm |drum machine|tape|vinyl|shortwave|fuzz|electric)\b/i.test(inst))
+                  : palette.instruments
               return [
                 `Mood: ${descriptions.join(' + ')}`,
                 ...notesBlock,
-                `Instruments at hand (use any that fit, or pick others): ${palette.instruments.join(', ')}`,
+                `Instruments at hand (use ${musicianism === 'soloist' ? 'one that fits, or pick another solo instrument' : musicianism === 'chamber' ? '2–4 acoustic ones that fit, or pick other acoustic chamber instruments' : 'any that fit, or pick others'}): ${(acousticOnly.length ? acousticOnly : palette.instruments).join(', ')}`,
                 `Styles & textures at hand: ${[...palette.styles, ...palette.textures].join(', ')}`,
               ].join('\n')
             })()
@@ -319,7 +336,14 @@ export async function hear(
         return { ...heard, sound: directSound(descriptions) }
       }
       const sound = typeof answer.sound === 'string' ? band(answer.sound) : ''
-      const echoLimit = musicianism === 'imaginarium' ? 0.85 : musicianism === 'concrete' ? 0.75 : 0.6
+      const echoLimit =
+        musicianism === 'imaginarium'
+          ? 0.85
+          : musicianism === 'concrete'
+            ? 0.75
+            : musicianism === 'soloist' || musicianism === 'chamber'
+              ? 0.72
+              : 0.6
       if (sound && !echoesMood(sound, descriptions, echoLimit)) return { ...heard, sound }
     } catch (error) {
       // an answer out of shape is asked for again; a mind out of reach is not

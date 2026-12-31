@@ -10,6 +10,7 @@ import {
   modePatternWeights,
   patternChangePoints,
   patternIds,
+  patternSpecs,
   patternWeightsFromRecords,
   readPatterns,
   slotBeatsForPace,
@@ -307,19 +308,55 @@ describe('cyclic chord patterns & independent departure/voicing', () => {
       const p = choosePattern(song)
       counts[p] = (counts[p] ?? 0) + 1
     }
-    expect(counts.free).toBeGreaterThan(310)
-    expect(counts['pop-4']).toBeGreaterThan(100)
-    expect(counts.folk).toBeGreaterThan(75)
-    expect(counts.shuttle).toBeGreaterThan(75)
-    expect(counts.drone).toBeGreaterThan(40)
+    expect(counts.free).toBeGreaterThan(240)
+    expect(counts['pop-4']).toBeGreaterThan(80)
+    expect(counts.folk).toBeGreaterThan(55)
+    expect(counts.shuttle).toBeGreaterThan(55)
+    expect(counts.andalusian).toBeGreaterThan(55)
+    expect(counts.ostinato).toBeGreaterThan(55)
+    expect(counts.canon).toBeGreaterThan(30)
+    expect(counts.drone).toBeGreaterThan(30)
 
     // Mode-aware weights avoid incompatible diatonic patterns on symmetric / Eastern modes
     const wt = modePatternWeights('whole-tone')
     expect(wt['pop-4']).toBe(0)
     expect(wt['blues-12']).toBe(0)
+    expect(wt.andalusian).toBe(0)
+    expect(wt.canon).toBe(0)
     expect(wt.drone).toBeGreaterThan(defaultPatternWeights.drone)
+    expect(wt.ostinato).toBeGreaterThan(defaultPatternWeights.ostinato)
     const bluesW = modePatternWeights('blues')
     expect(bluesW['blues-12']).toBeGreaterThan(defaultPatternWeights['blues-12'] * 2)
+    const phrygW = modePatternWeights('phrygian')
+    expect(phrygW.andalusian).toBeGreaterThan(defaultPatternWeights.andalusian * 2)
+
+    // Andalusian, canon, and ostinato generate their iconic root progressions cleanly
+    const andalusian = patternSpecs({
+      pattern: 'andalusian',
+      count: 4,
+      ending: 'half',
+      mode: modes.aeolian,
+      random: wrongness('pat-andalusian'),
+    })
+    expect(andalusian.map((s) => s.semitone)).toEqual([0, 10, 8, 7])
+    const canon = patternSpecs({
+      pattern: 'canon',
+      count: 8,
+      ending: 'half',
+      mode: modes.ionian,
+      random: wrongness('pat-canon'),
+    })
+    expect(canon.map((s) => s.semitone)).toEqual([0, 7, 9, 4, 5, 0, 5, 7])
+    const ostinato = patternSpecs({
+      pattern: 'ostinato',
+      count: 4,
+      ending: 'full',
+      mode: modes.dorian,
+      random: wrongness('pat-ostinato'),
+    })
+    expect(ostinato[0]!.semitone).toBe(0)
+    expect(ostinato[2]!.semitone).toBe(0)
+    expect(ostinato[3]!.semitone).toBe(0)
 
     // Pattern pocket keeps chordPace on the bar grid rather than 0.95 word-stress
     const pocketed = applyPatternPocket({ ...roaming, chordPace: 0.95, departure: 0.5, grounding: 0.2 }, 'pop-4')
@@ -327,7 +364,7 @@ describe('cyclic chord patterns & independent departure/voicing', () => {
     expect(pocketed.chordPace).toBeLessThanOrEqual(0.62)
     expect(pocketed.grounding).toBeGreaterThanOrEqual(0.75)
 
-    // Motifs balance free (~45%) and repeating hooks (~55%), with AAB affinity on blues patterns
+    // Motifs balance free (~33%) and repeating hooks (~67%), with AAB affinity on blues patterns
     const motifCounts: Record<string, number> = {}
     const bluesMotifCounts: Record<string, number> = {}
     for (let song = 1; song <= 1000; song++) {
@@ -336,9 +373,12 @@ describe('cyclic chord patterns & independent departure/voicing', () => {
       const bm = chooseMotif(song, { pattern: 'blues-12' })
       bluesMotifCounts[bm] = (bluesMotifCounts[bm] ?? 0) + 1
     }
-    expect(motifCounts.free).toBeGreaterThan(390)
-    expect(motifCounts.abab).toBeGreaterThan(130)
-    expect(motifCounts.aab).toBeGreaterThan(90)
+    expect(motifCounts.free).toBeGreaterThan(280)
+    expect(motifCounts.abab).toBeGreaterThan(95)
+    expect(motifCounts.aab).toBeGreaterThan(65)
+    expect(motifCounts.abac).toBeGreaterThan(65)
+    expect(motifCounts['call-response']).toBeGreaterThan(65)
+    expect(motifCounts.staircase).toBeGreaterThan(40)
     expect(bluesMotifCounts.aab!).toBeGreaterThan(motifCounts.aab! * 1.4)
   })
 })

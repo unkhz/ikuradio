@@ -5,7 +5,7 @@ import type { TemplateDefinition } from "arkku";
 // own under packages/melody/motifs/<slug>/motif.md with its state and autonomous
 // draw weight (0..10), mirroring how Arrangements are stored and weighted.
 
-const knownMotifs = ["free", "aab", "aabb", "abab", "riff"];
+const knownMotifs = ["free", "aab", "aabb", "abab", "riff", "abac", "staircase", "call-response"];
 
 export default {
   getFilename(input) {

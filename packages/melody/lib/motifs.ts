@@ -18,10 +18,19 @@ import { wrongness } from './wrongness.js'
 import { writeOverGuideChromatic } from './writer.js'
 
 /** Line-to-line melodic motif structure inside a section. */
-export type MotifId = 'free' | 'aab' | 'aabb' | 'abab' | 'riff'
+export type MotifId = 'free' | 'aab' | 'aabb' | 'abab' | 'riff' | 'abac' | 'staircase' | 'call-response'
 
 /** Ordered list of all supported melodic motif forms. */
-export const motifIds: readonly MotifId[] = ['free', 'aab', 'aabb', 'abab', 'riff']
+export const motifIds: readonly MotifId[] = [
+  'free',
+  'aab',
+  'aabb',
+  'abab',
+  'riff',
+  'abac',
+  'staircase',
+  'call-response',
+]
 
 /** A melodic Motif as its arkku record (`motif.md`) says it is. */
 export type MotifRecord = {
@@ -43,7 +52,10 @@ export const defaultMotifWeights: Readonly<Record<MotifId, number>> = {
   abab: 4,
   aab: 3,
   aabb: 3,
+  abac: 3,
+  'call-response': 3,
   riff: 2,
+  staircase: 2,
 }
 
 function parseMotifRecord(text: string, dir: string) {
@@ -124,11 +136,17 @@ export function chooseMotif(
   const effective = Object.fromEntries(motifIds.map((id) => [id, Math.max(0, resolved[id] ?? 0)])) as Record<MotifId, number>
   if (pattern === 'blues-8' || pattern === 'blues-12') {
     effective.aab = Math.round(effective.aab * 2.2 * 100) / 100
-  } else if (pattern === 'drone' || pattern === 'shuttle') {
+    effective['call-response'] = Math.round(effective['call-response'] * 1.5 * 100) / 100
+  } else if (pattern === 'drone' || pattern === 'shuttle' || pattern === 'ostinato') {
     effective.riff = Math.round(effective.riff * 1.8 * 100) / 100
+    effective['call-response'] = Math.round(effective['call-response'] * 1.4 * 100) / 100
+  } else if (pattern === 'andalusian' || pattern === 'canon') {
+    effective.staircase = Math.round(effective.staircase * 2.1 * 100) / 100
+    effective.abac = Math.round(effective.abac * 1.5 * 100) / 100
   } else if (pattern === 'pop-4' || pattern === 'folk') {
     effective.abab = Math.round(effective.abab * 1.4 * 100) / 100
     effective.aabb = Math.round(effective.aabb * 1.3 * 100) / 100
+    effective.abac = Math.round(effective.abac * 1.4 * 100) / 100
   }
   const weighted = motifIds
     .map((motif) => ({ motif, weight: effective[motif] ?? 0 }))
@@ -219,6 +237,9 @@ function tileRiffCell(sourceMidi: readonly number[], targetCount: number): numbe
  * - `aab`: Line 1 echoes Line 0's call (blues A-A over I7 → IV7); Lines 2–3 answer freely.
  * - `aabb`: Line 1 echoes Line 0 (`A`), Line 3 echoes Line 2 (`B`, nursery rhyme / folk couplet).
  * - `abab`: Line 2 echoes Line 0 (`A`), Line 3 echoes Line 1 (`B`, modern pop chorus hook).
+ * - `abac`: Line 2 echoes Line 0 (`A`, question), while Line 1 (`B`) and Line 3 (`C`, resolution) contrast freely.
+ * - `staircase`: Melodic sequence climbing/stepping across lines (+2, +4, +2 semitones from Line 0).
+ * - `call-response`: High call on even lines (`0`, `2`), answered lower (-4 semitones) on odd lines (`1`, `3`).
  * - `riff`: Lines 1, 2, 3… loop Line 0's short melodic cell.
  */
 export function motifAnchorForLine({
@@ -283,6 +304,39 @@ export function motifAnchorForLine({
       const src = lineAt(blockStart + 1)
       if (!src?.length) return { anchorWeight: 0 }
       return { anchorMidi: alignContourToLength(src, targetCount), anchorWeight: baseWeight }
+    }
+    return { anchorWeight: 0 }
+  }
+
+  if (motif === 'abac') {
+    // Question-answer-question-resolution: Line 2 echoes Line 0 (A); Lines 1 (B) & 3 (C) contrast freely
+    if (slot === 2) {
+      const src = lineAt(blockStart)
+      if (!src?.length) return { anchorWeight: 0 }
+      return { anchorMidi: alignContourToLength(src, targetCount), anchorWeight: baseWeight * 1.15 }
+    }
+    return { anchorWeight: 0 }
+  }
+
+  if (motif === 'staircase') {
+    // Sequential climb/step per line: slot 1 (+2 st), slot 2 (+4 st), slot 3 (+2 st settling toward home)
+    const src = lineAt(blockStart)
+    if (!src?.length) return { anchorWeight: 0 }
+    const shift = slot === 1 ? 2 : slot === 2 ? 4 : slot === 3 ? 2 : 0
+    return { anchorMidi: alignContourToLength(src, targetCount, shift), anchorWeight: baseWeight * 1.05 }
+  }
+
+  if (motif === 'call-response') {
+    // High statement on even lines (0, 2), lower answering echo (-4 st) on odd lines (1, 3)
+    if (slot === 2) {
+      const src = lineAt(blockStart)
+      if (!src?.length) return { anchorWeight: 0 }
+      return { anchorMidi: alignContourToLength(src, targetCount), anchorWeight: baseWeight * 1.05 }
+    }
+    if (slot === 1 || slot === 3) {
+      const src = lineAt(lineIndex - 1)
+      if (!src?.length) return { anchorWeight: 0 }
+      return { anchorMidi: alignContourToLength(src, targetCount, -4), anchorWeight: baseWeight * 0.9 }
     }
     return { anchorWeight: 0 }
   }

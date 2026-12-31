@@ -47,7 +47,7 @@ export type QueuedSongSpec = {
   tempo?: number
   /** Override MusicGen band sound description. */
   sound?: string
-  /** Override musicianism strategy (`band`, `imaginarium`, `concrete`, `direct`). */
+  /** Override musicianism strategy (`band`, `imaginarium`, `concrete`, `direct`, `soloist`, `chamber`). */
   musicianism?: Musicianism
   /** Override choir size (1–8 voices). */
   choir?: number
@@ -59,9 +59,9 @@ export type QueuedSongSpec = {
   breath?: Breath
   /** Override syllable rate limit (syllables per second, 2–12). */
   rate?: number
-  /** Override cyclic chord pattern (`free`, `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`). */
+  /** Override cyclic chord pattern (`free`, `drone`, `shuttle`, `folk`, `blues-8`, `blues-12`, `pop-4`, `jazz`, `chromatic`, `andalusian`, `canon`, `ostinato`). */
   pattern?: PatternId
-  /** Override line-level melodic motif (`free`, `aab`, `aabb`, `abab`, `riff`). */
+  /** Override line-level melodic motif (`free`, `aab`, `aabb`, `abab`, `riff`, `abac`, `staircase`, `call-response`). */
   motif?: MotifId
   /** Override harmonic pace (0..1) across every part's progression. */
   chordPace?: number

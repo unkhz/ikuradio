@@ -12,8 +12,8 @@ function drawEdit(root, data) {
   const samplePart = data.guide ? (ids.find((id) => data.kinds.some((kind) => kind.part === id && kind.kind === id)) ?? ids[0]) : ids[0]
   const modeNames = data.modes ?? ['ionian', 'aeolian', 'dorian', 'mixolydian', 'lydian', 'phrygian', 'harmonic']
   const families = data.scaleFamilies ?? null
-  const patternList = data.patterns ?? ['free', 'drone', 'shuttle', 'folk', 'blues-8', 'blues-12', 'pop-4', 'jazz', 'chromatic']
-  const motifList = data.motifs ?? ['free', 'aab', 'aabb', 'abab', 'riff']
+  const patternList = data.patterns ?? ['free', 'drone', 'shuttle', 'folk', 'blues-8', 'blues-12', 'pop-4', 'jazz', 'chromatic', 'andalusian', 'canon', 'ostinato']
+  const motifList = data.motifs ?? ['free', 'aab', 'aabb', 'abab', 'riff', 'abac', 'staircase', 'call-response']
   const presets = data.presets ?? []
 
   const state = {

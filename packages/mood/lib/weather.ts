@@ -513,6 +513,79 @@ export const musicalStyleEntries = [
     label: 'cosmic modular synth',
     promo: 'Cosmic modular synth patches evolving analog oscillators, self-generating ripples, and deep starfield sweeps.',
   },
+  // post-10k specialties: theremin, musical saw, glockenspiel, kantele, brass & nocturnal chamber worlds
+  {
+    label: 'theremin nocturne',
+    promo: 'Theremin nocturne floats eerie, vocal sine-wave portamento over hushed velvet harmonies and late-night hall air.',
+  },
+  {
+    label: 'musical saw elegy',
+    promo: 'Musical saw elegy bows trembling, ghostly steel vibrato that glides across slow, wistful minor chords like distant winter wind.',
+  },
+  {
+    label: 'glockenspiel clockwork',
+    promo: 'Glockenspiel clockwork chimes crisp crystalline bell figures interlocked with delicate wooden ticking and bright celesta sparkle.',
+  },
+  {
+    label: 'concert kantele resonance',
+    promo: 'Concert kantele resonance lets long, shimmering Nordic steel-string overtones bloom into deep, harp-like harmonic clouds.',
+  },
+  {
+    label: 'nordic brass ensemble',
+    promo: 'Nordic brass ensemble swells with warm French horns, muted trumpets, euphoniums, and deep tuba breathing across cold clear air.',
+  },
+  {
+    label: 'alpine horn chorale',
+    promo: 'Alpine horn chorale calls across wide valley acoustics in pure natural overtones, solemn brass fifths, and slow echoing decay.',
+  },
+  {
+    label: 'balkan brass band',
+    promo: 'Balkan brass band erupts with blazing trumpets, roaring helicon tuba basslines, driving tapan drum, and joyous asymmetric dances.',
+  },
+  {
+    label: 'dub brass echo',
+    promo: 'Dub brass echo sends smoky muted trombones and flugelhorns cascading through warm spring reverb and deep, unhurried bass.',
+  },
+  {
+    label: 'tango nuevo',
+    promo: 'Tango nuevo cuts sharp bandoneon syncopations against percussive bowed strings, dramatic pauses, and midnight Buenos Aires tension.',
+  },
+  {
+    label: 'sacred minimalism',
+    promo: 'Sacred minimalism suspends luminous tintinnabuli triads, slow bowed strings, and bell-like resonance in timeless cathedral stillness.',
+  },
+  {
+    label: 'spectral ambient',
+    promo: 'Spectral ambient melts orchestral overtones, shimmering brass harmonics, and bowed metal into one slowly breathing acoustic cloud.',
+  },
+  {
+    label: 'fado nocturne',
+    promo: 'Fado nocturne weaves twelve-string Portuguese guitar filigree around bittersweet minor cadences and quiet coastal longing.',
+  },
+  {
+    label: 'desert krautrock',
+    promo: 'Desert krautrock locks dry motorik percussion with sun-baked baritone guitar, dusty organ drones, and shimmering heat-haze synths.',
+  },
+  {
+    label: 'baroque synth fugue',
+    promo: 'Baroque synth fugue braids crisp contrapuntal lines across vintage analog oscillators, harpsichord plucks, and disciplined geometric pulse.',
+  },
+  {
+    label: 'nordic chamber folk',
+    promo: 'Nordic chamber folk pairs nyckelharpa, concert kantele, cello, and wooden flute in luminous, austere northern twilight.',
+  },
+  {
+    label: 'glass harmonica trance',
+    promo: 'Glass harmonica trance spins wet crystal bowls into pure, hypnotic beating overtones that hang weightlessly in still air.',
+  },
+  {
+    label: 'prepared piano study',
+    promo: 'Prepared piano study turns felted hammers, muted strings, and metallic bolts into an intimate miniature percussion orchestra.',
+  },
+  {
+    label: 'velvet lounge vibraphone',
+    promo: 'Velvet lounge vibraphone shimmers with slow motor-driven metallic tremolo, upright bass walks, and brushed midnight snare.',
+  },
 ] as const satisfies readonly WeatherEntry[]
 
 /** Moods, scenes, physical worlds, textures, objects, and moments in time. */
@@ -1086,6 +1159,151 @@ export const moodSceneEntries = [
   {
     label: 'vertigo on a high bridge',
     promo: 'Vertigo on a high bridge hums with rushing cables, thin wind, and vast open space below the steel deck.',
+  },
+  // post-10k surreal, deep-time, winter-optic & signal scenes
+  {
+    label: 'ten thousand miles of tape',
+    promo: 'Ten thousand miles of tape unwind quietly through brass guides, storing an unbroken decade of ghost harmonics on ferric oxide.',
+  },
+  {
+    label: 'snow falling on an empty stage',
+    promo: 'Snow falling on an empty stage drifts through open skylight rafters onto dark floorboards and forgotten music stands.',
+  },
+  {
+    label: 'mercury thermometer at dusk',
+    promo: 'Mercury thermometer at dusk holds one silver bead shrinking calmly inside etched glass as evening cold settles.',
+  },
+  {
+    label: 'submerged telegraph cable',
+    promo: 'Submerged telegraph cable sleeps along the abyssal plain, carrying faint electric pulses beneath three miles of black tide.',
+  },
+  {
+    label: 'sun dog over frozen sea',
+    promo: 'Sun dog over frozen sea hangs twin prismatic halos beside a low white winter sun above cracked pale ice.',
+  },
+  {
+    label: 'pendulum in a quiet museum',
+    promo: 'Pendulum in a quiet museum swings its heavy brass bob across a marble compass rose, proving the earth still turns.',
+  },
+  {
+    label: 'an organ tuning itself at midnight',
+    promo: 'An organ tuning itself at midnight sighs low wooden pipes one by one inside a darkened loft while frost coats the mullions.',
+  },
+  {
+    label: 'silver halide darkroom',
+    promo: 'Silver halide darkroom glows under one red safelight as pale coastlines slowly emerge in rocking chemical trays.',
+  },
+  {
+    label: 'migrating whales under pack ice',
+    promo: 'Migrating whales under pack ice thread deep indigo channels, singing slow low chords that bounce off drifting frozen ceilings.',
+  },
+  {
+    label: 'dust settling on a grand piano',
+    promo: 'Dust settling on a grand piano coats black lacquer in pale velvet while silent strings still answer passing trains.',
+  },
+  {
+    label: 'aurora reflected in an oil slick',
+    promo: 'Aurora reflected in an oil slick swirls iridescent green and violet rings across a cold rain-wet harbor apron.',
+  },
+  {
+    label: 'glass prism on a windowsill',
+    promo: 'Glass prism on a windowsill throws quiet bands of indigo and amber across plaster walls as afternoon turns slowly.',
+  },
+  {
+    label: 'satellite passing through earth shadow',
+    promo: 'Satellite passing through earth shadow blinks out cleanly in high orbit, gliding silently from blinding sun into cold eclipse.',
+  },
+  {
+    label: 'rain inside a ruined greenhouse',
+    promo: 'Rain inside a ruined greenhouse taps fractured glass panes and drips through wild ivy onto mossy brick beds.',
+  },
+  {
+    label: 'brass metronome slowing down',
+    promo: 'Brass metronome slowing down stretches each wooden tick wider and wider until the coiled spring comes finally to rest.',
+  },
+  {
+    label: 'steam rising from a winter river',
+    promo: 'Steam rising from a winter river curls white sea-smoke across dark unfrozen currents under brittle pink dawn.',
+  },
+  {
+    label: 'echo in an empty water tower',
+    promo: 'Echo in an empty water tower rings metallic and cavernous for ten full seconds after a single pebble strikes steel.',
+  },
+  {
+    label: 'shortwave numbers station at 3am',
+    promo: 'Shortwave numbers station at 3am drifts in and out of ionospheric fade with crisp chimes and uncanny nocturnal poise.',
+  },
+  {
+    label: 'fossilized ripples in sandstone',
+    promo: 'Fossilized ripples in sandstone preserve the exact afternoon breeze of an ancient sea vanished a hundred million years ago.',
+  },
+  {
+    label: 'lanterns drifting down a black canal',
+    promo: 'Lanterns drifting down a black canal carry paper warmth past stone bridges, doubling softly on dark mirror water.',
+  },
+  {
+    label: 'frost flowers on dark lake ice',
+    promo: 'Frost flowers on dark lake ice bloom in delicate crystalline clusters across newly frozen glass before the first snowfall.',
+  },
+  {
+    label: 'a radio telescope turning in snow',
+    promo: 'A radio telescope turning in snow sweeps its white steel dish silently across winter clouds, listening for ancient hydrogen.',
+  },
+  {
+    label: 'candle smoke in a draftless room',
+    promo: 'Candle smoke in a draftless room climbs straight as silver thread before unfurling into slow weightless calligraphy.',
+  },
+  {
+    label: 'copper wire glowing in vacuum',
+    promo: 'Copper wire glowing in vacuum radiates quiet orange filament warmth inside hand-blown glass humming with steady current.',
+  },
+  {
+    label: 'wind harp on a sea cliff',
+    promo: 'Wind harp on a sea cliff answers salt gusts with shifting natural overtones that no hand ever plucked.',
+  },
+  {
+    label: 'snowplow headlights through spruce trees',
+    promo: 'Snowplow headlights through spruce trees sweep long blue shadows across drifting powder miles from the nearest town.',
+  },
+  {
+    label: 'porcelain teacup hairline crack',
+    promo: 'Porcelain teacup hairline crack traces delicate gold-tinted age across pale glaze still warm from afternoon tea.',
+  },
+  {
+    label: 'salt crystals growing on twine',
+    promo: 'Salt crystals growing on twine assemble sharp geometric facets overnight in quiet, saturated mineral stillness.',
+  },
+  {
+    label: 'a forgotten cassette in a glovebox',
+    promo: 'A forgotten cassette in a glovebox holds faded handwritten track names and warped summer chords waiting to spin again.',
+  },
+  {
+    label: 'moonlight on wet tram tracks',
+    promo: 'Moonlight on wet tram tracks draws two bright silver rails through sleeping stone streets after the last midnight car.',
+  },
+  {
+    label: 'moths orbiting a porch bulb',
+    promo: 'Moths orbiting a porch bulb weave soft papery spirals around warm amber glass in humid July stillness.',
+  },
+  {
+    label: 'diving bell descending into blue',
+    promo: 'Diving bell descending into blue leaves sunlit ripples behind as hull steel creaks into quiet pressure and emerald twilight.',
+  },
+  {
+    label: 'chalk equations on a slate board',
+    promo: 'Chalk equations on a slate board linger white and dusty in an empty lecture hall long after the proof was finished.',
+  },
+  {
+    label: 'beeswax seal cooling on parchment',
+    promo: 'Beeswax seal cooling on parchment hardens glossy crimson over folded linen paper scented with honey and smoke.',
+  },
+  {
+    label: 'distant fireworks across a bay',
+    promo: 'Distant fireworks across a bay bloom silently in gold constellations seconds before low muffled booms roll over dark water.',
+  },
+  {
+    label: 'the quiet after a ten-thousandth bell',
+    promo: 'The quiet after a ten-thousandth bell hangs shimmering in bronze overtones, already leaning gently toward the next stroke.',
   },
 ] as const satisfies readonly WeatherEntry[]
 

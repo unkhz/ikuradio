@@ -2458,6 +2458,7 @@ function formatDuration(seconds) {
 function languageName(lang) {
   if (!lang || lang === 'en') return undefined
   if (lang === 'fi') return 'Finnish'
+  if (lang === 'es') return 'Spanish'
   return lang
 }
 
@@ -2471,6 +2472,9 @@ const patternDescriptions = {
   'blues-12': 'twelve-bar blues cycle',
   jazz: 'extended ii–V–I & turnarounds',
   chromatic: 'coloristic chromatic motion',
+  andalusian: 'descending four-chord lament',
+  canon: 'eight-chord contrapuntal canon',
+  ostinato: 'hypnotic grounded pedal cycle',
 }
 
 const motifDescriptions = {
@@ -2479,6 +2483,9 @@ const motifDescriptions = {
   aab: 'call and answer bar form',
   aabb: 'paired melodic couplets',
   riff: 'recurring melodic riff',
+  abac: 'question–answer–question–resolution',
+  staircase: 'ascending sequential melodic steps',
+  'call-response': 'high call with lower answer',
 }
 
 /** Resolves a Song's harmonic pattern(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
@@ -2539,6 +2546,8 @@ const musicianismDescriptions = {
   imaginarium: 'unconstrained sonic translation',
   concrete: 'physical materials & room textures',
   direct: 'raw mood straight to MusicGen',
+  soloist: 'single-instrument spotlight',
+  chamber: 'intimate acoustic chamber ensemble',
 }
 
 /** Resolves a Song's musicianism strategy from its perspectives (or explicit field), defaulting to `band`. */
@@ -2559,6 +2568,12 @@ function musicianismOf(session) {
       }
       if (slug.includes('direct') || /direct/i.test(title)) {
         return { strategy: 'direct', label: `direct\n${musicianismDescriptions.direct}` }
+      }
+      if (slug.includes('soloist') || /soloist/i.test(title)) {
+        return { strategy: 'soloist', label: `soloist\n${musicianismDescriptions.soloist}` }
+      }
+      if (slug.includes('chamber') || /chamber/i.test(title)) {
+        return { strategy: 'chamber', label: `chamber\n${musicianismDescriptions.chamber}` }
       }
     }
   }

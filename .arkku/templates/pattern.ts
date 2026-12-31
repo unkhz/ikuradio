@@ -5,7 +5,7 @@ import type { TemplateDefinition } from "arkku";
 // under packages/melody/patterns/<slug>/pattern.md with its state and autonomous
 // draw weight (0..10), mirroring how Arrangements are stored and weighted.
 
-const knownPatterns = ["free", "drone", "shuttle", "folk", "blues-8", "blues-12", "pop-4", "jazz", "chromatic"];
+const knownPatterns = ["free", "drone", "shuttle", "folk", "blues-8", "blues-12", "pop-4", "jazz", "chromatic", "andalusian", "canon", "ostinato"];
 
 export default {
   getFilename(input) {

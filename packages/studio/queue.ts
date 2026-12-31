@@ -46,7 +46,7 @@ const help = () => {
       '  -m, --mode <mode>                   Mode (ionian, dorian, phrygian, lydian, mixolydian, aeolian, harmonic)',
       '      --mood <phrases>                Mood descriptions (repeatable or comma-separated)',
       '  -s, --sound <text>                  MusicGen sound description',
-      '      --musicianism <strategy>        Musicianism strategy (band, imaginarium, concrete, direct)',
+      '      --musicianism <strategy>        Musicianism strategy (band, imaginarium, concrete, direct, soloist, chamber)',
       '  -p, --perspectives <slugs|none>     Perspective slugs (comma-separated) or "none"',
       '  -c, --choir <1-4>                   Choir voice count',
       '      --lead <male|female|child>      Lead singer body',

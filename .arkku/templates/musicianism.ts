@@ -5,7 +5,7 @@ import type { TemplateDefinition } from "arkku";
 // packages/mood/musicianisms/<slug>/musicianism.md with its state and autonomous
 // draw weight (0..10), mirroring how Arrangements are stored and weighted.
 
-const knownStrategies = ["band", "imaginarium", "concrete", "direct"];
+const knownStrategies = ["band", "imaginarium", "concrete", "direct", "soloist", "chamber"];
 
 /** Opening sentence for any Frequency derived from a Musicianism strategy record. */
 export const promo = "This frequency collects songs scored with one accompaniment approach.";

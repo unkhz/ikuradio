@@ -581,7 +581,7 @@
     const musicianismSel = el(
       'select',
       { id: 'wb-musicianism' },
-      ...(bootData.musicianisms ?? ['band', 'imaginarium', 'concrete', 'direct']).map((m) => el('option', { value: m, textContent: m })),
+      ...(bootData.musicianisms ?? ['band', 'imaginarium', 'concrete', 'direct', 'soloist', 'chamber']).map((m) => el('option', { value: m, textContent: m })),
     )
 
     // Section-only selectors (visible when scope === 'section')

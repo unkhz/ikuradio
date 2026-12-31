@@ -211,6 +211,19 @@ describe('line-level motif forms (aab, aabb, abab, riff)', () => {
     })
     expect(riffAnchor.anchorWeight).toBeGreaterThan(2)
     expect(riffAnchor.anchorMidi).toEqual([60, 62, 64, 60, 62, 64])
+
+    // abac: Line 2 echoes Line 0, while Line 1 and Line 3 stay free
+    expect(motifAnchorForLine({ motif: 'abac', lineIndex: 1, writtenLines: [[60, 62, 64]], targetCount: 3 }).anchorWeight).toBe(0)
+    expect(motifAnchorForLine({ motif: 'abac', lineIndex: 2, writtenLines: [[60, 62, 64], [57, 59, 60]], targetCount: 3 }).anchorMidi).toEqual([60, 62, 64])
+    expect(motifAnchorForLine({ motif: 'abac', lineIndex: 3, writtenLines: [[60, 62, 64], [57, 59, 60], [60, 62, 64]], targetCount: 3 }).anchorWeight).toBe(0)
+
+    // staircase: climbs +2, +4, +2 from Line 0
+    expect(motifAnchorForLine({ motif: 'staircase', lineIndex: 1, writtenLines: [[60, 62, 64]], targetCount: 3 }).anchorMidi).toEqual([62, 64, 66])
+    expect(motifAnchorForLine({ motif: 'staircase', lineIndex: 2, writtenLines: [[60, 62, 64], [62, 64, 66]], targetCount: 3 }).anchorMidi).toEqual([64, 66, 68])
+
+    // call-response: odd lines answer lower (-4 st), line 2 echoes high call
+    expect(motifAnchorForLine({ motif: 'call-response', lineIndex: 1, writtenLines: [[64, 67, 69]], targetCount: 3 }).anchorMidi).toEqual([60, 63, 65])
+    expect(motifAnchorForLine({ motif: 'call-response', lineIndex: 2, writtenLines: [[64, 67, 69], [60, 62, 64]], targetCount: 3 }).anchorMidi).toEqual([64, 67, 69])
   })
 
   it('preserves call-and-response turnaround space while conserving bar length', () => {

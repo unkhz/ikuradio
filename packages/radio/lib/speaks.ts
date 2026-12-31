@@ -52,7 +52,7 @@ export type Card = {
   mode: string
   tempo: number
   choir: string
-  musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct'
+  musicianism?: 'band' | 'imaginarium' | 'concrete' | 'direct' | 'soloist' | 'chamber'
   sound?: string
   tracks?: string[]
   pattern?: string
@@ -257,14 +257,17 @@ export function formatDuration(seconds: number): string {
 const languageName = (lang?: string): string | undefined => {
   if (!lang || lang === 'en') return undefined
   if (lang === 'fi') return 'Finnish'
+  if (lang === 'es') return 'Spanish'
   return lang
 }
 
-const musicianismDescriptions: Record<'band' | 'imaginarium' | 'concrete' | 'direct', string> = {
+const musicianismDescriptions: Record<'band' | 'imaginarium' | 'concrete' | 'direct' | 'soloist' | 'chamber', string> = {
   band: 'curated instrument ensemble',
   imaginarium: 'unconstrained sonic translation',
   concrete: 'physical materials & room textures',
   direct: 'raw mood straight to MusicGen',
+  soloist: 'single-instrument spotlight',
+  chamber: 'intimate acoustic chamber ensemble',
 }
 
 const patternDescriptions: Record<string, string> = {
@@ -277,6 +280,9 @@ const patternDescriptions: Record<string, string> = {
   'blues-12': 'twelve-bar blues cycle',
   jazz: 'extended ii–V–I & turnarounds',
   chromatic: 'coloristic chromatic motion',
+  andalusian: 'descending four-chord lament',
+  canon: 'eight-chord contrapuntal canon',
+  ostinato: 'hypnotic grounded pedal cycle',
 }
 
 const motifDescriptions: Record<string, string> = {
@@ -285,6 +291,9 @@ const motifDescriptions: Record<string, string> = {
   aab: 'call and answer bar form',
   aabb: 'paired melodic couplets',
   riff: 'recurring melodic riff',
+  abac: 'question–answer–question–resolution',
+  staircase: 'ascending sequential melodic steps',
+  'call-response': 'high call with lower answer',
 }
 
 /** Resolves a Song's harmonic pattern(s) from per-part instances (or legacy Song field / Perspectives), defaulting to `free`. */
@@ -347,11 +356,11 @@ export function musicianismOf(
   perspectives?: readonly { slug?: string; facet?: string; title?: string }[],
   explicit?: string,
 ): {
-  strategy: 'band' | 'imaginarium' | 'concrete' | 'direct'
+  strategy: 'band' | 'imaginarium' | 'concrete' | 'direct' | 'soloist' | 'chamber'
   label: string
 } {
   if (explicit && explicit in musicianismDescriptions) {
-    const strategy = explicit as 'band' | 'imaginarium' | 'concrete' | 'direct'
+    const strategy = explicit as 'band' | 'imaginarium' | 'concrete' | 'direct' | 'soloist' | 'chamber'
     return { strategy, label: `${strategy}\n${musicianismDescriptions[strategy]}` }
   }
   for (const p of perspectives ?? []) {
@@ -366,6 +375,12 @@ export function musicianismOf(
       }
       if (slug.includes('direct') || /direct/i.test(title)) {
         return { strategy: 'direct', label: `direct\n${musicianismDescriptions.direct}` }
+      }
+      if (slug.includes('soloist') || /soloist/i.test(title)) {
+        return { strategy: 'soloist', label: `soloist\n${musicianismDescriptions.soloist}` }
+      }
+      if (slug.includes('chamber') || /chamber/i.test(title)) {
+        return { strategy: 'chamber', label: `chamber\n${musicianismDescriptions.chamber}` }
       }
     }
   }

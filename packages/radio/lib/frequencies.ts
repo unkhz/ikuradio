@@ -65,6 +65,8 @@ const musicianismNames: Record<string, string> = {
   imaginarium: 'Imaginarium',
   concrete: 'Musique Concrète',
   direct: 'Direct',
+  soloist: 'Soloist',
+  chamber: 'Chamber Ensemble',
 }
 
 const trackNames: Record<string, string> = {

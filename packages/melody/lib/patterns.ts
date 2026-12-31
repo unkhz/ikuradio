@@ -43,6 +43,9 @@ export type PatternId =
   | 'pop-4'
   | 'jazz'
   | 'chromatic'
+  | 'andalusian'
+  | 'canon'
+  | 'ostinato'
 
 /** Ordered list of all supported cyclic pattern ids. */
 export const patternIds: readonly PatternId[] = [
@@ -55,6 +58,9 @@ export const patternIds: readonly PatternId[] = [
   'pop-4',
   'jazz',
   'chromatic',
+  'andalusian',
+  'canon',
+  'ostinato',
 ]
 
 /** Fallback autonomous per-Song weights matching the active `pattern.md` records (0..10 scale). */
@@ -63,8 +69,11 @@ export const defaultPatternWeights: Readonly<Record<PatternId, number>> = {
   'pop-4': 4,
   folk: 3,
   shuttle: 3,
+  andalusian: 3,
+  ostinato: 3,
   drone: 2,
   jazz: 2,
+  canon: 2,
   'blues-8': 1,
   'blues-12': 1,
   chromatic: 1,
@@ -165,6 +174,7 @@ export function modePatternWeights(
       scale('blues-12', 3)
       scale('shuttle', 1.4)
       scale('chromatic', 0)
+      scale('canon', 0)
       break
     case 'mixolydian':
     case 'dorian':
@@ -173,17 +183,30 @@ export function modePatternWeights(
       scale('shuttle', 1.4)
       scale('drone', 1.4)
       scale('jazz', 1.5)
+      scale('ostinato', 1.6)
+      scale('andalusian', 1.3)
+      scale('canon', 1.2)
+      break
+    case 'aeolian':
+    case 'harmonic':
+      scale('andalusian', 2.2)
+      scale('canon', 1.5)
+      scale('ostinato', 1.4)
       break
     case 'ionian':
     case 'major-pentatonic':
     case 'lydian':
       scale('pop-4', 1.4)
       scale('folk', 1.4)
+      scale('canon', 1.9)
+      scale('ostinato', 1.2)
+      scale('andalusian', 0.4)
       scale('chromatic', 0)
       break
     case 'melodic':
     case 'lydian-dominant':
       scale('jazz', 2.4)
+      scale('ostinato', 1.3)
       break
     case 'phrygian':
     case 'phrygian-dominant':
@@ -191,9 +214,12 @@ export function modePatternWeights(
     case 'hirajoshi':
       scale('drone', 2.4)
       scale('shuttle', 1.5)
+      scale('andalusian', 2.6)
+      scale('ostinato', 1.8)
       scale('blues-8', 0)
       scale('blues-12', 0)
       scale('jazz', 0)
+      scale('canon', 0.3)
       break
     case 'whole-tone':
     case 'octatonic':
@@ -203,7 +229,10 @@ export function modePatternWeights(
       scale('blues-8', 0)
       scale('blues-12', 0)
       scale('jazz', 0)
+      scale('andalusian', 0)
+      scale('canon', 0)
       scale('drone', 1.8)
+      scale('ostinato', 1.6)
       scale('chromatic', 6)
       break
     default:
@@ -249,19 +278,19 @@ export function applyPatternPocket<
     pattern,
     chordPace: Math.min(prog.chordPace ?? defaultChordPaceFor(pattern), paceCap),
   }
-  if (pattern === 'drone') {
-    next.departure = Math.min(prog.departure ?? 0.05, 0.15)
+  if (pattern === 'drone' || pattern === 'ostinato') {
+    next.departure = Math.min(prog.departure ?? 0.05, pattern === 'ostinato' ? 0.2 : 0.15)
     next.grounding = Math.max(prog.grounding ?? 0, 0.85)
-  } else if (pattern === 'shuttle' || pattern === 'folk') {
+  } else if (pattern === 'shuttle' || pattern === 'folk' || pattern === 'andalusian') {
     next.departure = Math.min(prog.departure ?? 0.1, 0.25)
     next.grounding = Math.max(prog.grounding ?? 0, 0.8)
   } else if (pattern === 'blues-8' || pattern === 'blues-12') {
     next.departure = Math.min(prog.departure ?? 0.1, 0.25)
     next.voicing = Math.max(prog.voicing ?? 0, 0.45)
     next.grounding = Math.max(prog.grounding ?? 0, 0.85)
-  } else if (pattern === 'pop-4') {
+  } else if (pattern === 'pop-4' || pattern === 'canon') {
     next.departure = Math.min(prog.departure ?? 0.1, 0.25)
-    next.grounding = Math.max(prog.grounding ?? 0, 0.75)
+    next.grounding = Math.max(prog.grounding ?? 0, 0.78)
   } else if (pattern === 'jazz') {
     next.departure = Math.max(prog.departure ?? 0, 0.55)
     next.voicing = Math.max(prog.voicing ?? 0, 0.75)
@@ -280,13 +309,18 @@ export function defaultChordPaceFor(pattern: PatternId): number {
   switch (pattern) {
     case 'drone':
       return 0.1
+    case 'ostinato':
+      return 0.32
     case 'shuttle':
       return 0.35
     case 'folk':
       return 0.45
+    case 'andalusian':
+      return 0.48
     case 'blues-8':
     case 'blues-12':
     case 'pop-4':
+    case 'canon':
       return 0.5
     case 'chromatic':
       return 0.55
@@ -571,6 +605,75 @@ export function patternSpecs({
     specs = Array.from({ length: count }, (_, i) => {
       if (ending === 'full' && i === count - 1) return makeSpec(tonic)
       if (role === 'pre-chorus' && i === count - 1) return makeSpec(dom)
+      return makeSpec(chosen[i % chosen.length]!)
+    })
+  } else if (pattern === 'andalusian') {
+    // Iconic descending tetrachord lament: i - bVII - bVI - V (or Phrygian bII turn in bridge)
+    const bVII: TemplateStep = { semitone: 10, quality: 'major', function: 'away', grounded: true }
+    const bVI: TemplateStep = { semitone: 8, quality: 'major', function: 'away', grounded: true }
+    const phrygII: TemplateStep = { semitone: 1, quality: 'major', function: 'tension', grounded: true }
+    const cycle: TemplateStep[] = hasFlat2
+      ? [tonic, bVII, bVI, phrygII]
+      : [tonic, bVII, bVI, dom]
+    const bridgeCycle: TemplateStep[] = [subdom, bVI, bVII, dom]
+    const chosen = role === 'bridge' || role === 'pre-chorus' ? bridgeCycle : cycle
+    specs = Array.from({ length: count }, (_, i) => {
+      if (ending === 'full' && i === count - 1) return makeSpec(tonic)
+      if (ending === 'half' && i === count - 1) return makeSpec(dom)
+      if (role === 'pre-chorus' && i === count - 1) return makeSpec(dom)
+      return makeSpec(chosen[i % chosen.length]!)
+    })
+  } else if (pattern === 'canon') {
+    // Pachelbel / Baroque contrapuntal 8-step cycle
+    const majorCanon: TemplateStep[] = [
+      tonic,
+      dom,
+      { semitone: 9, quality: 'minor', function: 'away', grounded: true },
+      { semitone: 4, quality: 'minor', function: 'away', grounded: true },
+      subdom,
+      tonic,
+      subdom,
+      dom,
+    ]
+    const minorCanon: TemplateStep[] = [
+      tonic,
+      { semitone: 10, quality: 'major', function: 'away', grounded: true },
+      { semitone: 8, quality: 'major', function: 'away', grounded: true },
+      { semitone: 3, quality: 'major', function: 'away', grounded: true },
+      subdom,
+      tonic,
+      subdom,
+      dom,
+    ]
+    const bridgeCanon: TemplateStep[] = isMinor
+      ? [subdom, dom, { semitone: 8, quality: 'major', function: 'away' }, { semitone: 3, quality: 'major', function: 'away' }, subdom, tonic, { semitone: 2, quality: 'diminished', function: 'away' }, dom]
+      : [subdom, dom, { semitone: 9, quality: 'minor', function: 'away' }, { semitone: 4, quality: 'minor', function: 'away' }, subdom, tonic, { semitone: 2, quality: 'minor', function: 'away' }, dom]
+    const form = role === 'bridge' || role === 'pre-chorus' ? bridgeCanon : isMinor ? minorCanon : majorCanon
+    specs = mapFormToCount(form, count)
+    if (ending === 'full' && specs.length > 0) specs[specs.length - 1] = makeSpec(tonic)
+    else if ((ending === 'half' || role === 'pre-chorus') && specs.length > 0) specs[specs.length - 1] = makeSpec(dom)
+  } else if (pattern === 'ostinato') {
+    // Hypnotic 2-bar rhythmic pedal with shifting upper color (grounded bass anchor returning every other step)
+    const colorA: TemplateStep = hasFlat2
+      ? { semitone: 1, quality: 'major', function: 'away' }
+      : isMinor && hasNatural6
+        ? { semitone: 5, quality: 'major', function: 'away' }
+        : isMinor
+          ? { semitone: 8, quality: 'major', function: 'away' }
+          : { semitone: 5, quality: homeQ, function: 'away' }
+    const colorB: TemplateStep = isAug
+      ? { semitone: 2, quality: 'augmented', function: 'away' }
+      : isMinor
+        ? { semitone: 10, quality: 'major', function: 'away' }
+        : hasFlat7
+          ? { semitone: 10, quality: 'major', function: 'away' }
+          : { semitone: 9, quality: 'minor', function: 'away' }
+    const cycle: TemplateStep[] = [tonic, colorA, tonic, colorB]
+    const bridgeCycle: TemplateStep[] = [colorA, tonic, colorB, dom]
+    const chosen = role === 'bridge' || role === 'pre-chorus' ? bridgeCycle : cycle
+    specs = Array.from({ length: count }, (_, i) => {
+      if (ending === 'full' && i === count - 1) return makeSpec(tonic)
+      if ((ending === 'half' || role === 'pre-chorus') && i === count - 1) return makeSpec(dom)
       return makeSpec(chosen[i % chosen.length]!)
     })
   } else {
