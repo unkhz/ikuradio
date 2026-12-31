@@ -1298,6 +1298,89 @@ const rackCtrl = {
   },
 }
 
+// Live per-component & per-singer stem mute/solo controller for the hidden Radio View.
+// Allows turning individual tracks (`bed`, `drone`, `pulse`, `drums`, `bass`, `spoken`,
+// `voice`) and individual choir voices (`voice:0`..`voice:7`) or spatial FX sends on/off
+// smoothly without clicks on currently playing audio.
+const stemMuted = new Set()
+const stemSoloed = new Set()
+let stemSpaceFxOn = true
+const stemListeners = new Set()
+
+function stemEffectiveGain(trackKey, voiceKey) {
+  if (trackKey === 'dj') return stemMuted.has('dj') ? 0 : 1
+  if (stemSoloed.size > 0) {
+    if (voiceKey && stemSoloed.has(voiceKey)) return 1
+    if (stemSoloed.has(trackKey)) return voiceKey && stemMuted.has(voiceKey) ? 0 : 1
+    return 0
+  }
+  if (stemMuted.has(trackKey)) return 0
+  if (voiceKey && stemMuted.has(voiceKey)) return 0
+  return 1
+}
+
+function applyStemsToActive(immediate = false) {
+  const ctx = rackNodes.ctx
+  for (const entry of activeSources) {
+    if (!entry.stemGain) continue
+    const g = stemEffectiveGain(entry.trackKey, entry.voiceKey)
+    rackSmooth(entry.stemGain.gain, g, ctx, immediate)
+  }
+  if (reverbSpace?.wet) rackSmooth(reverbSpace.wet.gain, stemSpaceFxOn ? 0.68 : 0, ctx, immediate)
+  for (const space of echoSpaces.values()) {
+    if (space?.wet) rackSmooth(space.wet.gain, stemSpaceFxOn ? 0.72 : 0, ctx, immediate)
+  }
+}
+
+function notifyStems() {
+  const snap = stemCtrl.get()
+  for (const fn of stemListeners) fn(snap)
+}
+
+const stemCtrl = {
+  get: () => ({
+    muted: [...stemMuted],
+    soloed: [...stemSoloed],
+    spaceFxOn: stemSpaceFxOn,
+    hasOverride: stemMuted.size > 0 || stemSoloed.size > 0 || !stemSpaceFxOn,
+  }),
+  isAudible: (trackKey, voiceKey) => stemEffectiveGain(trackKey, voiceKey) > 0,
+  toggleMute(key) {
+    if (stemMuted.has(key)) stemMuted.delete(key)
+    else {
+      stemMuted.add(key)
+      stemSoloed.delete(key)
+    }
+    applyStemsToActive(false)
+    notifyStems()
+  },
+  toggleSolo(key) {
+    if (stemSoloed.has(key)) stemSoloed.delete(key)
+    else {
+      stemSoloed.add(key)
+      stemMuted.delete(key)
+    }
+    applyStemsToActive(false)
+    notifyStems()
+  },
+  toggleSpaceFx() {
+    stemSpaceFxOn = !stemSpaceFxOn
+    applyStemsToActive(false)
+    notifyStems()
+  },
+  reset() {
+    stemMuted.clear()
+    stemSoloed.clear()
+    stemSpaceFxOn = true
+    applyStemsToActive(false)
+    notifyStems()
+  },
+  subscribe(fn) {
+    stemListeners.add(fn)
+    return () => stemListeners.delete(fn)
+  },
+}
+
 // Everything goes out through a gentle limiter (bypassable live from the iku rack),
 // so that the moments when the whole choir and the Music swell together are held, not clipped.
 let speakersIn
@@ -1563,7 +1646,7 @@ function reverbBus(audioContext) {
     const convolver = audioContext.createConvolver()
     convolver.buffer = reverbImpulse(audioContext)
     const wet = audioContext.createGain()
-    wet.gain.value = 0.68
+    wet.gain.value = stemSpaceFxOn ? 0.68 : 0
     input.connect(convolver)
     convolver.connect(wet)
     wet.connect(speakers(audioContext))
@@ -1581,7 +1664,7 @@ function echoBus(audioContext, delaySeconds) {
   const d = key / 1000
   const input = audioContext.createGain()
   const wet = audioContext.createGain()
-  wet.gain.value = 0.72
+  wet.gain.value = stemSpaceFxOn ? 0.72 : 0
   wet.connect(speakers(audioContext))
   const delayL = audioContext.createDelay(2)
   const delayR = audioContext.createDelay(2)
@@ -1739,7 +1822,21 @@ function placeSounds(audioContext) {
         const source = audioContext.createBufferSource()
         source.buffer = buffer
         const level = audioContext.createGain()
-        const owned = [source, level]
+        const trackKey = recording.said
+          ? 'dj'
+          : recording.kind === 'spoken' || recording.speech
+            ? 'spoken'
+            : recording.synth?.kind
+              ? recording.synth.kind
+              : recording.kind === 'music' || recording.kind === 'bed'
+                ? 'bed'
+                : recording.kind === 'drone' || recording.kind === 'pulse' || recording.kind === 'drums' || recording.kind === 'bass'
+                  ? recording.kind
+                  : 'voice'
+        const voiceKey = trackKey === 'voice' ? `voice:${recording.voice ?? 0}` : undefined
+        const stemGain = audioContext.createGain()
+        stemGain.gain.value = stemEffectiveGain(trackKey, voiceKey)
+        const owned = [source, level, stemGain]
         const mix = recording.mix
         let chain = level
         if (mix?.filter !== undefined && mix.filter < 0.99) {
@@ -1752,6 +1849,8 @@ function placeSounds(audioContext) {
           chain = lp
           owned.push(lp)
         }
+        chain.connect(stemGain)
+        chain = stemGain
         let stopAt
         if (recording.kind === 'bed' || recording.kind === 'drone' || recording.kind === 'pulse' || recording.kind === 'drums' || recording.kind === 'bass') {
           const gain = levelOf(recording)
@@ -1908,7 +2007,7 @@ function placeSounds(audioContext) {
           chain.connect(send).connect(echoBus(audioContext, (beats * 60) / bpm))
           owned.push(send)
         }
-        const entry = { source, level }
+        const entry = { source, level, stemGain, trackKey, voiceKey }
         activeSources.add(entry)
         source.onended = () => {
           activeSources.delete(entry)
@@ -3506,6 +3605,7 @@ function ensureRadioTaps() {
     voiceBuf: new Uint8Array(voiceAnalyser.fftSize),
     musicBuf: new Uint8Array(musicAnalyser.fftSize),
     freqBuf: new Uint8Array(musicAnalyser.frequencyBinCount),
+    voiceFreqBuf: new Uint8Array(voiceAnalyser.frequencyBinCount),
     voiceConnected: false,
     musicConnected: false,
     bands: new Float32Array(8),
@@ -3527,15 +3627,27 @@ function readRadioAudioLevels() {
   }
   const voice = taps.voiceConnected ? rmsOf(taps.voiceAnalyser, taps.voiceBuf) : 0
   const music = taps.musicConnected ? rmsOf(taps.musicAnalyser, taps.musicBuf) : 0
+  const edges = [1, 3, 6, 11, 18, 28, 44, 72, 120]
+  taps.bands.fill(0)
   if (taps.musicConnected) {
     taps.musicAnalyser.getByteFrequencyData(taps.freqBuf)
-    const edges = [1, 3, 6, 11, 18, 28, 44, 72, 120]
     for (let b = 0; b < 8; b++) {
       let s = 0
       const lo = edges[b]
       const hi = Math.min(taps.freqBuf.length, edges[b + 1])
       for (let k = lo; k < hi; k++) s += taps.freqBuf[k]
       taps.bands[b] = hi > lo ? s / ((hi - lo) * 255) : 0
+    }
+  }
+  if (taps.voiceConnected) {
+    taps.voiceAnalyser.getByteFrequencyData(taps.voiceFreqBuf)
+    for (let b = 0; b < 8; b++) {
+      let s = 0
+      const lo = edges[b]
+      const hi = Math.min(taps.voiceFreqBuf.length, edges[b + 1])
+      for (let k = lo; k < hi; k++) s += taps.voiceFreqBuf[k]
+      const vBand = hi > lo ? s / ((hi - lo) * 255) : 0
+      if (vBand > taps.bands[b]) taps.bands[b] = vBand
     }
   }
   return { voice, music, bands: taps.bands }
@@ -3545,13 +3657,19 @@ function readRadioState() {
   if (!showing?.session) return { playing: false }
   const { session, iteration, part } = showing
   const activeSong = [...songs.values()].find((s) => s.session === session)
-  const t = activeSong && Number.isFinite(activeSong.airing?.begins) ? Math.max(0, (now() - activeSong.airing.begins) / 1000) : 0
+  const rawT = activeSong && Number.isFinite(activeSong.airing?.begins) ? (now() - activeSong.airing.begins) / 1000 : 0
+  const t = Math.max(0, rawT)
+  const totalSeconds = session.seconds + songTailSecondsOf(session)
   return {
     session,
     iteration,
     part,
     t,
-    playing: Boolean(listening && activeSong && t < session.seconds + songTailSecondsOf(session)),
+    rawT,
+    totalSeconds,
+    intro: activeSong?.intro,
+    airing: activeSong?.airing,
+    playing: Boolean(listening && activeSong && t < totalSeconds),
   }
 }
 
@@ -3592,6 +3710,8 @@ const radioViewProxy = {
           getState: readRadioState,
           getAudioLevels: readRadioAudioLevels,
           getWords: readRadioWords,
+          rack: rackCtrl,
+          stems: stemCtrl,
         })
         return radioViewCtrl
       })

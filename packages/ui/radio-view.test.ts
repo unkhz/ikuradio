@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'bun:test'
-import { buildCogTrain, cogAnglesAt, counterWheelsOf, sampleBeltPoint, stepRollingDigit } from './public/radio-view.js'
+import {
+  buildCogTrain,
+  classifyRecordingKind,
+  cogAnglesAt,
+  computeStemGain,
+  counterWheelsOf,
+  extractScoreEvents,
+  extractTimelineParts,
+  midiToNoteName,
+  sampleBeltPoint,
+  stepRollingDigit,
+} from './public/radio-view.js'
 
 describe('2D dot-matrix radio view kinematics & rolling counter (radio-view.js)', () => {
   it('meshes Gear A and Gear B at exact pitch-circle contact with inverse tooth ratio and phase offset', () => {
@@ -53,5 +64,177 @@ describe('2D dot-matrix radio view kinematics & rolling counter (radio-view.js)'
     expect(mid).toBeLessThan(10.0)
     // Snaps cleanly when within tolerance
     expect(stepRollingDigit(3.998, 4, 0.05, 8)).toBe(4)
+  })
+})
+
+describe('interactive living radio view data & stem mixer helpers (radio-view.js)', () => {
+  it('formats MIDI note numbers into musical pitch names', () => {
+    expect(midiToNoteName(60)).toBe('C4')
+    expect(midiToNoteName(69)).toBe('A4')
+    expect(midiToNoteName(57)).toBe('A3')
+    expect(midiToNoteName(61)).toBe('C#4')
+    expect(midiToNoteName(70)).toBe('Bb4')
+    expect(midiToNoteName(0)).toBe('—')
+    expect(midiToNoteName(Number.NaN)).toBe('—')
+  })
+
+  it('computes live mute and solo gains across tracks and individual choir singers', () => {
+    // Default unmuted / unsoloed
+    expect(computeStemGain('bed', null, {})).toBe(1)
+    expect(computeStemGain('voice', 'voice:0', {})).toBe(1)
+
+    // Track mute silences track & its singers, leaves siblings untouched
+    expect(computeStemGain('drums', null, { muted: ['drums'] })).toBe(0)
+    expect(computeStemGain('bed', null, { muted: ['drums'] })).toBe(1)
+    expect(computeStemGain('voice', 'voice:1', { muted: ['voice'] })).toBe(0)
+
+    // Individual singer mute silences only that singer
+    expect(computeStemGain('voice', 'voice:1', { muted: ['voice:1'] })).toBe(0)
+    expect(computeStemGain('voice', 'voice:0', { muted: ['voice:1'] })).toBe(1)
+
+    // Track solo silences non-soloed tracks; individual singer mute still applies inside soloed voice bus
+    expect(computeStemGain('drums', null, { soloed: ['drums'] })).toBe(1)
+    expect(computeStemGain('bed', null, { soloed: ['drums'] })).toBe(0)
+    expect(computeStemGain('voice', 'voice:0', { soloed: ['voice'], muted: ['voice:1'] })).toBe(1)
+    expect(computeStemGain('voice', 'voice:1', { soloed: ['voice'], muted: ['voice:1'] })).toBe(0)
+
+    // Individual singer solo overrides everything else, including voice bus mute
+    expect(computeStemGain('voice', 'voice:2', { soloed: ['voice:2'], muted: ['voice'] })).toBe(1)
+    expect(computeStemGain('voice', 'voice:0', { soloed: ['voice:2'] })).toBe(0)
+    expect(computeStemGain('bed', null, { soloed: ['voice:2'] })).toBe(0)
+
+    // DJ stays unaffected by music/voice solos unless explicitly muted
+    expect(computeStemGain('dj', null, { soloed: ['drums'] })).toBe(1)
+    expect(computeStemGain('dj', null, { muted: ['dj'] })).toBe(0)
+  })
+
+  it('extracts proportional arrangement timeline parts and score events from a Session', () => {
+    const session = {
+      song: '10042',
+      tempo: 120,
+      mode: 'dorian',
+      seconds: 32,
+      iterations: [
+        {
+          iteration: '10042',
+          at: 0,
+          parts: [
+            {
+              type: 'verse',
+              at: 0,
+              seconds: 12,
+              mode: 'dorian',
+              pattern: 'andalusian',
+              motif: 'abac',
+              lines: [{ text: 'First line' }, { text: 'Second line' }],
+            },
+            {
+              type: 'bridge',
+              at: 12,
+              seconds: 8,
+              tempo: null,
+              mode: 'phrygian',
+              pattern: 'free',
+              lines: [],
+            },
+            {
+              type: 'chorus',
+              at: 20,
+              seconds: 12,
+              tempo: 124,
+              mode: 'dorian',
+              lines: [{ text: 'Counting ten thousand forty-two' }],
+            },
+          ],
+        },
+      ],
+      recordings: [
+        {
+          id: 'bed-a.m4a',
+          kind: 'music',
+          at: 0,
+          seconds: 12,
+          mix: { reverb: 0.25 },
+        },
+        {
+          id: 'bed-a.m4a',
+          kind: 'music',
+          at: 20,
+          seconds: 12,
+        },
+        {
+          id: 'drums-1',
+          kind: 'music',
+          at: 0,
+          seconds: 12,
+          synth: { kind: 'drums', style: 'boombap', kit: 'acoustic', groove: 2 },
+        },
+        {
+          id: 'v0',
+          kind: 'voice',
+          voice: 0,
+          at: 0,
+          seconds: 4,
+          take: {
+            bpm: 120,
+            t0: 0.5,
+            notes: [
+              [60, 1],
+              [0, 1],
+              [64, 2],
+            ],
+            inflections: ['scoop-b3', 'fall-b7'],
+          },
+        },
+        {
+          id: 'whisp-1',
+          kind: 'voice',
+          at: 12,
+          seconds: 4,
+          speech: { text: 'hush now', breathiness: 0.92 },
+        },
+      ],
+      guides: [
+        {
+          at: 0,
+          progression: { style: 'andalusian', chromatic: 'walk' },
+          score: { bpm: 120, notes: [[67, 2]] },
+          lower: { take: { bpm: 120, notes: [[48, 2]] } },
+        },
+      ],
+    }
+
+    expect(classifyRecordingKind({ kind: 'music' })).toBe('bed')
+    expect(classifyRecordingKind({ kind: 'music', synth: { kind: 'drone' } })).toBe('drone')
+    expect(classifyRecordingKind({ kind: 'voice', speech: { text: 'hi' } })).toBe('spoken')
+    expect(classifyRecordingKind({ kind: 'voice', take: {} })).toBe('voice')
+    expect(classifyRecordingKind({ said: true })).toBe('dj')
+
+    const parts = extractTimelineParts(session)
+    expect(parts).toHaveLength(3)
+    expect(parts[0]).toMatchObject({
+      type: 'verse',
+      start: 0,
+      end: 12,
+      tempo: 120,
+      pattern: 'andalusian',
+      motif: 'abac',
+      lines: ['First line', 'Second line'],
+    })
+    expect(parts[1]).toMatchObject({ type: 'bridge', tempo: null, pattern: undefined })
+    expect(parts[2]).toMatchObject({ type: 'chorus', tempo: 124 })
+
+    const score = extractScoreEvents(session)
+    expect(score.bedUseCount.get('bed-a.m4a')).toBe(2)
+    expect(score.synthMeta.drums).toEqual({ kind: 'drums', style: 'boombap', kit: 'acoustic', groove: 2 })
+    expect(score.voiceNotes).toHaveLength(2)
+    expect(score.voiceNotes[0]).toMatchObject({ voice: 0, midi: 60, start: 0.5, end: 1.0, inflection: 'scoop-b3' })
+    expect(score.voiceNotes[1]).toMatchObject({ voice: 0, midi: 64, start: 1.5, end: 2.5, inflection: 'fall-b7' })
+    expect(score.spokenSpans).toEqual([{ at: 12, end: 16, text: 'hush now', whisper: true, kind: 'spoken' }])
+    expect(score.guideNotes).toHaveLength(2)
+    expect(score.guideNotes.map((g) => [g.role, g.midi])).toEqual([
+      ['upper', 67],
+      ['bass', 48],
+    ])
   })
 })

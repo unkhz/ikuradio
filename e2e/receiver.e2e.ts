@@ -661,13 +661,24 @@ describe('Receiver E2E against real Radio and static mock Archive', () => {
       expect(await glueReadout.innerText()).toContain('-17 dB')
       expect(await page.locator('[data-unit="echo-shape"] .iku-readout').innerText()).toContain('lp 2.2k')
 
-      // Hidden 2D dot-matrix radio view is reachable only via the button behind the iku knob
+      // Hidden interactive 4-stage Radio View is reachable only via the button behind the iku knob
       expect(await page.locator('#radio-stage').count()).toBe(0)
       const radioBtn = page.locator('#iku-radio-btn')
       await radioBtn.click()
       await page.locator('#radio-stage').waitFor({ state: 'visible', timeout: 5_000 })
       expect(await ikuPanel.isHidden()).toBe(true)
       expect(await page.locator('#radio-counter .rc-wheel').count()).toBeGreaterThanOrEqual(20)
+      expect(await page.locator('#radio-stage .rv-bay').count()).toBe(3)
+      expect(await page.locator('#rv-score-canvas').isVisible()).toBe(true)
+      // Interactive stem mute lights reset-mix button and clicking reset restores clean state
+      const firstMuteBtn = page.locator('#radio-stage .rv-stem-row .rv-ms button').first()
+      await firstMuteBtn.click()
+      expect(await firstMuteBtn.evaluate((el) => el.classList.contains('m-on'))).toBe(true)
+      const resetMixBtn = page.locator('#radio-stage button.rv-btn.warn')
+      expect(await resetMixBtn.isVisible()).toBe(true)
+      await resetMixBtn.click()
+      expect(await firstMuteBtn.evaluate((el) => el.classList.contains('m-on'))).toBe(false)
+      expect(await resetMixBtn.isHidden()).toBe(true)
       await page.keyboard.press('Escape')
       expect(await page.locator('#radio-stage').isHidden()).toBe(true)
 
