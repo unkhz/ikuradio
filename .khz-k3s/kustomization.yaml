@@ -11,7 +11,7 @@ resources:
   - shows/joulu.yaml
 images:
   - name: ghcr.io/unkhz/ikuradio/radio
-    newTag: "455098e4234d370c8dca607d040b88e37175ba1b"
+    newTag: "9ff46dd09f903ba99b938c69899c3bf7d6f35e56"
   - name: ghcr.io/unkhz/ikuradio/throat
     newTag: "455098e4234d370c8dca607d040b88e37175ba1b"
   - name: ghcr.io/unkhz/ikuradio/composer
