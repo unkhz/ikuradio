@@ -7,6 +7,7 @@ import {
   counterWheelsOf,
   extractScoreEvents,
   extractTimelineParts,
+  hitTestZone,
   midiToNoteName,
   sampleBeltPoint,
   stepRollingDigit,
@@ -236,5 +237,15 @@ describe('interactive living radio view data & stem mixer helpers (radio-view.js
       ['upper', 67],
       ['bass', 48],
     ])
+  })
+
+  it('hit-tests interactive machine zones with topmost precedence', () => {
+    const zones = [
+      { id: 'mind', x: 100, y: 100, w: 120, h: 120 },
+      { id: 'prism:0', x: 180, y: 180, w: 40, h: 40 },
+    ]
+    expect(hitTestZone(zones, 120, 120)?.id).toBe('mind')
+    expect(hitTestZone(zones, 190, 190)?.id).toBe('prism:0')
+    expect(hitTestZone(zones, 20, 20)).toBeNull()
   })
 })

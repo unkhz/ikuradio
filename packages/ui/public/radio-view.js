@@ -1,23 +1,27 @@
-// Hidden Interactive "Radio View" — a living schematic of the entire ikuradio
-// automaton behind the scientist's secret `iku` knob, aligned with ikuradio's
-// own dark dot-matrix hardware aesthetic (`Doto`, 6px matrix hulls, dotted seams,
-// amber/ice-blue/teal phosphor telemetry).
+// Hidden 2D dot-matrix "Radio View" — the eternal deep-space musical automaton
+// behind the scientist's secret `iku` knob.
 //
-// Shows everything happening in real time for a Song to become alive across
-// four connected chambers:
-//   01 · MIND        Weather/mood, musicianism + MusicGen prompt, Perspectives,
-//                    live Tides, and the Mind's journal thought.
-//   02 · COMPOSITION Proportional Arrangement timeline, live scrolling Two-Voice
-//                    Harmonic Guide + multi-voice Choir Piano Roll, and live
-//                    multi-track Block & Shelf matrix.
-//   03 · STUDIO      Interactive Chimera Choir rack (per-singer Mute/Solo,
-//                    roster backstory & live pitch), live Component Mixer
-//                    (turn Choir, Spoken, MusicGen Band, Drone, Pulse, Drums,
-//                    Bass, and Space FX on/off or solo live), and synced master
-//                    Web Audio FX rack controls.
-//   04 · RADIO       Rolling 22-wheel nonillion iteration counter, Tactus clock,
-//                    8-band dot-matrix spectrum, live lyric/Rezzy word slit,
-//                    and interactive detail inspector.
+// Design ethos:
+// - Strictly concrete 6 px round-dot phosphor geometry floating in front of the
+//   living cosmic background (`#space`), complementing space just as the words
+//   do in the Receiver view.
+// - No 21st-century software dashboards or Earth tech jargon — every subsystem
+//   is a physical, timeless mechanism of the quadrillion-year machine:
+//     • Left bay:   The Throats — 1..8 glass vocal valves with breathing bellows,
+//                   rising pitch filaments, and physical breaker switches.
+//     • Center bay: The Mind (armillary dreaming vessel + Perspective prisms),
+//                   hanging Tidal counterweights, the mathematically meshed
+//                   Clockwork Pulse Train + notched Arrangement Cam-Wheel,
+//                   the Two-Voice Guide resonant strings, and Shelf memory reels.
+//     • Right bay:  The Instrument Engines (Band twin spools, Drone bellows,
+//                   Drums striking hammer, Pulse ratchet, Bass pendulum,
+//                   Whisper reed) and the coiled Hall & Echo vessel.
+//     • Crown:      Acoustic relay lattice and Tactus broadcast spire.
+//     • Girder:     Rolling 22-wheel nonillion counter, engraved observer plaque,
+//                   and recessed lyric slit.
+// - Direct interaction on the machine: hover any assembly to read its plaque;
+//   click any vocal valve, instrument engine, or the Hall vessel to silence or
+//   re-engage it live; Shift-click (or right-click) to isolate it in the void.
 
 import { resolveSinger } from './roster.js'
 
@@ -27,7 +31,7 @@ const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 
 const VOICE_COLORS = ['#ffb347', '#cfe6ff', '#5fd0b4', '#b89cff', '#ff9bb3', '#ffd9a0', '#7ad4ff', '#a3e89c']
 const STAND_PAN = [0, -0.36, 0.36, -0.66, 0.66, -0.85, 0.85, 0]
 
-/** Formats a MIDI pitch number into a crisp musical note label (`A3`, `C#4`). */
+/** Formats a MIDI pitch number into a crisp musical pitch label (`A3`, `C#4`). */
 export function midiToNoteName(midi) {
   if (!Number.isFinite(midi) || midi <= 0) return '—'
   const rounded = Math.round(midi)
@@ -36,17 +40,24 @@ export function midiToNoteName(midi) {
   return `${name}${oct}`
 }
 
-/** Formats seconds into `m:ss`. */
-function fmtClock(sec) {
-  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0))
-  const m = Math.floor(s / 60)
-  const r = s % 60
-  return `${m}:${String(r).padStart(2, '0')}`
+/**
+ * Classifies a Session v1 `SessionRecording` into its physical machine engine
+ * (`dj`, `spoken`, `bed`, `drone`, `pulse`, `drums`, `bass`, or `voice`).
+ */
+export function classifyRecordingKind(r) {
+  if (!r) return 'voice'
+  if (r.said) return 'dj'
+  if (r.kind === 'spoken' || r.speech) return 'spoken'
+  if (r.synth?.kind) return r.synth.kind
+  if (r.kind === 'music' || r.kind === 'bed') return 'bed'
+  if (r.kind === 'drone' || r.kind === 'pulse' || r.kind === 'drums' || r.kind === 'bass') return r.kind
+  return 'voice'
 }
 
 /**
- * Pure stem-gain rule mirrored by `index.js` so unit tests verify Mute/Solo
- * precedence across tracks (`bed`, `drums`, `voice`, …) and individual singers (`voice:0..7`).
+ * Pure breaker gain rule mirrored by `index.js` so unit tests verify silence /
+ * isolation precedence across engines (`bed`, `drums`, `voice`, …) and
+ * individual vocal valves (`voice:0..7`).
  */
 export function computeStemGain(trackKey, voiceKey, { muted = [], soloed = [] } = {}) {
   const m = muted instanceof Set ? muted : new Set(muted)
@@ -63,8 +74,8 @@ export function computeStemGain(trackKey, voiceKey, { muted = [], soloed = [] } 
 }
 
 /**
- * Flattens every iteration's parts from a Session into absolute-timed timeline
- * segments (`start`, `end`, `duration`, `type`, `tempo`, `mode`, `pattern`, `motif`, `lines`).
+ * Flattens every iteration's parts from a Session into absolute-timed segments
+ * for the rotating Arrangement Cam-Wheel.
  */
 export function extractTimelineParts(session) {
   if (!session?.iterations?.length) return []
@@ -97,24 +108,8 @@ export function extractTimelineParts(session) {
 }
 
 /**
- * Classifies a Session v1 `SessionRecording` into its stem mixer lane (`dj`,
- * `spoken`, `bed`, `drone`, `pulse`, `drums`, `bass`, or `voice`).
- * Note: real Session v1 stores both MusicGen beds and procedural synths under
- * `kind: 'music'`, distinguished by `recording.synth?.kind`.
- */
-export function classifyRecordingKind(r) {
-  if (!r) return 'voice'
-  if (r.said) return 'dj'
-  if (r.kind === 'spoken' || r.speech) return 'spoken'
-  if (r.synth?.kind) return r.synth.kind
-  if (r.kind === 'music' || r.kind === 'bed') return 'bed'
-  if (r.kind === 'drone' || r.kind === 'pulse' || r.kind === 'drums' || r.kind === 'bass') return r.kind
-  return 'voice'
-}
-
-/**
- * Extracts timed MIDI note events for the live scrolling Choir Piano Roll and
- * Two-Voice Harmonic Guide from a Session once per Song.
+ * Extracts timed pitch events, spoken spans, Two-Voice Guide motions, Shelf
+ * spool counts, and engine traits from a Session once per Song.
  */
 export function extractScoreEvents(session) {
   const voiceNotes = []
@@ -139,9 +134,8 @@ export function extractScoreEvents(session) {
     const at = Number(r.at) || 0
     const dur = Math.max(0.15, Number(r.seconds) || 0)
     const fade = Math.max(0, Number(r.fade) || 0)
-    if (r.synth) {
-      synthMeta[kind] = r.synth
-    }
+    if (r.synth) synthMeta[kind] = r.synth
+
     trackBlocks.push({
       id: r.id,
       kind,
@@ -234,7 +228,7 @@ export function extractScoreEvents(session) {
 }
 
 // =========================================================================
-// PRESERVED PURE KINEMATICS & ROLLING NONILLION COUNTER HELPERS
+// MATHEMATICALLY COUPLED 2D COG TRAIN & NONILLION COUNTER KINEMATICS
 // =========================================================================
 
 export function buildCogTrain({
@@ -330,8 +324,17 @@ export function stepRollingDigit(current, target, dt, speed = 7.5) {
   return ((current + step) % 10 + 10) % 10
 }
 
+/** Hit-tests pointer `(x, y)` against registered interactive machine zones (topmost first). */
+export function hitTestZone(zones, x, y) {
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i]
+    if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return z
+  }
+  return null
+}
+
 // =========================================================================
-// IKURADIO-NATIVE DOT-MATRIX HARDWARE STYLESHEET
+// STYLESHEET — TRANSLUCENT SPACE VEIL + LOWER MECHANICAL GIRDER
 // =========================================================================
 
 const RADIO_STYLES = `
@@ -339,174 +342,109 @@ const RADIO_STYLES = `
   position: fixed;
   inset: 0;
   z-index: 3;
-  background:
-    radial-gradient(circle, #101922 0 1px, transparent 1.45px) 0 0 / var(--pitch, 6px) var(--pitch, 6px),
-    var(--night, #05070b);
-  color: var(--weather, #8a9a94);
+  /* Translucent cosmic veil so the living space nebula breathes behind the dot-matrix apparatus */
+  background: radial-gradient(ellipse at 50% 42%, rgba(5, 7, 11, 0.42) 0%, rgba(5, 7, 11, 0.72) 66%, rgba(4, 6, 10, 0.88) 100%);
+  overflow: hidden;
+  user-select: none;
   font-family: 'Doto', ui-monospace, Menlo, Consolas, monospace;
   font-weight: 700;
   font-variation-settings: 'ROND' 100;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 0.55rem;
-  padding: 0.65rem 0.85rem calc(0.7rem + env(safe-area-inset-bottom));
-  box-sizing: border-box;
-  overflow: hidden;
-  user-select: none;
 }
 #radio-stage[hidden] {
   display: none !important;
 }
-body.radio-view #panel {
-  z-index: 6;
-}
+body.radio-view #panel,
 body.radio-view #iku-knob,
 body.radio-view #knob {
   z-index: 6;
 }
+body.radio-view #output,
+body.radio-view #status:not(:has(.carry)),
+body.radio-view #offered {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 body.radio-view #status:has(.carry) {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  top: 0.55rem;
+  left: 0;
+  right: 0;
+  top: 0.7rem;
   z-index: 6;
+  text-align: center;
+}
+#radio-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#radio-canvas.interactive {
+  cursor: pointer;
 }
 
-/* Shared ikuradio dotted hardware bay */
-.rv-bay {
-  background:
-    radial-gradient(circle, rgba(20, 30, 40, 0.72) 0 1px, transparent 1.4px) 0 0 / var(--pitch, 6px) var(--pitch, 6px),
-    rgba(9, 14, 20, 0.94);
-  border: 2px dotted var(--seam, #24313c);
-  border-radius: 0.55rem;
-  padding: 0.58rem 0.72rem;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  overflow: hidden;
-}
-.rv-bay-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding-bottom: 0.32rem;
-  border-bottom: 1px dotted var(--seam, #24313c);
-  flex-shrink: 0;
-}
-.rv-bay-title {
-  font-size: 0.74rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--glow, #ffb347);
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.rv-bay-sub {
-  font-size: 0.68rem;
-  color: var(--edge, #5d6b66);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rv-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--seam, #24313c) transparent;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding-right: 0.15rem;
-}
-.rv-label {
-  font-size: 0.64rem;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  color: var(--edge, #5d6b66);
-  margin-bottom: 0.22rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-/* TOP BAR: iteration odometer + 4-stage live signal bus + clock/actions */
-#rv-top {
+/* Lower mechanical girder: nonillion drum, observer plaque + word slit, station stamp */
+#radio-girder {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 0.45rem clamp(1.4rem, 3.6vw, 4.2rem) calc(0.7rem + env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto);
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.45rem 0.75rem;
-  padding-right: 6.9rem; /* stay clear of #iku-knob & #knob at top-right */
-  background:
-    radial-gradient(circle, rgba(20, 30, 40, 0.75) 0 1px, transparent 1.4px) 0 0 / var(--pitch, 6px) var(--pitch, 6px),
-    rgba(9, 14, 20, 0.96);
-  border: 2px dotted var(--seam, #24313c);
-  border-radius: 0.55rem;
+  align-items: end;
+  gap: clamp(0.65rem, 1.5vw, 1.3rem);
+  pointer-events: none;
 }
-.rv-id {
+
+#radio-counter-col {
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
-  min-width: 0;
+  gap: 0.35rem;
+  align-items: flex-start;
+  pointer-events: auto;
 }
-.rv-id-row {
+#radio-counter {
+  padding: 0.38rem 0.58rem 0.42rem;
+  background: rgba(5, 8, 12, 0.9);
+  border: 2px dotted #2a3c4b;
+  border-radius: 0.4rem;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.95);
   display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.25rem;
 }
-.rv-song-title {
-  font-size: 0.92rem;
-  color: var(--words, #fff);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 24rem;
+#radio-counter .rc-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  color: #5b7280;
+  text-transform: uppercase;
 }
-.rv-song-num {
-  font-size: 0.72rem;
-  color: var(--glow, #ffb347);
+#radio-counter .rc-head strong {
+  color: var(--weather, #8a9a94);
 }
-.rv-arr-tag {
-  font-size: 0.68rem;
-  color: var(--chorus, #cfe6ff);
-  opacity: 0.85;
-}
-/* Rolling nonillion iteration counter */
-.rv-wheels {
+#radio-counter .rc-wheels {
   display: flex;
   gap: 2px;
-  align-items: center;
 }
-.rv-wheel-lbl {
-  font-size: 0.58rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--edge, #5d6b66);
-  margin-right: 0.35rem;
-}
-.rv-wheel {
+#radio-counter .rc-wheel {
   position: relative;
-  width: 11px;
-  height: 18px;
+  width: clamp(10px, 0.86vw, 15px);
+  height: clamp(20px, 1.65vw, 30px);
   overflow: hidden;
   border-radius: 2px;
-  background: #060a0f;
-  border: 1px solid #18232d;
+  background: linear-gradient(180deg, #06090e 0%, #101720 50%, #06090e 100%);
+  border: 1px solid #1b2630;
 }
-.rv-wheel.lit {
-  background: #1b1206;
-  border-color: rgba(255, 179, 71, 0.55);
+#radio-counter .rc-wheel.lit {
+  background: linear-gradient(180deg, #191005 0%, #2a1b08 50%, #140d04 100%);
+  border-color: rgba(255, 179, 71, 0.58);
 }
-.rv-strip {
+#radio-counter .rc-strip {
   position: absolute;
   inset: 0;
   display: flex;
@@ -514,798 +452,230 @@ body.radio-view #status:has(.carry) {
   align-items: center;
   will-change: transform;
 }
-.rv-glyph {
+#radio-counter .rc-glyph {
   height: 100%;
   flex: 0 0 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.68rem;
+  font-size: clamp(0.68rem, 0.88vw, 0.96rem);
   color: #1f2b35;
   line-height: 1;
 }
-.rv-wheel.lit .rv-glyph {
+#radio-counter .rc-wheel.lit .rc-glyph {
   color: var(--glow, #ffb347);
-  text-shadow: 0 0 7px rgba(255, 179, 71, 0.7);
+  text-shadow: 0 0 9px rgba(255, 179, 71, 0.72);
 }
 
-/* 4-Stage Pipeline Signal Bus */
-.rv-pipeline {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.28rem;
-  min-width: 0;
-}
-.rv-stage-node {
+#radio-restore {
   font: inherit;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   letter-spacing: 0.08em;
-  color: var(--weather, #8a9a94);
-  background: rgba(5, 8, 12, 0.8);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.35rem;
-  padding: 0.22rem 0.5rem;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--glow, #ffb347);
+  background: rgba(26, 18, 8, 0.92);
+  color: var(--glow, #ffb347);
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
+}
+#radio-restore:hover {
+  background: rgba(54, 34, 12, 0.95);
+  color: var(--words, #fff);
+}
+#radio-restore[hidden] {
+  display: none !important;
+}
+
+#radio-center-col {
+  display: flex;
+  flex-direction: column;
   gap: 0.32rem;
-  white-space: nowrap;
-  transition: border-color 0.2s, color 0.2s;
-}
-.rv-stage-node:hover,
-.rv-stage-node.active {
-  color: var(--chorus, #cfe6ff);
-  border-color: var(--glow, #ffb347);
-}
-.rv-stage-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--seam, #24313c);
-  transition: background 0.2s, box-shadow 0.2s;
-}
-.rv-stage-node.lit .rv-stage-dot {
-  background: var(--glow, #ffb347);
-  box-shadow: 0 0 8px var(--glow, #ffb347);
-}
-.rv-bus-wire {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 0.12rem;
-}
-.rv-bus-pip {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #1d2a36;
-  transition: background 0.12s, box-shadow 0.12s;
-}
-.rv-bus-pip.on {
-  background: var(--chorus, #cfe6ff);
-  box-shadow: 0 0 6px var(--chorus, #cfe6ff);
+  min-width: 0;
 }
 
-.rv-top-right {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.rv-pill {
-  font-size: 0.68rem;
-  color: var(--chorus, #cfe6ff);
-  background: rgba(5, 8, 12, 0.82);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.32rem;
-  padding: 0.18rem 0.45rem;
-  white-space: nowrap;
-}
-.rv-pill.amber {
-  color: var(--glow, #ffb347);
-  border-color: rgba(255, 179, 71, 0.45);
-}
-.rv-btn {
-  font: inherit;
-  font-size: 0.68rem;
-  color: var(--weather, #8a9a94);
-  background: rgba(5, 8, 12, 0.85);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.32rem;
-  padding: 0.18rem 0.5rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.rv-btn:hover,
-.rv-btn:focus-visible {
-  color: var(--words, #fff);
-  border-color: var(--glow, #ffb347);
-  outline: none;
-}
-.rv-btn.warn {
-  color: var(--glow, #ffb347);
-  border-color: var(--glow, #ffb347);
-}
-
-/* MAIN 3-COLUMN WORKSPACE */
-#rv-main {
-  display: grid;
-  grid-template-columns: minmax(15.5rem, 21%) minmax(0, 1fr) minmax(18rem, 27%);
-  gap: 0.55rem;
-  min-height: 0;
-}
-
-/* 01 MIND CHAMBER */
-.rv-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.28rem;
-}
-.rv-chip {
-  font: inherit;
-  font-size: 0.7rem;
-  color: var(--chorus, #cfe6ff);
-  background: rgba(16, 26, 36, 0.8);
-  border: 1px dotted #2f4354;
-  border-radius: 0.3rem;
-  padding: 0.14rem 0.42rem;
-  cursor: pointer;
-  text-align: left;
-}
-.rv-chip:hover,
-.rv-chip.selected {
-  border-color: var(--glow, #ffb347);
-  color: var(--words, #fff);
-}
-.rv-chip.persp {
-  color: var(--glow, #ffb347);
-  border-color: rgba(255, 179, 71, 0.45);
-  background: rgba(34, 22, 8, 0.65);
-}
-.rv-chip.muted-chip {
-  color: var(--edge, #5d6b66);
-  cursor: default;
-}
-.rv-prompt-box {
-  font-size: 0.72rem;
-  line-height: 1.4;
-  color: var(--words, #fff);
-  background: rgba(5, 8, 12, 0.78);
-  border: 1px dotted var(--seam, #24313c);
+/* Engraved observer plaque above the lyric slit */
+#radio-plaque {
+  padding: 0.28rem 0.72rem;
+  background: rgba(5, 9, 14, 0.9);
+  border: 1px dotted #354b5d;
   border-radius: 0.35rem;
-  padding: 0.38rem 0.5rem;
-}
-.rv-prompt-strat {
-  display: inline-block;
-  font-size: 0.62rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #5fd0b4;
-  margin-right: 0.4rem;
-}
-.rv-tide-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.26rem;
-}
-.rv-tide-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.4rem auto;
-  align-items: center;
-  gap: 0.38rem;
-  padding: 0.18rem 0.3rem;
-  border-radius: 0.28rem;
-  border: 1px solid transparent;
-  background: rgba(5, 8, 12, 0.52);
-  cursor: pointer;
-  font-size: 0.68rem;
+  font-size: clamp(0.64rem, 0.76vw, 0.78rem);
+  line-height: 1.34;
   color: var(--weather, #8a9a94);
-  text-align: left;
-  font-family: inherit;
-  font-weight: inherit;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 1.6rem;
+  transition: border-color 0.18s;
 }
-.rv-tide-row:hover,
-.rv-tide-row.selected {
-  border-color: var(--glow, #ffb347);
+#radio-plaque.lit {
+  border-color: rgba(255, 179, 71, 0.72);
   color: var(--chorus, #cfe6ff);
 }
-.rv-tide-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+#radio-plaque.lit .rp-hint {
+  display: none;
 }
-.rv-bar-track {
-  display: block;
-  width: 100%;
-  height: 6px;
-  border-radius: 3px;
-  background: #101922;
-  overflow: hidden;
-  border: 1px solid #1e2c38;
-}
-.rv-bar-fill {
-  display: block;
-  height: 100%;
-  background: var(--chorus, #cfe6ff);
-  transition: width 0.25s;
-}
-.rv-bar-fill.rising { background: var(--glow, #ffb347); }
-.rv-bar-fill.falling { background: #5fd0b4; }
-.rv-tide-phase {
-  font-size: 0.66rem;
-  width: 1.1rem;
-  text-align: center;
-}
-.rv-thought {
-  font-size: 0.7rem;
-  line-height: 1.45;
-  color: var(--weather, #8a9a94);
-  background: rgba(5, 8, 12, 0.72);
-  border-left: 2px dotted var(--glow, #ffb347);
-  padding: 0.35rem 0.5rem;
-  border-radius: 0 0.3rem 0.3rem 0;
-}
-
-/* 02 COMPOSITION CHAMBER */
-.rv-timeline-wrap {
-  position: relative;
-  display: flex;
-  gap: 2px;
-  height: 2.35rem;
-  padding: 0.22rem;
-  background: rgba(4, 7, 11, 0.92);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.38rem;
-  flex-shrink: 0;
+#radio-plaque .rp-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.rv-part-seg {
-  position: relative;
-  min-width: 14px;
-  height: 100%;
-  border-radius: 0.24rem;
-  border: 1px solid #1d2b38;
-  background: rgba(15, 24, 34, 0.85);
-  color: var(--weather, #8a9a94);
-  font: inherit;
-  font-size: 0.6rem;
-  padding: 0 0.25rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  overflow: hidden;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.rv-part-seg:hover {
-  border-color: var(--chorus, #cfe6ff);
-  color: var(--words, #fff);
-}
-.rv-part-seg.chorus { background: rgba(24, 42, 62, 0.85); color: var(--chorus, #cfe6ff); }
-.rv-part-seg.bridge, .rv-part-seg.interlude { background: rgba(14, 28, 30, 0.8); color: #5fd0b4; }
-.rv-part-seg.spoken, .rv-part-seg.flow { background: rgba(34, 24, 10, 0.82); color: #ffd9a0; }
-.rv-part-seg.silence { background: rgba(8, 10, 14, 0.9); border-style: dotted; color: var(--edge, #5d6b66); }
-.rv-part-seg.active {
-  border-color: var(--glow, #ffb347);
-  box-shadow: inset 0 0 12px rgba(255, 179, 71, 0.28);
-  color: var(--words, #fff);
-}
-.rv-part-seg.selected {
-  outline: 1px solid var(--chorus, #cfe6ff);
-}
-.rv-part-seg span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-  line-height: 1.15;
-}
-.rv-part-seg small {
-  font-size: 0.54rem;
-  opacity: 0.72;
-  white-space: nowrap;
-}
-.rv-playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--glow, #ffb347);
-  box-shadow: 0 0 10px var(--glow, #ffb347);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.rv-score-box {
-  position: relative;
-  flex: 1;
-  min-height: 9rem;
-  background: rgba(4, 7, 11, 0.94);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.4rem;
-  overflow: hidden;
-}
-#rv-score-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.rv-score-hud {
-  position: absolute;
-  top: 0.32rem;
-  left: 0.48rem;
-  right: 0.48rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-  pointer-events: none;
-  font-size: 0.62rem;
-  color: var(--weather, #8a9a94);
-}
-.rv-score-legend {
-  display: flex;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-}
-.rv-score-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-.rv-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-/* Multi-track block matrix */
-.rv-matrix {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 0.35rem 0.42rem;
-  background: rgba(4, 7, 11, 0.9);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.38rem;
-  flex-shrink: 0;
-}
-.rv-matrix-row {
-  display: grid;
-  grid-template-columns: 3.8rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.4rem;
-  height: 1.05rem;
-  cursor: pointer;
-}
-.rv-matrix-row.is-muted {
-  opacity: 0.36;
-}
-.rv-matrix-name {
-  font-size: 0.6rem;
+#radio-plaque strong {
+  color: var(--glow, #ffb347);
+  margin-right: 0.45rem;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--weather, #8a9a94);
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
 }
-.rv-matrix-lane {
-  position: relative;
-  height: 0.72rem;
-  background: #0a1016;
-  border-radius: 2px;
-  overflow: hidden;
-  border: 1px solid #16222c;
-}
-.rv-matrix-clip {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  border-radius: 2px;
-  opacity: 0.78;
-}
-.rv-matrix-fx {
-  font-size: 0.56rem;
-  color: var(--edge, #5d6b66);
-  min-width: 3.4rem;
-  text-align: right;
-  white-space: nowrap;
-}
-
-/* 03 STUDIO SYNTHESIS & INTERACTIVE MIXER */
-.rv-singer-list,
-.rv-stem-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.rv-singer-row,
-.rv-stem-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.19rem 0.32rem;
-  background: rgba(5, 8, 12, 0.75);
-  border: 1px solid #1a2733;
-  border-radius: 0.3rem;
-  transition: border-color 0.15s, opacity 0.15s;
-}
-.rv-singer-row.sounding,
-.rv-stem-row.sounding {
-  border-color: rgba(255, 179, 71, 0.45);
-}
-.rv-singer-row.is-muted,
-.rv-stem-row.is-muted {
-  opacity: 0.44;
-}
-.rv-stem-row.absent {
-  opacity: 0.35;
-  border-style: dotted;
-}
-.rv-led {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #1b2834;
+#radio-plaque .rp-hint {
   flex-shrink: 0;
-}
-.rv-led.on {
-  background: var(--glow, #ffb347);
-  box-shadow: 0 0 8px var(--glow, #ffb347);
-}
-.rv-led.teal.on {
-  background: #5fd0b4;
-  box-shadow: 0 0 8px #5fd0b4;
-}
-.rv-led.blue.on {
-  background: var(--chorus, #cfe6ff);
-  box-shadow: 0 0 8px var(--chorus, #cfe6ff);
-}
-.rv-row-info {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.08rem;
-  cursor: pointer;
-}
-.rv-row-title {
-  font-size: 0.72rem;
-  color: var(--chorus, #cfe6ff);
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rv-row-sub {
-  font-size: 0.6rem;
-  color: var(--edge, #5d6b66);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rv-note-tag {
-  font-size: 0.64rem;
-  color: var(--glow, #ffb347);
-  min-width: 2.1rem;
-  text-align: right;
-}
-.rv-ms {
-  display: inline-flex;
-  gap: 0.2rem;
-}
-.rv-ms button {
-  font: inherit;
-  font-size: 0.62rem;
-  width: 1.45rem;
-  height: 1.35rem;
-  padding: 0;
-  border-radius: 0.25rem;
-  border: 1px solid var(--seam, #24313c);
-  background: rgba(8, 12, 18, 0.9);
-  color: var(--weather, #8a9a94);
-  cursor: pointer;
-}
-.rv-ms button:hover {
-  border-color: var(--chorus, #cfe6ff);
-  color: var(--words, #fff);
-}
-.rv-ms button.m-on {
-  background: rgba(120, 32, 32, 0.7);
-  border-color: #ff6b6b;
-  color: #ffd0d0;
-}
-.rv-ms button.s-on {
-  background: rgba(120, 82, 18, 0.78);
-  border-color: var(--glow, #ffb347);
-  color: #fff3d6;
-}
-.rv-ms button.fx-on {
-  width: auto;
-  padding: 0 0.42rem;
-  border-color: #5fd0b4;
-  color: #5fd0b4;
-}
-
-/* Compact synced FX Rack inside Studio bay */
-.rv-fx-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.24rem;
-}
-.rv-fx-card {
-  padding: 0.24rem 0.36rem;
-  background: rgba(5, 8, 12, 0.78);
-  border: 1px dotted var(--seam, #24313c);
-  border-radius: 0.3rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.18rem;
-}
-.rv-fx-card.on {
-  border-color: rgba(255, 179, 71, 0.45);
-}
-.rv-fx-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.3rem;
-  font-size: 0.64rem;
-  color: var(--chorus, #cfe6ff);
-}
-.rv-fx-toggle {
-  font: inherit;
   font-size: 0.58rem;
-  padding: 0.08rem 0.32rem;
-  border-radius: 0.22rem;
-  border: 1px solid var(--seam, #24313c);
-  background: rgba(8, 12, 18, 0.9);
   color: var(--edge, #5d6b66);
-  cursor: pointer;
-}
-.rv-fx-toggle[aria-pressed='true'] {
-  color: var(--glow, #ffb347);
-  border-color: var(--glow, #ffb347);
-}
-.rv-fx-slider {
-  width: 100%;
-  accent-color: var(--glow, #ffb347);
-  height: 0.8rem;
-  margin: 0;
-  cursor: pointer;
-}
-.rv-fx-gr {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-}
-.rv-fx-gr i {
-  display: block;
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: #141e27;
-}
-.rv-fx-gr i.lit {
-  background: var(--glow, #ffb347);
-  box-shadow: 0 0 6px var(--glow, #ffb347);
+  letter-spacing: 0.05em;
 }
 
-/* 04 BOTTOM RADIO GIRDER */
-#rv-bottom {
-  display: grid;
-  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr) minmax(10rem, auto);
-  align-items: stretch;
-  gap: 0.55rem;
-}
-.rv-spec-box {
-  background: rgba(5, 8, 12, 0.92);
-  border: 2px dotted var(--seam, #24313c);
-  border-radius: 0.45rem;
-  padding: 0.32rem 0.45rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-#rv-spec-canvas {
-  width: 100%;
-  height: 2.85rem;
-  display: block;
-}
-.rv-center-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  min-width: 0;
-}
-.rv-slit {
+#radio-slit {
   position: relative;
-  min-height: 3.35rem;
-  max-height: 4.4rem;
-  padding: 0.38rem 0.75rem 0.38rem 1.05rem;
+  height: clamp(3.6rem, 5.1vw, 5.1rem);
+  padding: 0.42rem 0.9rem 0.42rem 1.25rem;
   background:
     radial-gradient(circle, rgba(20, 31, 42, 0.55) 0 1px, transparent 1.45px) 0 0 / 6px 6px,
-    rgba(4, 7, 11, 0.94);
-  border: 2px dotted var(--seam, #24313c);
-  border-radius: 0.45rem;
+    rgba(4, 7, 11, 0.92);
+  border: 2px dotted #2c3e4d;
+  border-radius: 0.4rem;
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.92);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 0.14rem;
+  gap: 0.16rem;
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(rgba(0, 0, 0, 0.35), #000 38%);
+  mask-image: linear-gradient(rgba(0, 0, 0, 0.35), #000 38%);
 }
-.rv-slit::before {
+#radio-slit::before {
   content: '';
   position: absolute;
-  left: 0.36rem;
-  top: 0.4rem;
-  bottom: 0.4rem;
+  left: 0.42rem;
+  top: 0.45rem;
+  bottom: 0.45rem;
   width: 6px;
   background: radial-gradient(circle, #3f6385 0 1.5px, transparent 2px) 0 0 / 6px 6px repeat-y;
 }
-.rv-slit-line {
-  font-size: 0.86rem;
-  line-height: 1.24;
+#radio-slit .slit-line {
+  font-size: clamp(0.8rem, 1.05vw, 1.12rem);
+  line-height: 1.25;
   color: var(--chorus, #cfe6ff);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rv-slit-line.older {
-  font-size: 0.72rem;
-  opacity: 0.55;
+#radio-slit .slit-line.older {
+  font-size: clamp(0.7rem, 0.88vw, 0.92rem);
+  opacity: 0.52;
 }
-.rv-slit-line.spoken { color: #ffd9a0; }
-.rv-slit-line.dj { color: var(--glow, #ffb347); }
-.rv-slit-line.bridge { color: var(--weather, #8a9a94); opacity: 0.65; }
-.rv-cursor {
+#radio-slit .slit-line.spoken {
+  color: #ffd9a0;
+}
+#radio-slit .slit-line.dj {
+  color: var(--glow, #ffb347);
+}
+#radio-slit .slit-line.bridge {
+  color: var(--weather, #8a9a94);
+  opacity: 0.6;
+}
+#radio-slit .slit-cursor {
   display: inline-block;
-  width: 0.48em;
-  height: 0.88em;
+  width: 0.5em;
+  height: 0.9em;
   vertical-align: -0.1em;
   margin-left: 0.15em;
   border-radius: 2px;
   background: var(--glow, #ffb347);
-  box-shadow: 0 0 8px rgba(255, 179, 71, 0.75);
-}
-.rv-inspector {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.3rem 0.55rem;
-  background: rgba(12, 20, 28, 0.96);
-  border: 1px dotted var(--glow, #ffb347);
-  border-radius: 0.38rem;
-  font-size: 0.68rem;
-  color: var(--words, #fff);
-}
-.rv-inspector[hidden] { display: none !important; }
-.rv-inspector-body {
-  min-width: 0;
-  line-height: 1.35;
-}
-.rv-inspector-body strong {
-  color: var(--glow, #ffb347);
-  margin-right: 0.4rem;
-}
-.rv-radio-stamp {
-  background: rgba(5, 8, 12, 0.92);
-  border: 2px dotted var(--seam, #24313c);
-  border-radius: 0.45rem;
-  padding: 0.38rem 0.62rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-end;
-  text-align: right;
-  font-size: 0.66rem;
-  color: var(--edge, #5d6b66);
-  white-space: nowrap;
-}
-.rv-pulse-row {
-  display: flex;
-  align-items: center;
-  gap: 0.38rem;
-  color: var(--chorus, #cfe6ff);
-}
-.rv-beat-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #1c2a36;
-  transition: transform 0.08s;
-}
-.rv-beat-dot.hit {
-  background: var(--glow, #ffb347);
-  box-shadow: 0 0 10px var(--glow, #ffb347);
-  transform: scale(1.25);
+  box-shadow: 0 0 10px rgba(255, 179, 71, 0.75);
 }
 
-@media (max-width: 1080px) {
-  #radio-stage {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    gap: 0.55rem;
-  }
-  #rv-top {
-    flex-shrink: 0;
+#radio-stamp-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.3rem;
+  pointer-events: auto;
+}
+#radio-stamp {
+  text-align: right;
+  font-size: clamp(0.62rem, 0.74vw, 0.78rem);
+  line-height: 1.4;
+  color: #5b7280;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+#radio-stamp .rs-name {
+  color: var(--chorus, #cfe6ff);
+  font-size: clamp(0.74rem, 0.88vw, 0.92rem);
+}
+#radio-stamp .rs-meta {
+  color: var(--glow, #ffb347);
+}
+#radio-exit {
+  font: inherit;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  padding: 0.16rem 0.5rem;
+  border-radius: 0.28rem;
+  border: 1px dotted #324657;
+  background: rgba(6, 10, 15, 0.88);
+  color: var(--weather, #8a9a94);
+  cursor: pointer;
+}
+#radio-exit:hover {
+  border-color: var(--glow, #ffb347);
+  color: var(--words, #fff);
+}
+
+@media (max-width: 960px) {
+  #radio-girder {
     grid-template-columns: 1fr;
-    padding-right: 0.75rem;
-    padding-top: 3.2rem;
+    gap: 0.4rem;
+    padding: 0.4rem 0.8rem calc(0.6rem + env(safe-area-inset-bottom));
   }
-  .rv-pipeline {
-    justify-content: flex-start;
-    overflow-x: auto;
+  #radio-stamp-col {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
   }
-  #rv-main {
-    flex-shrink: 0;
-    grid-template-columns: 1fr;
-    overflow: visible;
-  }
-  .rv-bay {
-    overflow: visible;
-  }
-  .rv-bay-body {
-    overflow: visible;
-  }
-  .rv-score-box {
-    height: 15rem;
-    min-height: 15rem;
-    flex: none;
-  }
-  #rv-bottom {
-    flex-shrink: 0;
-    grid-template-columns: 1fr;
-  }
-  .rv-radio-stamp {
-    align-items: flex-start;
+  #radio-stamp {
     text-align: left;
+  }
+  #radio-plaque .rp-hint {
+    display: none;
   }
 }
 `
 
 const WHEEL_COUNT = 22
-const STEM_DEFS = [
-  { key: 'voice', label: 'choir / voices', color: '#ffb347', led: '' },
-  { key: 'spoken', label: 'spoken / whisper', color: '#ffd9a0', led: '' },
-  { key: 'bed', label: 'band (musicgen)', color: '#cfe6ff', led: 'blue' },
-  { key: 'drone', label: 'drone synth', color: '#5fd0b4', led: 'teal' },
-  { key: 'pulse', label: 'pulse synth', color: '#7ad4ff', led: 'blue' },
-  { key: 'drums', label: 'drums synth', color: '#ffb347', led: '' },
-  { key: 'bass', label: 'bass synth', color: '#b89cff', led: 'teal' },
+const ENGINE_DEFS = [
+  { key: 'bed', name: 'the band', role: 'twin-spool accompaniment loom', color: '#cfe6ff' },
+  { key: 'drone', name: 'the drone', role: 'slow breathing bellows vessel', color: '#5fd0b4' },
+  { key: 'drums', name: 'the drums', role: 'taut membrane & striking hammer', color: '#ffb347' },
+  { key: 'pulse', name: 'the pulse', role: 'clockwork subdivision ratchet', color: '#7ad4ff' },
+  { key: 'bass', name: 'the bass', role: 'heavy resonant pendulum beam', color: '#b89cff' },
+  { key: 'spoken', name: 'the whisper', role: 'delicate spoken & whispered reed', color: '#ffd9a0' },
 ]
 
-const FACET_NOTES = {
-  voice: 'Shapes Chimera vocal tract timbre or redirects a part into aspirated whisper.',
-  choir: 'Overrides the size or verse participation of the vocal ensemble.',
-  harmony: 'Changes how backing singers voice chords alongside the lead.',
-  melody: 'Shapes melodic ceiling, blue-note bends, leaps, and swing across parts.',
-  progression: 'Replaces roaming diatonic harmony with a cyclic, chromatic, or modulated harmonic rule.',
-  'bridge-beds': 'Alters how MusicGen accompanies bridges (alternate prompt, atonal 12-tone row, or total silence).',
-  'bridge-singers': 'Controls whether and how often the choir hums bridges aloud.',
-  'bridge-voice': 'Replaces plain humming on bridges with rhythmic IPA scat syllables.',
-  language: 'Changes the language The Mind writes in and Chimera’s built-in G2P front end.',
-  humanness: 'Scales micro-timing and pitch wavering from glassy precision to loose expression.',
-  drift: 'Controls how many Mood weather phrases turn over when a Song begins.',
-  development: 'Controls how far melodic Variations ornament across iterations.',
-  'verse-tune': 'Writes a brand-new verse melody for this Song alone without changing the remembered tune.',
+/** Deterministic seeded pseudo-random helper for the Mind's star sparks. */
+function hash01(seed) {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
 }
 
 /**
- * Mounts the hidden interactive 4-stage Radio View controller.
- * Keeps zero canvas/animation work running until opened from behind the `iku` knob.
+ * Mounts the hidden 2D dot-matrix eternal automaton Radio View.
+ * Keeps zero canvas/animation work running until opened from behind `iku`.
  */
-export function createRadioView({ getState, getAudioLevels, getWords, rack, stems, onToggle }) {
+export function createRadioView({ getState, getAudioLevels, getWords, stems, onToggle }) {
   if (!document.getElementById('radio-view-style')) {
     const style = document.createElement('style')
     style.id = 'radio-view-style'
@@ -1317,43 +687,45 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
   stage.id = 'radio-stage'
   stage.hidden = true
   stage.setAttribute('data-nosnippet', '')
-  stage.setAttribute('aria-label', 'ikuradio living automaton view')
+  stage.setAttribute('aria-label', 'The eternal apparatus')
 
-  // ── TOP SIGNAL BAR ────────────────────────────────────────────────────────
-  const topBar = document.createElement('header')
-  topBar.id = 'rv-top'
+  const canvas = document.createElement('canvas')
+  canvas.id = 'radio-canvas'
 
-  const idBox = document.createElement('div')
-  idBox.className = 'rv-id'
-  const idRow = document.createElement('div')
-  idRow.className = 'rv-id-row'
-  const songNumEl = document.createElement('span')
-  songNumEl.className = 'rv-song-num'
-  songNumEl.textContent = 'SONG —'
-  const songTitleEl = document.createElement('span')
-  songTitleEl.className = 'rv-song-title'
-  songTitleEl.textContent = 'standing by'
-  const arrTagEl = document.createElement('span')
-  arrTagEl.className = 'rv-arr-tag'
-  idRow.append(songNumEl, songTitleEl, arrTagEl)
+  const girder = document.createElement('div')
+  girder.id = 'radio-girder'
 
+  // Left: rolling 22-wheel nonillion counter + restore-all switch
+  const counterCol = document.createElement('div')
+  counterCol.id = 'radio-counter-col'
+  const restoreBtn = document.createElement('button')
+  restoreBtn.id = 'radio-restore'
+  restoreBtn.type = 'button'
+  restoreBtn.textContent = 'restore all switches'
+  restoreBtn.hidden = true
+  restoreBtn.addEventListener('click', () => stems?.reset?.())
+
+  const counterEl = document.createElement('div')
+  counterEl.id = 'radio-counter'
+  const counterHead = document.createElement('div')
+  counterHead.className = 'rc-head'
+  const counterLabel = document.createElement('span')
+  counterLabel.textContent = 'iteration'
+  const counterSong = document.createElement('span')
+  counterSong.innerHTML = 'song <strong>—</strong>'
+  counterHead.append(counterLabel, counterSong)
   const wheelsWrap = document.createElement('div')
-  wheelsWrap.id = 'radio-counter'
-  wheelsWrap.className = 'rv-wheels'
-  const wheelLbl = document.createElement('span')
-  wheelLbl.className = 'rv-wheel-lbl'
-  wheelLbl.textContent = 'iter'
-  wheelsWrap.appendChild(wheelLbl)
+  wheelsWrap.className = 'rc-wheels'
   const wheelNodes = []
   const rollPos = new Float64Array(WHEEL_COUNT)
   for (let i = 0; i < WHEEL_COUNT; i++) {
     const cell = document.createElement('span')
-    cell.className = 'rv-wheel rc-wheel'
+    cell.className = 'rc-wheel'
     const strip = document.createElement('span')
-    strip.className = 'rv-strip'
+    strip.className = 'rc-strip'
     for (let d = 0; d <= 10; d++) {
       const g = document.createElement('span')
-      g.className = 'rv-glyph'
+      g.className = 'rc-glyph'
       g.textContent = String(d % 10)
       strip.appendChild(g)
     }
@@ -1361,1055 +733,416 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
     wheelsWrap.appendChild(cell)
     wheelNodes.push({ cell, strip })
   }
-  idBox.append(idRow, wheelsWrap)
+  counterEl.append(counterHead, wheelsWrap)
+  counterCol.append(restoreBtn, counterEl)
 
-  // 4-Stage Pipeline Indicator
-  const pipeEl = document.createElement('nav')
-  pipeEl.className = 'rv-pipeline'
-  pipeEl.setAttribute('aria-label', 'Song production stages')
-  const stageMeta = [
-    { id: 'mind', label: '01 mind', note: 'The Mind drifts Weather, picks Musicianism & Perspectives, reads Tides, writes words, and keeps a journal thought.' },
-    { id: 'comp', label: '02 composition', note: 'Arrangement lays out Parts & Tempi; Two-Voice Guide sets chords & harmonic pacing; Choir melodies & bends write over it.' },
-    { id: 'studio', label: '03 studio', note: 'Chimera synthesizes every singer’s vocal tract; MusicGen grows guided beds via the Shelf; procedural synths render drone, pulse, drums, bass.' },
-    { id: 'radio', label: '04 radio', note: 'Tactus locks every listener to the exact second while Web Audio mixes stems, spatial sends, glue compression, and master limiting.' },
-  ]
-  const stageNodes = {}
-  const busPips = []
-  stageMeta.forEach((sm, idx) => {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'rv-stage-node lit'
-    const dot = document.createElement('span')
-    dot.className = 'rv-stage-dot'
-    btn.append(dot, document.createTextNode(sm.label))
-    btn.addEventListener('click', () => showInspector(sm.label.toUpperCase(), sm.note))
-    pipeEl.appendChild(btn)
-    stageNodes[sm.id] = btn
-    if (idx < stageMeta.length - 1) {
-      const wire = document.createElement('span')
-      wire.className = 'rv-bus-wire'
-      wire.setAttribute('aria-hidden', 'true')
-      for (let p = 0; p < 3; p++) {
-        const pip = document.createElement('span')
-        pip.className = 'rv-bus-pip'
-        wire.appendChild(pip)
-        busPips.push(pip)
-      }
-      pipeEl.appendChild(wire)
-    }
-  })
-
-  const topRight = document.createElement('div')
-  topRight.className = 'rv-top-right'
-  const clockPill = document.createElement('span')
-  clockPill.className = 'rv-pill'
-  clockPill.textContent = '0:00 / 0:00'
-  const pacePill = document.createElement('span')
-  pacePill.className = 'rv-pill amber'
-  pacePill.textContent = '— bpm'
-  const modePill = document.createElement('span')
-  modePill.className = 'rv-pill'
-  modePill.textContent = '—'
-  const resetMixBtn = document.createElement('button')
-  resetMixBtn.type = 'button'
-  resetMixBtn.className = 'rv-btn warn'
-  resetMixBtn.hidden = true
-  resetMixBtn.textContent = 'reset mix'
-  resetMixBtn.addEventListener('click', () => {
-    stems?.reset?.()
-    rack?.reset?.()
-  })
-  const closeBtn = document.createElement('button')
-  closeBtn.type = 'button'
-  closeBtn.className = 'rv-btn'
-  closeBtn.textContent = '× close'
-  closeBtn.addEventListener('click', () => setActive(false))
-  topRight.append(clockPill, pacePill, modePill, resetMixBtn, closeBtn)
-
-  topBar.append(idBox, pipeEl, topRight)
-
-  // ── MAIN 3-CHAMBER WORKSPACE ──────────────────────────────────────────────
-  const mainGrid = document.createElement('div')
-  mainGrid.id = 'rv-main'
-
-  // CHAMBER 1: 01 MIND
-  const mindBay = document.createElement('section')
-  mindBay.className = 'rv-bay'
-  mindBay.innerHTML = `<div class="rv-bay-head"><span class="rv-bay-title">01 · the mind</span><span class="rv-bay-sub" id="rv-lang-sub">en</span></div>`
-  const mindScroll = document.createElement('div')
-  mindScroll.className = 'rv-scroll'
-  const moodSection = document.createElement('div')
-  moodSection.innerHTML = `<div class="rv-label"><span>weather / mood</span></div>`
-  const moodChipsEl = document.createElement('div')
-  moodChipsEl.className = 'rv-chips'
-  moodSection.appendChild(moodChipsEl)
-
-  const soundSection = document.createElement('div')
-  soundSection.innerHTML = `<div class="rv-label"><span>musicianism → band prompt</span></div>`
-  const promptBoxEl = document.createElement('div')
-  promptBoxEl.className = 'rv-prompt-box'
-  soundSection.appendChild(promptBoxEl)
-
-  const perspSection = document.createElement('div')
-  perspSection.innerHTML = `<div class="rv-label"><span>perspectives</span></div>`
-  const perspChipsEl = document.createElement('div')
-  perspChipsEl.className = 'rv-chips'
-  perspSection.appendChild(perspChipsEl)
-
-  const tideSection = document.createElement('div')
-  tideSection.innerHTML = `<div class="rv-label"><span>active tides</span><span id="rv-tide-count"></span></div>`
-  const tideListEl = document.createElement('div')
-  tideListEl.className = 'rv-tide-list'
-  tideSection.appendChild(tideListEl)
-
-  const thoughtSection = document.createElement('div')
-  thoughtSection.innerHTML = `<div class="rv-label"><span>mind journal</span></div>`
-  const thoughtEl = document.createElement('div')
-  thoughtEl.className = 'rv-thought'
-  thoughtSection.appendChild(thoughtEl)
-
-  mindScroll.append(moodSection, soundSection, perspSection, tideSection, thoughtSection)
-  mindBay.appendChild(mindScroll)
-
-  // CHAMBER 2: 02 COMPOSITION
-  const compBay = document.createElement('section')
-  compBay.className = 'rv-bay'
-  compBay.innerHTML = `<div class="rv-bay-head"><span class="rv-bay-title">02 · composition & score</span><span class="rv-bay-sub" id="rv-comp-sub">arrangement · guide · choir</span></div>`
-
-  const timelineWrap = document.createElement('div')
-  timelineWrap.className = 'rv-timeline-wrap'
-  const timelinePlayhead = document.createElement('div')
-  timelinePlayhead.className = 'rv-playhead'
-  timelineWrap.appendChild(timelinePlayhead)
-
-  const scoreBox = document.createElement('div')
-  scoreBox.className = 'rv-score-box'
-  const scoreCanvas = document.createElement('canvas')
-  scoreCanvas.id = 'rv-score-canvas'
-  const scoreHud = document.createElement('div')
-  scoreHud.className = 'rv-score-hud'
-  const scoreLegend = document.createElement('div')
-  scoreLegend.className = 'rv-score-legend'
-  scoreLegend.innerHTML =
-    `<span><i class="rv-dot" style="background:#ffb347"></i>lead</span>` +
-    `<span><i class="rv-dot" style="background:#cfe6ff"></i>harmonies</span>` +
-    `<span><i class="rv-dot" style="background:#5fd0b4"></i>2-voice guide</span>` +
-    `<span><i class="rv-dot" style="background:#ffd9a0"></i>spoken/whisper</span>`
-  const scoreProgReadout = document.createElement('span')
-  scoreProgReadout.textContent = ''
-  scoreHud.append(scoreLegend, scoreProgReadout)
-  scoreBox.append(scoreCanvas, scoreHud)
-
-  const matrixWrap = document.createElement('div')
-  matrixWrap.className = 'rv-matrix'
-
-  compBay.append(timelineWrap, scoreBox, matrixWrap)
-
-  // CHAMBER 3: 03 STUDIO & MIXER
-  const studioBay = document.createElement('section')
-  studioBay.className = 'rv-bay'
-  studioBay.innerHTML = `<div class="rv-bay-head"><span class="rv-bay-title">03 · studio & mixer</span><span class="rv-bay-sub" id="rv-studio-sub">throat · band · fx</span></div>`
-  const studioScroll = document.createElement('div')
-  studioScroll.className = 'rv-scroll'
-
-  const throatSec = document.createElement('div')
-  throatSec.innerHTML = `<div class="rv-label"><span>the throat · chimera choir</span><span>mute / solo</span></div>`
-  const singerListEl = document.createElement('div')
-  singerListEl.className = 'rv-singer-list'
-  throatSec.appendChild(singerListEl)
-
-  const stemsSec = document.createElement('div')
-  stemsSec.innerHTML = `<div class="rv-label"><span>musical components</span><span>on/off · solo</span></div>`
-  const stemListEl = document.createElement('div')
-  stemListEl.className = 'rv-stem-list'
-  stemsSec.appendChild(stemListEl)
-
-  const fxSec = document.createElement('div')
-  fxSec.innerHTML = `<div class="rv-label"><span>live web audio fx rack</span><span id="rv-fx-status">synced with iku</span></div>`
-  const fxGrid = document.createElement('div')
-  fxGrid.className = 'rv-fx-grid'
-  fxSec.appendChild(fxGrid)
-
-  studioScroll.append(throatSec, stemsSec, fxSec)
-  studioBay.appendChild(studioScroll)
-
-  mainGrid.append(mindBay, compBay, studioBay)
-
-  // ── BOTTOM GIRDER: 04 RADIO SIGNAL ────────────────────────────────────────
-  const bottomBar = document.createElement('footer')
-  bottomBar.id = 'rv-bottom'
-
-  const specBox = document.createElement('div')
-  specBox.className = 'rv-spec-box'
-  specBox.innerHTML = `<div class="rv-label" style="margin:0"><span>04 · spectrum</span><span id="rv-vu-readout">v 0% · m 0%</span></div>`
-  const specCanvas = document.createElement('canvas')
-  specCanvas.id = 'rv-spec-canvas'
-  specBox.appendChild(specCanvas)
-
-  const centerBottom = document.createElement('div')
-  centerBottom.className = 'rv-center-bottom'
-  const inspectorEl = document.createElement('div')
-  inspectorEl.className = 'rv-inspector'
-  inspectorEl.hidden = true
-  const inspectorBody = document.createElement('div')
-  inspectorBody.className = 'rv-inspector-body'
-  const inspectorClose = document.createElement('button')
-  inspectorClose.type = 'button'
-  inspectorClose.className = 'rv-btn'
-  inspectorClose.textContent = '×'
-  inspectorClose.addEventListener('click', () => {
-    inspectorEl.hidden = true
-    selectedPartId = -1
-    updateSelectionHighlights()
-  })
-  inspectorEl.append(inspectorBody, inspectorClose)
+  // Center: engraved observer plaque + recessed word slit
+  const centerCol = document.createElement('div')
+  centerCol.id = 'radio-center-col'
+  const plaqueEl = document.createElement('div')
+  plaqueEl.id = 'radio-plaque'
+  const plaqueText = document.createElement('span')
+  plaqueText.className = 'rp-text'
+  const plaqueHint = document.createElement('span')
+  plaqueHint.className = 'rp-hint'
+  plaqueHint.textContent = 'click valve or engine to silence · shift-click to isolate'
+  plaqueEl.append(plaqueText, plaqueHint)
 
   const slitEl = document.createElement('div')
-  slitEl.className = 'rv-slit'
-  centerBottom.append(inspectorEl, slitEl)
+  slitEl.id = 'radio-slit'
+  centerCol.append(plaqueEl, slitEl)
 
-  const stampBox = document.createElement('div')
-  stampBox.className = 'rv-radio-stamp'
-  const pulseRow = document.createElement('div')
-  pulseRow.className = 'rv-pulse-row'
-  const beatDot = document.createElement('span')
-  beatDot.className = 'rv-beat-dot'
-  const partStampEl = document.createElement('span')
-  partStampEl.textContent = 'standing by'
-  pulseRow.append(beatDot, partStampEl)
-  const fxSendStamp = document.createElement('div')
-  fxSendStamp.textContent = 'tactus synced'
-  const hintStamp = document.createElement('div')
-  hintStamp.textContent = 'click to inspect · esc to exit'
-  stampBox.append(pulseRow, fxSendStamp, hintStamp)
+  // Right: quiet station stamp + exit latch
+  const stampCol = document.createElement('div')
+  stampCol.id = 'radio-stamp-col'
+  const stampEl = document.createElement('div')
+  stampEl.id = 'radio-stamp'
+  const stampName = document.createElement('div')
+  stampName.className = 'rs-name'
+  const stampMeta = document.createElement('div')
+  stampMeta.className = 'rs-meta'
+  const stampFoot = document.createElement('div')
+  stampFoot.textContent = 'ikurad.io · apparatus'
+  stampEl.append(stampName, stampMeta, stampFoot)
 
-  bottomBar.append(specBox, centerBottom, stampBox)
-  stage.append(topBar, mainGrid, bottomBar)
+  const exitBtn = document.createElement('button')
+  exitBtn.id = 'radio-exit'
+  exitBtn.type = 'button'
+  exitBtn.textContent = '× close'
+  exitBtn.addEventListener('click', () => setActive(false))
+  stampCol.append(stampEl, exitBtn)
+
+  girder.append(counterCol, centerCol, stampCol)
+  stage.append(canvas, girder)
   document.body.appendChild(stage)
 
-  const langSubEl = mindBay.querySelector('#rv-lang-sub')
-  const tideCountEl = mindBay.querySelector('#rv-tide-count')
-  const compSubEl = compBay.querySelector('#rv-comp-sub')
-  const studioSubEl = studioBay.querySelector('#rv-studio-sub')
-  const vuReadoutEl = specBox.querySelector('#rv-vu-readout')
+  // Offscreen light-field canvas at 1/2 scale (3 px offscreen = 6 px dot cell on screen)
+  const off = document.createElement('canvas')
+  const offCtx = off.getContext('2d', { willReadFrequently: true })
+  const outCtx = canvas.getContext('2d')
 
-  // ── STATE & CACHES ────────────────────────────────────────────────────────
   let active = false
   let rafId = 0
   let lastTs = 0
   let lastDrawTs = 0
+  let elapsed = 0
+  let thetaA = 0
   let beatPhase = 0
-  let pipPhase = 0
   let smoothVoice = 0
   let smoothMusic = 0
   const smoothBands = new Float32Array(8)
+  const smoothValvePitch = new Float64Array(8).fill(0.45)
+  const smoothValveEnergy = new Float64Array(8).fill(0.1)
+  const smoothWeightPos = new Float64Array(5).fill(0.5)
 
   let cachedSongKey = ''
   let cachedParts = []
   let cachedScore = extractScoreEvents(null)
   let cachedSingers = []
-  let partNodes = []
-  let singerNodes = []
-  let stemNodes = new Map()
-  let matrixRows = new Map()
-  let matrixPlayheads = []
-  let selectedPartId = -1
   let lastWordSig = ''
-  let fxControls = null
+  let lastCounterSong = ''
+  let lastPlaqueSig = ''
+
+  // Interactive hit zones (screen CSS pixels) rebuilt each frame
+  let hitZones = []
+  let hoveredId = null
+  let pointer = { x: -1, y: -1, inside: false }
 
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
 
-  function showInspector(heading, body) {
-    inspectorBody.innerHTML = ''
-    const strong = document.createElement('strong')
-    strong.textContent = heading
-    inspectorBody.append(strong, document.createTextNode(body))
-    inspectorEl.hidden = false
+  function syncRestoreBtn() {
+    const hasOverride = stems?.get?.()?.hasOverride ?? false
+    restoreBtn.hidden = !hasOverride
+  }
+  stems?.subscribe?.(syncRestoreBtn)
+
+  function onPointerMove(e) {
+    const rect = canvas.getBoundingClientRect()
+    pointer.x = e.clientX - rect.left
+    pointer.y = e.clientY - rect.top
+    pointer.inside = true
+    const hit = hitTestZone(hitZones, pointer.x, pointer.y)
+    hoveredId = hit ? hit.id : null
+    canvas.classList.toggle('interactive', Boolean(hit?.action))
   }
 
-  function updateSelectionHighlights() {
-    for (const { el, part } of partNodes) {
-      el.classList.toggle('selected', part.id === selectedPartId)
+  function onPointerLeave() {
+    pointer.inside = false
+    hoveredId = null
+    canvas.classList.remove('interactive')
+  }
+
+  function onCanvasClick(e) {
+    const rect = canvas.getBoundingClientRect()
+    const hit = hitTestZone(hitZones, e.clientX - rect.left, e.clientY - rect.top)
+    if (!hit?.action) return
+    e.preventDefault()
+    if (hit.action.type === 'spaceFx') {
+      stems?.toggleSpaceFx?.()
+    } else if (hit.action.type === 'stem') {
+      if (e.shiftKey) stems?.toggleSolo?.(hit.action.key)
+      else stems?.toggleMute?.(hit.action.key)
+    }
+    syncRestoreBtn()
+  }
+
+  function onCanvasContextMenu(e) {
+    const rect = canvas.getBoundingClientRect()
+    const hit = hitTestZone(hitZones, e.clientX - rect.left, e.clientY - rect.top)
+    if (!hit?.action || hit.action.type !== 'stem') return
+    e.preventDefault()
+    stems?.toggleSolo?.(hit.action.key)
+    syncRestoreBtn()
+  }
+
+  canvas.addEventListener('pointermove', onPointerMove)
+  canvas.addEventListener('pointerleave', onPointerLeave)
+  canvas.addEventListener('click', onCanvasClick)
+  canvas.addEventListener('contextmenu', onCanvasContextMenu)
+
+  function resize() {
+    const w = Math.max(320, Math.floor(window.innerWidth))
+    const h = Math.max(240, Math.floor(window.innerHeight))
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      off.width = Math.max(160, Math.floor(w / 2))
+      off.height = Math.max(120, Math.floor(h / 2))
     }
   }
 
-  // ── SYNCED MASTER FX RACK CARDS ───────────────────────────────────────────
-  function buildFxRack() {
-    fxGrid.innerHTML = ''
-    if (!rack) {
-      fxSec.hidden = true
-      return
-    }
-    fxSec.hidden = false
-
-    const makeCard = (name, { getOn, onToggleOn, slider, hasMeter }) => {
-      const card = document.createElement('div')
-      card.className = 'rv-fx-card'
-      const top = document.createElement('div')
-      top.className = 'rv-fx-top'
-      const label = document.createElement('span')
-      label.textContent = name
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'rv-fx-toggle'
-      if (getOn) {
-        btn.addEventListener('click', () => onToggleOn(!getOn()))
-        top.append(label, btn)
-      } else {
-        top.append(label)
-      }
-      card.appendChild(top)
-
-      let inputEl = null
-      let valSpan = null
-      if (slider) {
-        const row = document.createElement('div')
-        row.style.cssText = 'display:flex;align-items:center;gap:0.35rem'
-        inputEl = document.createElement('input')
-        inputEl.type = 'range'
-        inputEl.className = 'rv-fx-slider'
-        inputEl.min = String(slider.min)
-        inputEl.max = String(slider.max)
-        inputEl.step = String(slider.step)
-        inputEl.addEventListener('input', () => slider.onChange(Number(inputEl.value)))
-        valSpan = document.createElement('span')
-        valSpan.style.cssText = 'font-size:0.58rem;color:var(--glow);min-width:2.5rem;text-align:right'
-        row.append(inputEl, valSpan)
-        card.appendChild(row)
-      }
-
-      let leds = null
-      if (hasMeter) {
-        const gr = document.createElement('div')
-        gr.className = 'rv-fx-gr'
-        leds = []
-        for (let i = 0; i < 6; i++) {
-          const led = document.createElement('i')
-          gr.appendChild(led)
-          leds.push(led)
-        }
-        card.appendChild(gr)
-      }
-      fxGrid.appendChild(card)
-      return {
-        sync() {
-          const on = getOn ? Boolean(getOn()) : true
-          card.classList.toggle('on', on)
-          if (getOn) {
-            btn.setAttribute('aria-pressed', String(on))
-            btn.textContent = on ? 'on' : 'off'
-          }
-          if (slider && inputEl && valSpan) {
-            const v = slider.getValue()
-            if (document.activeElement !== inputEl) inputEl.value = String(v)
-            valSpan.textContent = slider.format(v)
-          }
-        },
-        setGr(db) {
-          if (!leds) return
-          const mag = Math.max(0, -db)
-          const lit = mag < 0.25 ? 0 : Math.min(6, Math.ceil(mag / 1.5))
-          for (let i = 0; i < leds.length; i++) leds[i].classList.toggle('lit', i < lit)
-        },
-      }
-    }
-
-    const voicesCard = makeCard('voices lvl', {
-      getOn: () => rack.get().voiceOn,
-      onToggleOn: (on) => rack.set({ voiceOn: on }),
-      slider: {
-        min: -12,
-        max: 6,
-        step: 0.5,
-        getValue: () => rack.get().voiceDb,
-        onChange: (v) => rack.set({ voiceDb: v }),
-        format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}dB`,
-      },
-    })
-    const bandCard = makeCard('band lvl', {
-      slider: {
-        min: -12,
-        max: 6,
-        step: 0.5,
-        getValue: () => rack.get().bandDb,
-        onChange: (v) => rack.set({ bandDb: v }),
-        format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}dB`,
-      },
-    })
-    const glueCard = makeCard('glue comp', {
-      getOn: () => rack.get().glueOn,
-      onToggleOn: (on) => rack.set({ glueOn: on }),
-      slider: {
-        min: 0,
-        max: 1,
-        step: 0.05,
-        getValue: () => rack.get().glueDrive,
-        onChange: (v) => rack.set({ glueDrive: v }),
-        format: (v) => `${Math.round(v * 100)}%`,
-      },
-      hasMeter: true,
-    })
-    const echoCard = makeCard('choir echo', {
-      getOn: () => rack.get().echoOn,
-      onToggleOn: (on) => rack.set({ echoOn: on }),
-      slider: {
-        min: 0,
-        max: 0.45,
-        step: 0.02,
-        getValue: () => rack.get().echoMix,
-        onChange: (v) => rack.set({ echoMix: v }),
-        format: (v) => `${Math.round(v * 100)}%`,
-      },
-    })
-    const shapeCard = makeCard('echo tone', {
-      getOn: () => rack.get().echoShapeOn,
-      onToggleOn: (on) => rack.set({ echoShapeOn: on }),
-      slider: {
-        min: 0,
-        max: 1,
-        step: 0.05,
-        getValue: () => rack.get().echoWarmth,
-        onChange: (v) => rack.set({ echoWarmth: v }),
-        format: (v) => `${Math.round(v * 100)}%`,
-      },
-    })
-    const limCard = makeCard('limiter', {
-      getOn: () => rack.get().limiterOn,
-      onToggleOn: (on) => rack.set({ limiterOn: on }),
-      slider: {
-        min: -12,
-        max: -1,
-        step: 0.5,
-        getValue: () => rack.get().limiterCeiling,
-        onChange: (v) => rack.set({ limiterCeiling: v }),
-        format: (v) => `${v.toFixed(0)}dB`,
-      },
-      hasMeter: true,
-    })
-
-    const syncAll = () => {
-      voicesCard.sync()
-      bandCard.sync()
-      glueCard.sync()
-      echoCard.sync()
-      shapeCard.sync()
-      limCard.sync()
-      syncResetVisibility()
-    }
-    fxControls = { syncAll, glueCard, limCard }
-    syncAll()
-    rack.subscribe(syncAll)
-  }
-
-  function syncResetVisibility() {
-    const stemDirty = stems?.get?.()?.hasOverride ?? false
-    let rackDirty = false
-    if (rack) {
-      const s = rack.get()
-      const d = rack.defaults
-      rackDirty = Object.keys(d).some((k) => s[k] !== d[k])
-    }
-    resetMixBtn.hidden = !(stemDirty || rackDirty)
-  }
-
-  function syncStemButtons() {
-    const st = stems?.get?.() ?? { muted: [], soloed: [], spaceFxOn: true }
-    const mutedSet = new Set(st.muted)
-    const soloSet = new Set(st.soloed)
-
-    for (const sNode of singerNodes) {
-      const key = `voice:${sNode.index}`
-      const audible = stems ? stems.isAudible('voice', key) : true
-      sNode.row.classList.toggle('is-muted', !audible)
-      sNode.mBtn.classList.toggle('m-on', mutedSet.has(key))
-      sNode.sBtn.classList.toggle('s-on', soloSet.has(key))
-    }
-
-    for (const [key, node] of stemNodes) {
-      if (key === 'spaceFx') {
-        node.fxBtn.classList.toggle('fx-on', st.spaceFxOn)
-        node.fxBtn.textContent = st.spaceFxOn ? 'on' : 'off'
-        node.row.classList.toggle('is-muted', !st.spaceFxOn)
-        continue
-      }
-      const audible = stems ? stems.isAudible(key) : true
-      node.row.classList.toggle('is-muted', !audible)
-      node.mBtn.classList.toggle('m-on', mutedSet.has(key))
-      node.sBtn.classList.toggle('s-on', soloSet.has(key))
-      const mRow = matrixRows.get(key)
-      if (mRow) mRow.row.classList.toggle('is-muted', !audible)
-    }
-    syncResetVisibility()
-  }
-
-  // ── REBUILD SONG-SCOPED PANELS WHEN SONG CHANGES ──────────────────────────
-  function rebuildForSong(state) {
+  function ensureSongCache(state) {
     const session = state?.session
-    const songKey = session ? `${session.song}:${session.name || ''}:${session.seconds}` : ''
-    if (songKey === cachedSongKey) return
-    cachedSongKey = songKey
-    selectedPartId = -1
-    inspectorEl.hidden = true
-
+    const key = session ? `${session.song}:${session.name || ''}:${session.seconds}` : ''
+    if (key === cachedSongKey) return
+    cachedSongKey = key
     if (!session) {
       cachedParts = []
       cachedScore = extractScoreEvents(null)
       cachedSingers = []
       return
     }
-
     cachedParts = extractTimelineParts(session)
     cachedScore = extractScoreEvents(session)
-    cachedSingers = (session.singers ?? []).map((entry, idx) => {
+    cachedSingers = (session.singers ?? []).slice(0, 8).map((entry, idx) => {
       const profile = resolveSinger(entry)
       return {
         index: idx,
-        id: entry.id || profile.id,
         name: entry.name || profile.name,
         body: entry.body || profile.body,
-        role: idx === 0 ? 'lead' : 'harm',
+        role: idx === 0 ? 'lead' : 'harmony',
         pan: STAND_PAN[idx] ?? 0,
         archetype: profile.archetype,
         backstory: profile.backstory,
         color: VOICE_COLORS[idx % VOICE_COLORS.length],
       }
     })
-
-    // Header identity
-    const songLabel = session.song ? BigInt(session.song).toLocaleString('en') : '—'
-    songNumEl.textContent = `SONG ${songLabel}`
-    songTitleEl.textContent = session.name || `Song ${songLabel}`
-    arrTagEl.textContent = `· ${session.arrangementTitle || session.arrangement || 'The Song as it always was'}`
-    langSubEl.textContent = session.lang === 'fi' ? 'finnish (fi)' : session.lang === 'es' ? 'spanish (es)' : 'english (en)'
-
-    // 01 MIND: Mood chips
-    moodChipsEl.innerHTML = ''
-    for (const phrase of session.mood ?? []) {
-      const chip = document.createElement('button')
-      chip.type = 'button'
-      chip.className = 'rv-chip'
-      chip.textContent = phrase
-      chip.addEventListener('click', () =>
-        showInspector('WEATHER PHRASE', `"${phrase}" — blended into the Mind's mood to choose mode (${session.mode}), tempo (${session.tempo} bpm), lyrics, and MusicGen band prompt.`),
-      )
-      moodChipsEl.appendChild(chip)
-    }
-
-    // 01 MIND: Musicianism + Band Sound prompt
-    const strat = session.musicianism || 'band'
-    promptBoxEl.innerHTML = ''
-    const stratSpan = document.createElement('span')
-    stratSpan.className = 'rv-prompt-strat'
-    stratSpan.textContent = `[${strat}]`
-    promptBoxEl.append(stratSpan, document.createTextNode(session.sound || 'instrumental mood'))
-
-    // 01 MIND: Perspectives
-    perspChipsEl.innerHTML = ''
-    const persps = session.perspectives ?? []
-    if (persps.length === 0) {
-      const plain = document.createElement('span')
-      plain.className = 'rv-chip muted-chip'
-      plain.textContent = 'heard plainly (no perspectives)'
-      perspChipsEl.appendChild(plain)
-    } else {
-      for (const p of persps) {
-        const chip = document.createElement('button')
-        chip.type = 'button'
-        chip.className = 'rv-chip persp'
-        chip.textContent = p.variant ? `${p.title}: ${p.variant}` : p.title
-        chip.addEventListener('click', () => {
-          const note = FACET_NOTES[p.facet] || `Turns the "${p.facet}" Studio Facet for this Song.`
-          showInspector(`PERSPECTIVE · ${p.facet || p.slug}`, `${p.title}${p.variant ? ` (${p.variant})` : ''} — ${note}`)
-        })
-        perspChipsEl.appendChild(chip)
-      }
-    }
-
-    // 01 MIND: Tides
-    tideListEl.innerHTML = ''
-    const tides = state?.iteration?.tides ?? session.iterations?.[0]?.tides ?? []
-    const activeTides = tides
-      .filter((t) => t && t.phase !== 'resting' && Number.isFinite(t.value))
-      .map((t) => {
-        let strength = t.value
-        if (t.slug === 'verse-ceiling') strength = clamp((5 - t.value) / 3, 0, 1)
-        else if (t.slug === 'chorus-ceiling') strength = clamp((3 - t.value) / 3, 0, 1)
-        else strength = clamp(t.value, 0, 1)
-        return { ...t, strength }
-      })
-      .filter((t) => t.strength >= 0.15)
-      .sort((a, b) => b.strength - a.strength)
-
-    tideCountEl.textContent = activeTides.length ? `${activeTides.length} moving` : 'resting'
-    if (activeTides.length === 0) {
-      const empty = document.createElement('div')
-      empty.className = 'rv-row-sub'
-      empty.textContent = 'all slow tides resting at neutral baseline'
-      tideListEl.appendChild(empty)
-    } else {
-      for (const t of activeTides) {
-        const row = document.createElement('button')
-        row.type = 'button'
-        row.className = 'rv-tide-row'
-        const glyph = t.phase === 'rising' ? '↗' : t.phase === 'falling' ? '↘' : '—'
-        row.innerHTML =
-          `<span class="rv-tide-name">${t.slug}</span>` +
-          `<span class="rv-bar-track"><span class="rv-bar-fill ${t.phase}" style="width:${Math.round(t.strength * 100)}%"></span></span>` +
-          `<span class="rv-tide-phase" style="color:${t.phase === 'rising' ? '#ffb347' : t.phase === 'falling' ? '#5fd0b4' : '#cfe6ff'}">${glyph}</span>`
-        row.addEventListener('click', () => {
-          const pct = Number.isFinite(t.through) ? ` · ${Math.round(t.through * 100)}% through wave` : ''
-          showInspector(`TIDE · ${t.slug}`, `Phase: ${t.phase} (${glyph}) · Reading: ${Number(t.value).toFixed(2)}${pct}. Slow deterministic multi-Song wave shifting composition parameters.`)
-        })
-        tideListEl.appendChild(row)
-      }
-    }
-
-    // 01 MIND: Thought
-    thoughtEl.textContent = session.thought || 'The mind kept silent after singing this Song.'
-
-    // 02 COMPOSITION: Interactive Arrangement Timeline
-    timelineWrap.innerHTML = ''
-    partNodes = []
-    const totalDur = Math.max(1, session.seconds || cachedParts.at(-1)?.end || 1)
-    for (const part of cachedParts) {
-      const seg = document.createElement('button')
-      seg.type = 'button'
-      seg.className = `rv-part-seg ${part.type}`
-      seg.style.flexGrow = String(Math.max(0.5, part.duration))
-      const topLbl = document.createElement('span')
-      topLbl.textContent = part.type
-      const subBits = []
-      if (part.tempo === null) subBits.push('free')
-      else if (part.tempo !== session.tempo) subBits.push(`${part.tempo}`)
-      if (part.pattern) subBits.push(part.pattern)
-      const subLbl = document.createElement('small')
-      subLbl.textContent = subBits.join('·')
-      seg.append(topLbl, ...(subBits.length ? [subLbl] : []))
-      seg.title = `${part.type} (${fmtClock(part.start)}–${fmtClock(part.end)})`
-      seg.addEventListener('click', () => {
-        selectedPartId = part.id
-        updateSelectionHighlights()
-        const meta = [
-          `${fmtClock(part.start)}–${fmtClock(part.end)} (${Math.round(part.duration)}s)`,
-          part.tempo === null ? 'free time' : `${part.tempo} bpm`,
-          part.mode,
-          part.pattern ? `pattern:${part.pattern}` : '',
-          part.motif ? `motif:${part.motif}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
-        const sample = part.lines.length ? ` — "${part.lines.slice(0, 2).join(' / ')}"` : ' — instrumental / wordless'
-        showInspector(`PART · ${part.type.toUpperCase()}`, `${meta}${sample}`)
-      })
-      timelineWrap.appendChild(seg)
-      partNodes.push({ el: seg, part })
-    }
-    timelineWrap.appendChild(timelinePlayhead)
-
-    // 02 COMPOSITION: Live Multi-Track Block Matrix
-    matrixWrap.innerHTML = ''
-    matrixRows.clear()
-    matrixPlayheads = []
-    const presentKinds = new Set(cachedScore.trackBlocks.map((b) => b.kind))
-    for (const def of STEM_DEFS) {
-      if (!presentKinds.has(def.key) && def.key !== 'voice' && def.key !== 'bed') continue
-      const row = document.createElement('div')
-      row.className = 'rv-matrix-row'
-      row.title = `Click to toggle ${def.label} mute`
-      row.addEventListener('click', () => stems?.toggleMute?.(def.key))
-
-      const nameEl = document.createElement('span')
-      nameEl.className = 'rv-matrix-name'
-      nameEl.innerHTML = `<i class="rv-dot" style="background:${def.color}"></i>${def.key}`
-
-      const lane = document.createElement('div')
-      lane.className = 'rv-matrix-lane'
-      const blocks = cachedScore.trackBlocks.filter((b) => b.kind === def.key)
-      const fxBadges = new Set()
-      for (const b of blocks) {
-        const leftPct = clamp((b.at / totalDur) * 100, 0, 100)
-        const widthPct = clamp(((b.end - b.at) / totalDur) * 100, 0.8, 100 - leftPct)
-        const clip = document.createElement('span')
-        clip.className = 'rv-matrix-clip'
-        clip.style.left = `${leftPct.toFixed(2)}%`
-        clip.style.width = `${widthPct.toFixed(2)}%`
-        clip.style.background = def.color
-        if (def.key === 'bed' && (cachedScore.bedUseCount.get(b.id) ?? 0) > 1) {
-          clip.style.boxShadow = 'inset 0 0 0 1px #ffffff88'
-        }
-        lane.appendChild(clip)
-        if (b.mix?.reverb) fxBadges.add('rev')
-        if (b.mix?.echo) fxBadges.add('echo')
-        if (b.mix?.filter !== undefined && b.mix.filter < 0.99) fxBadges.add('flt')
-      }
-      const ph = document.createElement('span')
-      ph.className = 'rv-playhead'
-      lane.appendChild(ph)
-      matrixPlayheads.push(ph)
-
-      const fxEl = document.createElement('span')
-      fxEl.className = 'rv-matrix-fx'
-      if (def.key === 'bed') {
-        const reused = [...cachedScore.bedUseCount.values()].filter((c) => c > 1).length
-        fxEl.textContent = reused > 0 ? `shelf×${reused}` : [...fxBadges].join(' ') || 'm4a'
-      } else {
-        fxEl.textContent = [...fxBadges].join(' ') || (blocks.length ? `${blocks.length}×` : '—')
-      }
-
-      row.append(nameEl, lane, fxEl)
-      matrixWrap.appendChild(row)
-      matrixRows.set(def.key, { row, fxEl })
-    }
-
-    // 03 STUDIO: Chimera Choir Singer Rack
-    singerListEl.innerHTML = ''
-    singerNodes = []
-    studioSubEl.textContent = `${cachedSingers.length} singer${cachedSingers.length === 1 ? '' : 's'} · ${presentKinds.size} tracks`
-    for (const s of cachedSingers) {
-      const row = document.createElement('div')
-      row.className = 'rv-singer-row'
-      const led = document.createElement('span')
-      led.className = `rv-led${s.index === 0 ? '' : ' blue'}`
-
-      const info = document.createElement('div')
-      info.className = 'rv-row-info'
-      const panGlyph = s.pan < -0.15 ? 'L●···R' : s.pan > 0.15 ? 'L···●R' : 'L··●··R'
-      const title = document.createElement('div')
-      title.className = 'rv-row-title'
-      title.innerHTML = `<i class="rv-dot" style="background:${s.color}"></i><span>${s.name}</span><span style="font-size:0.56rem;color:var(--edge)">${s.body[0].toUpperCase()}·${s.role}</span>`
-      const sub = document.createElement('div')
-      sub.className = 'rv-row-sub'
-      sub.textContent = `${s.archetype} · ${panGlyph}`
-      info.append(title, sub)
-      info.addEventListener('click', () =>
-        showInspector(`SINGER · ${s.name.toUpperCase()} (${s.body}, ${s.role})`, `${s.archetype} — ${s.backstory}`),
-      )
-
-      const noteEl = document.createElement('span')
-      noteEl.className = 'rv-note-tag'
-      noteEl.textContent = '—'
-
-      const ms = document.createElement('div')
-      ms.className = 'rv-ms'
-      const mBtn = document.createElement('button')
-      mBtn.type = 'button'
-      mBtn.textContent = 'M'
-      mBtn.title = `Mute ${s.name}`
-      mBtn.addEventListener('click', () => stems?.toggleMute?.(`voice:${s.index}`))
-      const sBtn = document.createElement('button')
-      sBtn.type = 'button'
-      sBtn.textContent = 'S'
-      sBtn.title = `Solo ${s.name}`
-      sBtn.addEventListener('click', () => stems?.toggleSolo?.(`voice:${s.index}`))
-      ms.append(mBtn, sBtn)
-
-      row.append(led, info, noteEl, ms)
-      singerListEl.appendChild(row)
-      singerNodes.push({ index: s.index, row, led, noteEl, mBtn, sBtn })
-    }
-
-    // 03 STUDIO: Musical Components Mixer
-    buildStemList(presentKinds, false)
   }
 
-  function buildStemList(presentKinds, standby = false) {
-    stemListEl.innerHTML = ''
-    stemNodes.clear()
-    for (const def of STEM_DEFS) {
-      const present = presentKinds.has(def.key)
-      const row = document.createElement('div')
-      row.className = `rv-stem-row${present || standby ? '' : ' absent'}`
-      const led = document.createElement('span')
-      led.className = `rv-led ${def.led}`
+  // ── 2D STRUCTURAL & MECHANICAL DRAWING PRIMITIVES (OFFSCREEN 1/2 SCALE) ──
 
-      const info = document.createElement('div')
-      info.className = 'rv-row-info'
-      const title = document.createElement('div')
-      title.className = 'rv-row-title'
-      title.textContent = def.label
-      const sub = document.createElement('div')
-      sub.className = 'rv-row-sub'
-      const meta = cachedScore.synthMeta[def.key]
-      if (standby) sub.textContent = 'standing by — pre-arm M / S live'
-      else if (!present) sub.textContent = 'unused in this arrangement'
-      else if (def.key === 'drums' && meta) {
-        const kit = meta.kit ? ` · ${meta.kit} kit` : ''
-        const grv = meta.groove !== undefined ? ` · g${meta.groove}` : ''
-        sub.textContent = `${meta.style || 'drums'}${kit}${grv}`
-      } else if (def.key === 'bass' && meta) {
-        sub.textContent = `${meta.style || 'bass'} · warmth ${Math.round((meta.warmth ?? 0.5) * 100)}%`
-      } else if (def.key === 'drone' && meta) {
-        sub.textContent = `oct ${meta.octave ?? 0} · warmth ${Math.round((meta.warmth ?? 0.5) * 100)}%`
-      } else if (def.key === 'pulse' && meta) {
-        sub.textContent = `density ${Math.round((meta.density ?? 0.5) * 100)}%`
-      } else if (def.key === 'bed') {
-        const uniqueBeds = cachedScore.bedUseCount.size
-        sub.textContent = `${uniqueBeds} guided musicgen bed${uniqueBeds === 1 ? '' : 's'}`
-      } else if (def.key === 'spoken') {
-        const hasWhisper = cachedScore.spokenSpans.some((s) => s.whisper)
-        sub.textContent = hasWhisper ? 'aspirated whisper throat' : 'chimera speaking throat'
+  function drawTruss2D(g, x1, y1, x2, y2, thickness, color, braceColor, bays) {
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const len = Math.hypot(dx, dy) || 1
+    const nx = (-dy / len) * (thickness / 2)
+    const ny = (dx / len) * (thickness / 2)
+    g.strokeStyle = color
+    g.lineWidth = 2.1
+    g.beginPath()
+    g.moveTo(x1 + nx, y1 + ny)
+    g.lineTo(x2 + nx, y2 + ny)
+    g.moveTo(x1 - nx, y1 - ny)
+    g.lineTo(x2 - nx, y2 - ny)
+    g.stroke()
+
+    g.strokeStyle = braceColor
+    g.lineWidth = 1.4
+    g.beginPath()
+    for (let i = 0; i < bays; i++) {
+      const t0 = i / bays
+      const t1 = (i + 1) / bays
+      const ax = x1 + dx * t0
+      const ay = y1 + dy * t0
+      const bx = x1 + dx * t1
+      const by = y1 + dy * t1
+      g.moveTo(ax + nx, ay + ny)
+      g.lineTo(ax - nx, ay - ny)
+      if (i % 2 === 0) {
+        g.moveTo(ax - nx, ay - ny)
+        g.lineTo(bx + nx, by + ny)
       } else {
-        sub.textContent = `${cachedSingers.length} chimera voice${cachedSingers.length === 1 ? '' : 's'}`
+        g.moveTo(ax + nx, ay + ny)
+        g.lineTo(bx - nx, by - ny)
       }
-      info.append(title, sub)
-      info.addEventListener('click', () =>
-        showInspector(`COMPONENT · ${def.label.toUpperCase()}`, `${sub.textContent}. Use M to mute or S to solo this layer live in Web Audio.`),
-      )
-
-      const countTag = document.createElement('span')
-      countTag.className = 'rv-note-tag'
-      countTag.textContent = present ? 'live' : standby ? 'arm' : '—'
-
-      const ms = document.createElement('div')
-      ms.className = 'rv-ms'
-      const mBtn = document.createElement('button')
-      mBtn.type = 'button'
-      mBtn.textContent = 'M'
-      mBtn.title = `Mute ${def.label}`
-      mBtn.addEventListener('click', () => stems?.toggleMute?.(def.key))
-      const sBtn = document.createElement('button')
-      sBtn.type = 'button'
-      sBtn.textContent = 'S'
-      sBtn.title = `Solo ${def.label}`
-      sBtn.addEventListener('click', () => stems?.toggleSolo?.(def.key))
-      ms.append(mBtn, sBtn)
-
-      row.append(led, info, countTag, ms)
-      stemListEl.appendChild(row)
-      stemNodes.set(def.key, { row, led, countTag, mBtn, sBtn, present })
     }
-
-    // Space FX toggle row (controls declarative Reverb + Tempo-Synced Echo buses live)
-    const spaceRow = document.createElement('div')
-    spaceRow.className = 'rv-stem-row'
-    const spaceLed = document.createElement('span')
-    spaceLed.className = 'rv-led teal on'
-    const spaceInfo = document.createElement('div')
-    spaceInfo.className = 'rv-row-info'
-    spaceInfo.innerHTML = `<div class="rv-row-title">space fx sends</div><div class="rv-row-sub">hall reverb + ping-pong dub echo</div>`
-    const spaceTag = document.createElement('span')
-    spaceTag.className = 'rv-note-tag'
-    spaceTag.textContent = 'bus'
-    const spaceMs = document.createElement('div')
-    spaceMs.className = 'rv-ms'
-    const fxBtn = document.createElement('button')
-    fxBtn.type = 'button'
-    fxBtn.className = 'fx-on'
-    fxBtn.textContent = 'on'
-    fxBtn.addEventListener('click', () => stems?.toggleSpaceFx?.())
-    spaceMs.appendChild(fxBtn)
-    spaceRow.append(spaceLed, spaceInfo, spaceTag, spaceMs)
-    stemListEl.appendChild(spaceRow)
-    stemNodes.set('spaceFx', { row: spaceRow, led: spaceLed, fxBtn })
-
-    syncStemButtons()
+    g.stroke()
   }
 
-  // ── LIVE CANVAS RENDERERS (CRISP DOT-MATRIX INSTRUMENT DISPLAYS) ──────────
-  function drawScoreCanvas(state) {
-    const rect = scoreCanvas.getBoundingClientRect()
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const W = Math.max(240, Math.round(rect.width * dpr))
-    const H = Math.max(120, Math.round(rect.height * dpr))
-    if (scoreCanvas.width !== W || scoreCanvas.height !== H) {
-      scoreCanvas.width = W
-      scoreCanvas.height = H
-    }
-    const g = scoreCanvas.getContext('2d')
+  function drawGear2D(g, gear, angle, mod, rimColor, hubColor, hovered = false) {
+    const { x, y, r, teeth } = gear
+    const rOut = r + mod * 0.9
+    const rRoot = Math.max(4, r - mod * 1.1)
+    const rInner = Math.max(3, rRoot * 0.72)
+
     g.save()
-    g.scale(dpr, dpr)
-    const w = W / dpr
-    const h = H / dpr
+    g.translate(x, y)
+    g.rotate(angle)
 
-    // Deep recessed display background + subtle 6px round-dot grid
-    g.fillStyle = '#04070b'
-    g.fillRect(0, 0, w, h)
-    g.fillStyle = 'rgba(30, 46, 60, 0.35)'
-    const step = 12
-    for (let y = 26; y < h - 8; y += step) {
-      for (let x = 8; x < w - 8; x += step) {
-        g.fillRect(x, y, 1.5, 1.5)
-      }
+    // Gear silhouette with exact involute-style flat teeth
+    g.beginPath()
+    const step = TAU / teeth
+    for (let i = 0; i < teeth; i++) {
+      const a0 = i * step
+      const a1 = a0 + step * 0.16
+      const a2 = a0 + step * 0.34
+      const a3 = a0 + step * 0.52
+      const a4 = a0 + step * 0.72
+      if (i === 0) g.moveTo(Math.cos(a0 - step * 0.18) * rRoot, Math.sin(a0 - step * 0.18) * rRoot)
+      g.lineTo(Math.cos(a0 - step * 0.16) * rOut, Math.sin(a0 - step * 0.16) * rOut)
+      g.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut)
+      g.lineTo(Math.cos(a2) * rRoot, Math.sin(a2) * rRoot)
+      g.lineTo(Math.cos(a3) * rRoot, Math.sin(a3) * rRoot)
+      g.lineTo(Math.cos(a4) * rRoot, Math.sin(a4) * rRoot)
     }
+    g.closePath()
+    g.fillStyle = hovered ? 'rgba(42, 60, 74, 0.9)' : 'rgba(18, 28, 38, 0.92)'
+    g.fill()
+    g.strokeStyle = hovered ? '#ffb347' : rimColor
+    g.lineWidth = 2.0
+    g.stroke()
 
-    const t = state?.t ?? 0
-    const windowBack = 3.2
-    const windowAhead = 6.8
-    const windowTotal = windowBack + windowAhead
-    const xOf = (sec) => ((sec - (t - windowBack)) / windowTotal) * w
-    const nowX = xOf(t)
-
-    const { minMidi, maxMidi, guideNotes, voiceNotes, spokenSpans } = cachedScore
-    const span = Math.max(12, maxMidi - minMidi)
-    const padTop = 26
-    const padBot = 14
-    const yOf = (midi) => padTop + (1 - (midi - minMidi) / span) * (h - padTop - padBot)
-
-    // Subtle octave lines (C3, C4, C5)
-    g.strokeStyle = 'rgba(42, 62, 78, 0.4)'
-    g.lineWidth = 1
-    g.font = '700 9px "Doto", ui-monospace, monospace'
-    g.fillStyle = 'rgba(93, 107, 102, 0.7)'
-    for (let octMidi = 36; octMidi <= 84; octMidi += 12) {
-      if (octMidi < minMidi || octMidi > maxMidi) continue
-      const y = yOf(octMidi)
+    // Cutout spokes
+    g.fillStyle = '#070b10'
+    g.beginPath()
+    g.arc(0, 0, rInner, 0, TAU)
+    g.fill()
+    g.strokeStyle = rimColor
+    g.lineWidth = 2.2
+    const spokes = teeth >= 18 ? 6 : 5
+    for (let s = 0; s < spokes; s++) {
+      const sa = (s / spokes) * TAU
       g.beginPath()
-      g.moveTo(0, y)
-      g.lineTo(w, y)
+      g.moveTo(0, 0)
+      g.lineTo(Math.cos(sa) * rInner, Math.sin(sa) * rInner)
       g.stroke()
-      g.fillText(midiToNoteName(octMidi), 6, y - 3)
     }
 
-    // 1. Two-Voice Harmonic Guide underlayer
-    let activeProg = null
-    for (const gn of guideNotes) {
-      if (gn.end < t - windowBack || gn.start > t + windowAhead) continue
-      const x1 = xOf(gn.start)
-      const x2 = xOf(gn.end)
-      const y = yOf(gn.midi)
-      const isNow = t >= gn.start && t <= gn.end
-      if (isNow && gn.progression) activeProg = gn.progression
-      g.fillStyle = gn.role === 'bass'
-        ? isNow ? 'rgba(95, 208, 180, 0.42)' : 'rgba(95, 208, 180, 0.16)'
-        : isNow ? 'rgba(130, 195, 240, 0.34)' : 'rgba(130, 195, 240, 0.13)'
-      g.fillRect(x1, y - 5, Math.max(2, x2 - x1 - 1), 10)
-    }
-    if (activeProg) {
-      const bits = [activeProg.style, activeProg.chromatic, activeProg.from].filter(Boolean)
-      scoreProgReadout.textContent = `guide: ${bits.join(' · ')}`
-    } else {
-      scoreProgReadout.textContent = cachedScore.guideNotes.length ? '2-voice guide active' : 'no guide track'
-    }
-
-    // 2. Spoken / Whispered cadence bands
-    const spokenAudible = stems ? stems.isAudible('spoken') : true
-    for (const sp of spokenSpans) {
-      if (sp.end < t - windowBack || sp.at > t + windowAhead) continue
-      const x1 = xOf(sp.at)
-      const x2 = xOf(sp.end)
-      const y = h - 24
-      g.fillStyle = sp.whisper ? 'rgba(255, 217, 160, 0.24)' : 'rgba(255, 179, 71, 0.22)'
-      g.globalAlpha = spokenAudible ? 1 : 0.22
-      g.fillRect(x1, y - 6, Math.max(4, x2 - x1), 12)
-      g.strokeStyle = sp.whisper ? '#ffd9a0' : '#ffb347'
-      g.setLineDash(sp.whisper ? [2, 3] : [])
-      g.strokeRect(x1, y - 6, Math.max(4, x2 - x1), 12)
-      g.setLineDash([])
-      g.globalAlpha = 1
-    }
-
-    // 3. Multi-Voice Choir MIDI Piano Roll
-    const activeByVoice = new Map()
-    for (const n of voiceNotes) {
-      if (n.end < t - windowBack || n.start > t + windowAhead) continue
-      const audible = stems ? stems.isAudible('voice', `voice:${n.voice}`) : true
-      const x1 = xOf(n.start)
-      const x2 = xOf(n.end)
-      const y = yOf(n.midi)
-      const col = VOICE_COLORS[n.voice % VOICE_COLORS.length]
-      const isNow = t >= n.start && t <= n.end
-      if (isNow) activeByVoice.set(n.voice, n)
-
-      g.globalAlpha = audible ? (isNow ? 1 : 0.68) : 0.18
-      g.fillStyle = col
-      const barH = n.voice === 0 ? 7 : 5
-      if (isNow && audible) {
-        g.shadowColor = col
-        g.shadowBlur = 10
-      } else {
-        g.shadowBlur = 0
-      }
-      g.fillRect(x1, y - barH / 2, Math.max(2.5, x2 - x1 - 1), barH)
-
-      // Expressive blue-note bend curve indicator
-      if (n.inflection) {
-        g.strokeStyle = '#ffffff'
-        g.lineWidth = 1.2
-        g.beginPath()
-        const lift = n.inflection === 'fall-b7' ? 5 : -5
-        g.moveTo(x1, y + (n.inflection === 'fall-b7' ? 0 : lift))
-        g.quadraticCurveTo((x1 + x2) / 2, y, x2, y + (n.inflection === 'fall-b7' ? lift : 0))
-        g.stroke()
-      }
-    }
-    g.shadowBlur = 0
-    g.globalAlpha = 1
-
-    // Glowing amber NOW playhead hairline
-    g.strokeStyle = '#ffb347'
-    g.lineWidth = 1.5
-    g.shadowColor = '#ffb347'
+    // Glowing hub
+    g.fillStyle = hubColor
+    g.shadowColor = hubColor
     g.shadowBlur = 8
     g.beginPath()
-    g.moveTo(nowX, 20)
-    g.lineTo(nowX, h - 4)
-    g.stroke()
+    g.arc(0, 0, Math.max(3.2, r * 0.18), 0, TAU)
+    g.fill()
     g.shadowBlur = 0
-
-    // Live sounding pitch badges right beside the playhead
-    g.font = '700 10px "Doto", ui-monospace, monospace'
-    for (const [vIdx, note] of activeByVoice) {
-      const y = yOf(note.midi)
-      const col = VOICE_COLORS[vIdx % VOICE_COLORS.length]
-      g.fillStyle = col
-      g.fillText(midiToNoteName(note.midi), nowX + 6, y + 3)
-    }
-
     g.restore()
-    return activeByVoice
   }
 
-  function drawSpectrumCanvas() {
-    const rect = specCanvas.getBoundingClientRect()
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const W = Math.max(120, Math.round(rect.width * dpr))
-    const H = Math.max(36, Math.round(rect.height * dpr))
-    if (specCanvas.width !== W || specCanvas.height !== H) {
-      specCanvas.width = W
-      specCanvas.height = H
-    }
-    const g = specCanvas.getContext('2d')
-    g.save()
-    g.scale(dpr, dpr)
-    const w = W / dpr
-    const h = H / dpr
-    g.fillStyle = '#04070b'
-    g.fillRect(0, 0, w, h)
+  /** Draws a glowing conduit pipe with traveling phosphor beads when active. */
+  function drawConduit(g, points, color, activeFlow, phase) {
+    if (points.length < 2) return
+    g.strokeStyle = activeFlow ? 'rgba(84, 114, 138, 0.72)' : 'rgba(38, 52, 64, 0.55)'
+    g.lineWidth = 2.0
+    g.beginPath()
+    g.moveTo(points[0][0], points[0][1])
+    for (let i = 1; i < points.length; i++) g.lineTo(points[i][0], points[i][1])
+    g.stroke()
 
-    const cols = 8
-    const rows = 6
-    const colW = w / cols
-    const rowH = h / rows
-    for (let c = 0; c < cols; c++) {
-      const v = Math.pow(clamp(smoothBands[c] * 2.2, 0, 1), 0.75)
-      const litRows = Math.round(v * rows)
-      const cx = colW * (c + 0.5)
-      for (let r = 0; r < rows; r++) {
-        const cy = h - rowH * (r + 0.5)
-        const on = r < litRows
-        const col = r >= rows - 1 ? '#ffb347' : r >= rows - 3 ? '#cfe6ff' : '#5fd0b4'
-        g.fillStyle = on ? col : '#121c25'
-        g.shadowColor = on ? col : 'transparent'
-        g.shadowBlur = on ? 6 : 0
-        g.beginPath()
-        g.arc(cx, cy, on ? 2.7 : 1.5, 0, TAU)
-        g.fill()
+    if (!activeFlow) return
+    // Compute total length & drop luminous signal beads along the pipe
+    let total = 0
+    const segs = []
+    for (let i = 1; i < points.length; i++) {
+      const len = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
+      segs.push({ x1: points[i - 1][0], y1: points[i - 1][1], x2: points[i][0], y2: points[i][1], len })
+      total += len
+    }
+    if (total < 12) return
+    const beads = Math.max(2, Math.floor(total / 42))
+    g.fillStyle = color
+    g.shadowColor = color
+    g.shadowBlur = 6
+    for (let b = 0; b < beads; b++) {
+      let d = (((b / beads) + phase) % 1) * total
+      for (const s of segs) {
+        if (d <= s.len) {
+          const u = s.len ? d / s.len : 0
+          g.beginPath()
+          g.arc(s.x1 + (s.x2 - s.x1) * u, s.y1 + (s.y2 - s.y1) * u, 2.2, 0, TAU)
+          g.fill()
+          break
+        }
+        d -= s.len
       }
     }
     g.shadowBlur = 0
-    g.restore()
   }
 
-  // ── PER-FRAME LIVE UPDATE ─────────────────────────────────────────────────
-  function tick(state, audio, dt) {
-    rebuildForSong(state)
+  /** Draws a physical breaker indicator pill (green/amber engaged, dark-red silenced, bright ring isolated). */
+  function drawBreaker(g, cx, cy, audible, muted, soloed, color) {
+    g.fillStyle = '#0a1016'
+    g.fillRect(cx - 8, cy - 3.5, 16, 7)
+    g.strokeStyle = soloed ? '#ffb347' : muted ? '#a84242' : '#3a5063'
+    g.lineWidth = 1.4
+    g.strokeRect(cx - 8, cy - 3.5, 16, 7)
+
+    const knobX = audible ? cx + 3.5 : cx - 3.5
+    const knobCol = soloed ? '#ffe49e' : muted ? '#ff5d5d' : audible ? color : '#3c4c59'
+    g.fillStyle = knobCol
+    if (audible || soloed) {
+      g.shadowColor = knobCol
+      g.shadowBlur = 6
+    }
+    g.beginPath()
+    g.arc(knobX, cy, 2.6, 0, TAU)
+    g.fill()
+    g.shadowBlur = 0
+  }
+
+  // ── LIVE SESSION TELEMETRY READERS ───────────────────────────────────────
+
+  function readActiveValves(state) {
+    const t = state?.t ?? 0
+    const list = cachedSingers.length
+      ? cachedSingers
+      : [
+          { index: 0, name: 'Throat I', body: 'female', role: 'lead', archetype: 'lead throat', backstory: 'Awaiting the next Song.', color: '#ffb347' },
+          { index: 1, name: 'Throat II', body: 'male', role: 'harmony', archetype: 'harmony throat', backstory: 'Awaiting the next Song.', color: '#cfe6ff' },
+          { index: 2, name: 'Throat III', body: 'child', role: 'harmony', archetype: 'harmony throat', backstory: 'Awaiting the next Song.', color: '#5fd0b4' },
+        ]
+
+    const noteByVoice = new Map()
+    for (const n of cachedScore.voiceNotes) {
+      if (t >= n.start && t <= n.end) noteByVoice.set(n.voice, n)
+    }
+
+    return list.map((s) => {
+      const note = noteByVoice.get(s.index)
+      const singing = Boolean(note && state?.playing)
+      const normPitch = note
+        ? clamp((note.midi - cachedScore.minMidi) / Math.max(12, cachedScore.maxMidi - cachedScore.minMidi), 0.1, 0.94)
+        : clamp(0.55 - s.index * 0.06, 0.16, 0.85)
+      return { ...s, singing, note, normPitch }
+    })
+  }
+
+  function readTideWeights(state) {
+    const tides = state?.iteration?.tides ?? state?.session?.iterations?.[0]?.tides ?? []
+    const vals = []
+    for (const td of tides) {
+      if (!td || td.phase === 'resting' || !Number.isFinite(td.value)) continue
+      let s
+      if (td.slug === 'verse-ceiling') s = clamp((5 - td.value) / 3, 0, 1)
+      else if (td.slug === 'chorus-ceiling') s = clamp((3 - td.value) / 3, 0, 1)
+      else if (td.value >= 0 && td.value <= 1) s = td.value
+      else continue
+      if (s >= 0.18) vals.push({ slug: td.slug, s, phase: td.phase, through: td.through, value: td.value })
+    }
+    vals.sort((a, b) => b.s - a.s)
+    const picked = vals.slice(0, 5)
+    while (picked.length < 4) {
+      picked.push({ slug: 'quiet tide', s: 0.34 + picked.length * 0.11, phase: 'holding', resting: true })
+    }
+    return picked
+  }
+
+  // ── MAIN FRAME RENDERER + DOT-MATRIX PHOSPHOR QUANTIZATION ───────────────
+
+  function drawFrame(state, audio, dt) {
+    ensureSongCache(state)
+
+    const W = off.width
+    const H = off.height
+    const g = offCtx
+    const scaleX = canvas.width / W
+    const scaleY = canvas.height / H
+    const zones = []
+    const etchings = []
+
+    const addEtch = (text, ox, oy, align = 'center', color = 'rgba(138, 154, 148, 0.52)') => {
+      etchings.push({ text, x: ox * scaleX, y: oy * scaleY, align, color })
+    }
+
+    const addZone = (id, ox, oy, ow, oh, plaque, action = null) => {
+      zones.push({
+        id,
+        x: ox * scaleX,
+        y: oy * scaleY,
+        w: ow * scaleX,
+        h: oh * scaleY,
+        plaque,
+        action,
+      })
+    }
 
     const session = state?.session
     const t = state?.t ?? 0
-    const total = Math.max(1, state?.totalSeconds || session?.seconds || 1)
-    const progressPct = clamp((t / total) * 100, 0, 100)
+    const playing = Boolean(state?.playing)
+    const motion = reducedMotion() ? 0 : 1
+    elapsed += dt * motion
 
-    // Smooth live audio levels
+    // Smooth audio levels & 8-band spectrum
     const rawVoice = audio?.voice ?? 0
     const rawMusic = audio?.music ?? 0
     const attack = Math.min(1, dt * 16)
@@ -2422,7 +1155,1022 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
       smoothBands[i] += (v - smoothBands[i]) * (v > smoothBands[i] ? attack : release)
     }
 
-    // Rolling nonillion iteration counter
+    // Stem switcher state
+    const stemState = stems?.get?.() ?? { muted: [], soloed: [], spaceFxOn: true, hasOverride: false }
+    const mutedSet = new Set(stemState.muted)
+    const soloSet = new Set(stemState.soloed)
+    const isAudible = (trackKey, voiceKey) => (stems ? stems.isAudible(trackKey, voiceKey) : true)
+
+    // Active engines right now
+    const presentKinds = new Set(cachedScore.trackBlocks.map((b) => b.kind))
+    const soundingKinds = new Set()
+    let hasActiveReverb = false
+    let hasActiveEcho = false
+    for (const b of cachedScore.trackBlocks) {
+      if (playing && t >= b.at - 0.05 && t <= b.tailEnd) {
+        soundingKinds.add(b.kind)
+        if (b.mix?.reverb) hasActiveReverb = true
+        if (b.mix?.echo) hasActiveEcho = true
+      }
+    }
+
+    // Advance mathematically locked cog train at exact live tempo
+    const partTempo = state?.part?.tempo !== undefined ? state.part.tempo : session?.tempo
+    const isSilent = state?.part?.type === 'silence' || !playing
+    const bpm = isSilent || partTempo === null ? 0 : Number(partTempo) || 0
+    const teethA = 20
+    if (bpm > 0 && motion > 0) {
+      const bps = bpm / 60
+      beatPhase = (beatPhase + dt * bps) % 1
+      thetaA += dt * (TAU / teethA) * bps
+    }
+    const beatPulse = bpm > 0 ? Math.exp(-beatPhase * 5.2) : 0
+    const flowPhase = (elapsed * (bpm > 0 ? bpm / 150 : 0.25)) % 1
+
+    // Clear offscreen light field to transparent/black (zero luminance cells stay transparent over #space!)
+    g.clearRect(0, 0, W, H)
+
+    // Structural gantry coordinates
+    const padX = Math.max(14, Math.round(W * 0.024))
+    const topY = Math.max(16, Math.round(H * 0.056))
+    const botY = Math.round(H * 0.818)
+    const shaftY = Math.round(H * 0.175)
+    const leftDivX = Math.round(W * 0.285)
+    const rightDivX = Math.round(W * 0.655)
+
+    // ── OUTER GANTRY TRUSSES & BAY STANCHIONS ─────────────────────────────
+    drawTruss2D(g, 0, topY, W, topY, 16, '#395166', '#21303d', 30)
+    drawTruss2D(g, 0, botY, W, botY, 18, '#395166', '#21303d', 30)
+    drawTruss2D(g, padX, topY, padX, H, 14, '#324759', '#1c2935', 16)
+    drawTruss2D(g, W - padX, topY, W - padX, H, 14, '#324759', '#1c2935', 16)
+
+    // Subtle vertical iron stanchions framing the 3 bays (open to the stars behind!)
+    g.strokeStyle = 'rgba(46, 66, 82, 0.55)'
+    g.lineWidth = 2.0
+    g.beginPath()
+    g.moveTo(leftDivX, topY + 8)
+    g.lineTo(leftDivX, botY - 9)
+    g.moveTo(rightDivX, topY + 8)
+    g.lineTo(rightDivX, botY - 9)
+    g.stroke()
+
+    // ── 1. THE MIND (ARMILLARY DREAMING VESSEL & PERSPECTIVE PRISMS) ──────
+    const mindX = Math.round(W * 0.405)
+    const mindY = Math.round(H * 0.285)
+    const mindR = clamp(Math.min(W * 0.088, H * 0.145), 34, 68)
+    const mindHover = hoveredId === 'mind'
+
+    // Solid dark glass housing inside the Mind vessel so its stars read crisp against space
+    g.fillStyle = 'rgba(9, 15, 23, 0.92)'
+    g.beginPath()
+    g.arc(mindX, mindY, mindR, 0, TAU)
+    g.fill()
+
+    // Soft internal weather nebula glow
+    const mindGlow = g.createRadialGradient(mindX, mindY, 3, mindX, mindY, mindR * 1.1)
+    const mindEnergy = playing ? 0.34 + smoothVoice * 0.22 + smoothMusic * 0.2 : 0.16
+    mindGlow.addColorStop(0, `rgba(255, 195, 105, ${mindEnergy.toFixed(2)})`)
+    mindGlow.addColorStop(0.55, `rgba(115, 185, 230, ${(mindEnergy * 0.55).toFixed(2)})`)
+    mindGlow.addColorStop(1, 'rgba(9, 15, 23, 0)')
+    g.fillStyle = mindGlow
+    g.beginPath()
+    g.arc(mindX, mindY, mindR, 0, TAU)
+    g.fill()
+
+    // Orbiting Weather & Thought constellation sparks inside the Mind
+    const moodCount = Math.max(1, session?.mood?.length || 2)
+    const sparkCount = 16 + moodCount * 4
+    const songSeed = Number(session?.song || 17) % 997
+    for (let i = 0; i < sparkCount; i++) {
+      const a0 = hash01(songSeed + i * 3.1) * TAU
+      const rad = (0.18 + hash01(songSeed + i * 7.7) * 0.68) * (mindR - 6)
+      const spd = (i % 2 === 0 ? 1 : -1) * (0.12 + hash01(i * 11.3) * 0.25)
+      const ang = a0 + elapsed * spd
+      const sx = mindX + Math.cos(ang) * rad
+      const sy = mindY + Math.sin(ang) * rad * (0.72 + 0.28 * Math.sin(elapsed * 0.5 + i))
+      const twinkle = 0.45 + 0.55 * Math.sin(elapsed * 2.1 + i * 1.7)
+      g.fillStyle = i % 3 === 0 ? '#ffb347' : i % 3 === 1 ? '#cfe6ff' : '#5fd0b4'
+      g.globalAlpha = 0.35 + twinkle * 0.65
+      g.beginPath()
+      g.arc(sx, sy, i % 4 === 0 ? 2.5 : 1.7, 0, TAU)
+      g.fill()
+    }
+    g.globalAlpha = 1
+
+    // Outer double brass armillary rings + slowly tilting meridian arc
+    g.strokeStyle = mindHover ? '#ffb347' : '#587185'
+    g.lineWidth = 2.2
+    g.beginPath()
+    g.arc(mindX, mindY, mindR, 0, TAU)
+    g.stroke()
+    g.strokeStyle = '#6c5838'
+    g.lineWidth = 1.6
+    g.beginPath()
+    g.arc(mindX, mindY, mindR + 5, 0, TAU)
+    g.stroke()
+
+    g.save()
+    g.translate(mindX, mindY)
+    g.rotate(elapsed * 0.14)
+    g.strokeStyle = 'rgba(207, 230, 255, 0.38)'
+    g.lineWidth = 1.3
+    g.beginPath()
+    g.ellipse(0, 0, mindR * 0.92, mindR * 0.34, 0, 0, TAU)
+    g.stroke()
+    g.restore()
+
+    // Mounting yoke from top truss to Mind vessel
+    g.strokeStyle = '#485d70'
+    g.lineWidth = 2.6
+    g.beginPath()
+    g.moveTo(mindX, topY + 8)
+    g.lineTo(mindX, mindY - mindR - 5)
+    g.stroke()
+
+    const moodSummary = session?.mood?.length ? session.mood.join(' · ') : 'calm stillness'
+    const thoughtSnippet = session?.thought ? ` — "${session.thought}"` : ''
+    addEtch('MIND', mindX, mindY - mindR - 10, 'center', mindHover ? '#ffb347' : 'rgba(138, 154, 148, 0.52)')
+    addZone(
+      'mind',
+      mindX - mindR - 6,
+      mindY - mindR - 6,
+      (mindR + 6) * 2,
+      (mindR + 6) * 2,
+      { title: 'THE MIND', body: `Weather: ${moodSummary}${thoughtSnippet}` },
+    )
+
+    // Angled Perspective Prisms ringing the Mind's outer rim
+    const persps = (session?.perspectives ?? []).slice(0, 5)
+    persps.forEach((p, idx) => {
+      const span = Math.PI * 0.72
+      const a = Math.PI * 0.64 + (persps.length === 1 ? span * 0.5 : (idx / (persps.length - 1)) * span)
+      const px = mindX + Math.cos(a) * (mindR + 15)
+      const py = mindY + Math.sin(a) * (mindR + 15)
+      const pHover = hoveredId === `prism:${idx}`
+
+      // Refracted beam exiting prism
+      g.strokeStyle = pHover ? 'rgba(255, 224, 150, 0.85)' : 'rgba(255, 179, 71, 0.42)'
+      g.lineWidth = 1.6
+      g.beginPath()
+      g.moveTo(mindX + Math.cos(a) * mindR, mindY + Math.sin(a) * mindR)
+      g.lineTo(px + Math.cos(a) * 14, py + Math.sin(a) * 14)
+      g.stroke()
+
+      // Diamond crystal prism
+      g.save()
+      g.translate(px, py)
+      g.rotate(a + Math.PI / 4)
+      g.fillStyle = pHover ? '#ffe49e' : '#ffb347'
+      g.shadowColor = '#ffb347'
+      g.shadowBlur = pHover ? 10 : 6
+      g.fillRect(-4.5, -4.5, 9, 9)
+      g.shadowBlur = 0
+      g.restore()
+
+      addZone(
+        `prism:${idx}`,
+        px - 10,
+        py - 10,
+        20,
+        20,
+        {
+          title: `PRISM · ${p.title.toUpperCase()}`,
+          body: `${p.variant ? `${p.variant} — ` : ''}Refracts the Mind's light through the ${p.facet} lens.`,
+        },
+      )
+    })
+
+    // ── 2. HANGING TIDAL COUNTERWEIGHTS (Upper-Right of Center Bay) ───────
+    const weights = readTideWeights(state)
+    const wStartX = Math.round(W * 0.525)
+    const wEndX = Math.round(W * 0.635)
+    const wStepX = (wEndX - wStartX) / Math.max(1, weights.length - 1)
+    const unisonBreath = (smoothVoice * 0.5 + smoothMusic * 0.5) * 8 + Math.sin(thetaA * 0.6) * 2.5
+
+    // Upper crossbar supporting the Tide pulleys
+    g.strokeStyle = '#475e72'
+    g.lineWidth = 2.8
+    g.beginPath()
+    g.moveTo(wStartX - 10, shaftY)
+    g.lineTo(wEndX + 10, shaftY)
+    g.stroke()
+    addEtch('TIDES', (wStartX + wEndX) / 2, shaftY - 8, 'center', 'rgba(138, 154, 148, 0.48)')
+
+    const wTop = shaftY + 12
+    const wBot = Math.round(H * 0.415)
+    weights.forEach((w, idx) => {
+      const wx = Math.round(wStartX + idx * wStepX)
+      smoothWeightPos[idx] += (w.s - smoothWeightPos[idx]) * Math.min(1, dt * 3)
+      const wy = Math.round(wBot - smoothWeightPos[idx] * (wBot - wTop - 16) + unisonBreath * (0.45 + idx * 0.1))
+      const wHover = hoveredId === `tide:${idx}`
+      const col = w.phase === 'rising' ? '#ffb347' : w.phase === 'falling' ? '#5fd0b4' : '#cfe6ff'
+
+      // Pulley + chain
+      g.fillStyle = '#4b6377'
+      g.beginPath()
+      g.arc(wx, shaftY, 4, 0, TAU)
+      g.fill()
+      g.strokeStyle = 'rgba(130, 158, 178, 0.5)'
+      g.lineWidth = 1.5
+      g.beginPath()
+      g.moveTo(wx, shaftY + 4)
+      g.lineTo(wx, wy - 8)
+      g.stroke()
+
+      // Brass/glass counterweight cylinder
+      g.fillStyle = '#18222c'
+      g.fillRect(wx - 6, wy - 8, 12, 18)
+      g.strokeStyle = wHover ? '#ffe49e' : w.resting ? '#3c5061' : col
+      g.lineWidth = 1.8
+      g.strokeRect(wx - 6, wy - 8, 12, 18)
+      g.fillStyle = w.resting ? '#3c5061' : col
+      if (!w.resting) {
+        g.shadowColor = col
+        g.shadowBlur = 7
+      }
+      g.fillRect(wx - 3.5, wy - 2, 7, 5)
+      g.shadowBlur = 0
+
+      addZone(
+        `tide:${idx}`,
+        wx - 10,
+        wy - 14,
+        20,
+        30,
+        {
+          title: `TIDE · ${w.slug.toUpperCase()}`,
+          body: w.resting
+            ? 'Resting quietly at neutral balance.'
+            : `Slow multi-Song wave (${w.phase}${Number.isFinite(w.through) ? ` · ${Math.round(w.through * 100)}% through cycle` : ''}).`,
+        },
+      )
+    })
+
+    // ── 3. CLOCKWORK PULSE TRAIN & ARRANGEMENT CAM-WHEEL (Center Bay) ─────
+    const camY = Math.round(H * 0.545)
+    const mod = clamp(Math.min(W, H) * 0.0056, 2.0, 3.6)
+    const cogOriginX = Math.round(W * 0.375)
+    const beltSpan = Math.round(W * 0.145)
+    const train = buildCogTrain({
+      module: mod,
+      teethA,
+      teethB: 12,
+      teethC: 16,
+      originX: cogOriginX,
+      originY: camY,
+      beltSpan,
+    })
+    const { thetaB, thetaC, beltTravel } = cogAnglesAt(train, thetaA)
+
+    // Vertical feed conduit from Mind down to the Clockwork Loom
+    drawConduit(g, [[mindX, mindY + mindR + 5], [mindX, camY - train.a.r - 12], [train.a.x, camY - train.a.r - 12], [train.a.x, camY]], '#ffb347', playing, flowPhase)
+
+    // Belt backing & moving chain pins
+    g.strokeStyle = 'rgba(105, 132, 154, 0.62)'
+    g.lineWidth = 2.2
+    g.beginPath()
+    g.moveTo(train.belt.bTop.x, train.belt.bTop.y)
+    g.lineTo(train.belt.cTop.x, train.belt.cTop.y)
+    g.arc(train.c.x, train.c.y, train.c.r, train.belt.topAngle, train.belt.botAngle, false)
+    g.lineTo(train.belt.bBot.x, train.belt.bBot.y)
+    g.arc(train.b.x, train.b.y, train.b.r, train.belt.botAngle, train.belt.topAngle + TAU, false)
+    g.stroke()
+
+    const linkPitch = Math.max(6.5, mod * 2.5)
+    const linkCount = Math.max(12, Math.floor(train.belt.perimeter / linkPitch))
+    const actualPitch = train.belt.perimeter / linkCount
+    for (let i = 0; i < linkCount; i++) {
+      const pt = sampleBeltPoint(train, i * actualPitch + beltTravel)
+      const isPin = i % 3 === 0
+      g.fillStyle = isPin ? '#ffb347' : '#a8c0d4'
+      g.beginPath()
+      g.arc(pt.x, pt.y, isPin ? 2.4 : 1.6, 0, TAU)
+      g.fill()
+    }
+
+    // Draw the 3 meshed gears
+    const trainHover = hoveredId === 'clockwork'
+    drawGear2D(g, train.a, thetaA, mod, '#6e8ea6', beatPulse > 0.35 ? '#ffe3a3' : '#ffb347', trainHover)
+    drawGear2D(g, train.b, thetaB, mod, '#63839b', '#cfe6ff', trainHover)
+    drawGear2D(g, train.c, thetaC, mod, '#6e8ea6', '#5fd0b4', trainHover)
+
+    // Outer Notched Arrangement Cam-Ring concentric around Gear A
+    const camR = train.a.r + mod * 2.6 + 8
+    const totalDur = Math.max(1, session?.seconds || cachedParts.at(-1)?.end || 1)
+    const progAngle = clamp(t / totalDur, 0, 1) * TAU
+    const camHover = hoveredId === 'cam'
+    let activePart = null
+
+    if (cachedParts.length) {
+      for (const part of cachedParts) {
+        const a0 = -Math.PI / 2 + (part.start / totalDur) * TAU - progAngle
+        const a1 = -Math.PI / 2 + (part.end / totalDur) * TAU - progAngle
+        const isNow = t >= part.start && t < part.end
+        if (isNow) activePart = part
+        const pCol =
+          part.type === 'chorus'
+            ? '#cfe6ff'
+            : part.type === 'bridge' || part.type === 'interlude'
+              ? '#5fd0b4'
+              : part.type === 'spoken' || part.type === 'flow'
+                ? '#ffd9a0'
+                : part.type === 'silence'
+                  ? '#384857'
+                  : '#84a0b5'
+        g.strokeStyle = isNow || camHover ? '#ffb347' : pCol
+        g.lineWidth = isNow ? 4.4 : 2.6
+        g.beginPath()
+        g.arc(train.a.x, train.a.y, camR, a0 + 0.03, Math.max(a0 + 0.05, a1 - 0.03))
+        g.stroke()
+      }
+    } else {
+      g.strokeStyle = '#3c5061'
+      g.lineWidth = 2.4
+      g.beginPath()
+      g.arc(train.a.x, train.a.y, camR, 0, TAU)
+      g.stroke()
+    }
+
+    // Stationary glowing amber reading needle at 12 o'clock on the Cam-Wheel
+    g.strokeStyle = '#ffb347'
+    g.shadowColor = '#ffb347'
+    g.shadowBlur = 8
+    g.lineWidth = 2.2
+    g.beginPath()
+    g.moveTo(train.a.x, train.a.y - camR - 9)
+    g.lineTo(train.a.x, train.a.y - camR + 4)
+    g.stroke()
+    g.shadowBlur = 0
+
+    addZone(
+      'cam',
+      train.a.x - camR - 6,
+      train.a.y - camR - 10,
+      (camR + 6) * 2,
+      (camR + 8) * 2,
+      {
+        title: `ARRANGEMENT · ${(session?.arrangementTitle || session?.arrangement || 'THE SONG').toUpperCase()}`,
+        body: activePart
+          ? `Reading ${activePart.type} (${activePart.mode}${activePart.pattern ? ` · ${activePart.pattern}` : ''}${activePart.motif ? ` · ${activePart.motif}` : ''}) — ${activePart.tempo === null ? 'free time' : `${activePart.tempo} pulses/min`}.`
+          : `${cachedParts.length || '—'} notched sections waiting under the stylus.`,
+      },
+    )
+    addZone(
+      'clockwork',
+      train.b.x - train.b.r - 4,
+      train.b.y - Math.max(train.b.r, train.c.r) - 6,
+      train.c.x + train.c.r - (train.b.x - train.b.r) + 8,
+      Math.max(train.b.r, train.c.r) * 2 + 12,
+      {
+        title: 'THE ESCAPEMENT',
+        body:
+          partTempo === null
+            ? 'Free time — gears rest poised while the Song breathes unmeasured.'
+            : bpm > 0
+              ? `Locked at ${bpm} pulses per minute, driving the Loom and the Engines in unison.`
+              : 'Standing still between Songs.',
+      },
+    )
+
+    // ── 4. TWO-VOICE HARMONIC GUIDE STRINGS & SHELF MEMORY REELS ──────────
+    const guideL = Math.round(W * 0.315)
+    const guideR = Math.round(W * 0.625)
+    const guideY = Math.round(H * 0.705)
+    const guideHover = hoveredId === 'guide'
+
+    let upperGuide = null
+    let bassGuide = null
+    for (const gn of cachedScore.guideNotes) {
+      if (t >= gn.start && t <= gn.end) {
+        if (gn.role === 'upper') upperGuide = gn
+        else bassGuide = gn
+      }
+    }
+
+    // Insulated brass bridge posts
+    g.fillStyle = '#5c4b32'
+    g.fillRect(guideL - 4, guideY - 16, 8, 32)
+    g.fillRect(guideR - 4, guideY - 16, 8, 32)
+
+    const drawGuideString = (yBase, note, col, ampBase, freqMult) => {
+      const vib = playing && note ? ampBase + (smoothMusic * 4 + smoothVoice * 3) : 0.6
+      g.strokeStyle = guideHover ? '#ffe49e' : note ? col : 'rgba(92, 118, 138, 0.42)'
+      g.lineWidth = note ? 2.2 : 1.4
+      if (note) {
+        g.shadowColor = col
+        g.shadowBlur = 7
+      }
+      g.beginPath()
+      const steps = 28
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps
+        const env = Math.sin(u * Math.PI)
+        const wave = Math.sin(u * Math.PI * freqMult - elapsed * 6.5) * vib * env
+        const x = guideL + (guideR - guideL) * u
+        const y = yBase + wave
+        if (i === 0) g.moveTo(x, y)
+        else g.lineTo(x, y)
+      }
+      g.stroke()
+      g.shadowBlur = 0
+    }
+    drawGuideString(guideY - 7, upperGuide, '#cfe6ff', 3.4, 3)
+    drawGuideString(guideY + 7, bassGuide, '#5fd0b4', 2.8, 2)
+
+    // Conduits connecting the Guide Bridge out to the Throats (left) & Engines (right)
+    drawConduit(g, [[guideL - 4, guideY], [leftDivX, guideY], [Math.round(W * 0.255), guideY]], '#ffb347', playing && isAudible('voice'), (flowPhase + 0.3) % 1)
+    drawConduit(g, [[guideR + 4, guideY], [rightDivX, guideY], [Math.round(W * 0.685), guideY]], '#cfe6ff', playing && (isAudible('bed') || isAudible('drone') || isAudible('bass')), (flowPhase + 0.6) % 1)
+
+    const progInfo = upperGuide?.progression || bassGuide?.progression
+    addZone(
+      'guide',
+      guideL - 6,
+      guideY - 18,
+      guideR - guideL + 12,
+      36,
+      {
+        title: 'THE TWO-VOICE GUIDE',
+        body:
+          upperGuide || bassGuide
+            ? `Resonating ${bassGuide ? midiToNoteName(bassGuide.midi) : '—'} below / ${upperGuide ? midiToNoteName(upperGuide.midi) : '—'} above${progInfo?.style ? ` (${progInfo.style}${progInfo.from ? ` · ${progInfo.from}` : ''})` : ''} — guiding both Throats and Band.`
+            : 'Twin harmonic resonator strings linking the Mind to the Throats and Engines.',
+      },
+    )
+
+    // The Shelf (small glowing memory reels right below the Guide Bridge)
+    const shelfEntries = [...cachedScore.bedUseCount.entries()].slice(0, 6)
+    const shelfY = Math.round(H * 0.772)
+    const shelfCount = Math.max(1, shelfEntries.length)
+    const shelfSpan = Math.min(guideR - guideL - 20, shelfCount * 28)
+    const shelfX0 = Math.round((guideL + guideR) / 2 - shelfSpan / 2)
+    const shelfHover = hoveredId === 'shelf'
+
+    for (let i = 0; i < shelfCount; i++) {
+      const rx = shelfCount === 1 ? Math.round((guideL + guideR) / 2) : Math.round(shelfX0 + (i / (shelfCount - 1)) * shelfSpan)
+      const uses = shelfEntries[i]?.[1] ?? 0
+      const reused = uses > 1
+      g.strokeStyle = shelfHover ? '#ffe49e' : reused ? '#ffb347' : uses > 0 ? '#84a8c4' : '#324454'
+      g.lineWidth = reused ? 2.1 : 1.5
+      g.beginPath()
+      g.arc(rx, shelfY, 6.5, 0, TAU)
+      g.stroke()
+      if (reused) {
+        g.beginPath()
+        g.arc(rx, shelfY, 3.2, 0, TAU)
+        g.stroke()
+      }
+      g.fillStyle = reused ? '#ffb347' : uses > 0 ? '#cfe6ff' : '#324454'
+      g.beginPath()
+      g.arc(rx, shelfY, 1.8, 0, TAU)
+      g.fill()
+    }
+    const reusedCount = shelfEntries.filter(([, c]) => c > 1).length
+    addEtch('SHELF', (guideL + guideR) / 2, shelfY + 13, 'center', shelfHover ? '#ffb347' : 'rgba(138, 154, 148, 0.44)')
+    addZone(
+      'shelf',
+      shelfX0 - 14,
+      shelfY - 12,
+      shelfSpan + 28,
+      24,
+      {
+        title: 'THE SHELF',
+        body: shelfEntries.length
+          ? `${shelfEntries.length} remembered passage reel${shelfEntries.length === 1 ? '' : 's'}${reusedCount ? ` (${reusedCount} recalled across recurring sections)` : ''}.`
+          : 'Memory reels holding passages woven for the current Song.',
+      },
+    )
+
+    // ── 5. LEFT BAY — THE THROATS (1..8 INTERACTIVE GLASS VOCAL VALVES) ───
+    const valves = readActiveValves(state)
+    const valveAreaL = Math.round(W * 0.052)
+    const valveAreaW = Math.round(W * 0.21)
+    const twoRows = valves.length > 4
+    const rows = twoRows ? [valves.slice(0, Math.ceil(valves.length / 2)), valves.slice(Math.ceil(valves.length / 2))] : [valves]
+
+    rows.forEach((rowValves, rowIdx) => {
+      const rTop = twoRows ? Math.round(H * (rowIdx === 0 ? 0.215 : 0.515)) : Math.round(H * 0.25)
+      const rBot = twoRows ? Math.round(H * (rowIdx === 0 ? 0.435 : 0.735)) : Math.round(H * 0.705)
+      const rH = rBot - rTop
+      const stepX = valveAreaW / Math.max(1, rowValves.length)
+      const tubeR = clamp(stepX * 0.265, 8, 16.5)
+      const firstX = valveAreaL + stepX * 0.5
+      const lastX = valveAreaL + stepX * (rowValves.length - 0.5)
+
+      // Brass upper & lower manifold bar
+      g.strokeStyle = '#634f34'
+      g.lineWidth = 3.6
+      g.beginPath()
+      g.moveTo(firstX, rTop - 11)
+      g.lineTo(lastX, rTop - 11)
+      g.moveTo(firstX, rBot + 11)
+      g.lineTo(lastX, rBot + 11)
+      if (rowIdx === 0) {
+        const midX = (firstX + lastX) / 2
+        g.moveTo(midX, topY + 8)
+        g.lineTo(midX, rTop - 11)
+      }
+      if (rowIdx === rows.length - 1) {
+        const midX = (firstX + lastX) / 2
+        g.moveTo(midX, rBot + 11)
+        g.lineTo(midX, botY - 9)
+      }
+      g.stroke()
+
+      rowValves.forEach((v, colIdx) => {
+        const vx = Math.round(valveAreaL + stepX * (colIdx + 0.5))
+        const voiceKey = `voice:${v.index}`
+        const audible = isAudible('voice', voiceKey)
+        const muted = mutedSet.has(voiceKey) || mutedSet.has('voice')
+        const soloed = soloSet.has(voiceKey)
+        const vHover = hoveredId === voiceKey
+
+        const targetEnergy = audible && v.singing ? clamp(0.45 + smoothVoice * 1.35, 0.45, 1) : audible ? 0.12 : 0.03
+        smoothValvePitch[v.index] += (v.normPitch - smoothValvePitch[v.index]) * Math.min(1, dt * 8)
+        smoothValveEnergy[v.index] += (targetEnergy - smoothValveEnergy[v.index]) * Math.min(1, dt * 9)
+        const energy = smoothValveEnergy[v.index]
+        const pitch = smoothValvePitch[v.index]
+        const col = v.color
+
+        // Phosphor radiance when singing
+        if (audible && energy > 0.16) {
+          const rg = g.createRadialGradient(vx, rTop + rH * (1 - pitch * 0.5), 3, vx, rTop + rH * 0.48, tubeR * 3.1)
+          rg.addColorStop(0, `${col}66`)
+          rg.addColorStop(1, 'rgba(5, 7, 11, 0)')
+          g.fillStyle = rg
+          g.fillRect(vx - tubeR * 3.1, rTop - 16, tubeR * 6.2, rH + 32)
+        }
+
+        // Brass caps
+        g.fillStyle = audible ? '#5a4830' : '#2a2a30'
+        g.fillRect(vx - tubeR - 1.5, rTop - 11, (tubeR + 1.5) * 2, 11)
+        g.fillRect(vx - tubeR - 1.5, rBot, (tubeR + 1.5) * 2, 11)
+
+        // Dark concrete glass tube interior
+        g.fillStyle = 'rgba(8, 14, 21, 0.92)'
+        g.fillRect(vx - tubeR, rTop, tubeR * 2, rH)
+        g.strokeStyle = vHover ? '#ffb347' : soloed ? '#ffe49e' : audible ? 'rgba(180, 212, 236, 0.5)' : 'rgba(72, 86, 98, 0.35)'
+        g.lineWidth = vHover || soloed ? 2.2 : 1.6
+        g.strokeRect(vx - tubeR, rTop, tubeR * 2, rH)
+
+        // Accordion bellows at base
+        const bellowsCount = twoRows ? 5 : 7
+        const bellowsStep = ((twoRows ? 4.4 : 5.8) + (audible ? energy * 1.8 : 0)) * (rH / (twoRows ? 110 : 185))
+        for (let b = 0; b < bellowsCount; b++) {
+          const by = rBot - 6 - b * bellowsStep
+          const bw = tubeR - 4 - (b % 2) * 3
+          g.strokeStyle = audible && b === bellowsCount - 1 && energy > 0.2 ? col : '#394b5b'
+          g.lineWidth = 2.0
+          g.beginPath()
+          g.moveTo(vx - bw, by)
+          g.lineTo(vx + bw, by)
+          g.stroke()
+        }
+
+        // Vertical rising pitch filament
+        const filBot = rBot - bellowsStep * (bellowsCount + 0.3)
+        const filSpan = Math.max(14, filBot - (rTop + 10))
+        const filTop = filBot - filSpan * (0.16 + 0.78 * pitch)
+        g.strokeStyle = audible ? col : '#2e3c47'
+        g.globalAlpha = audible ? 0.2 + 0.8 * energy : 0.35
+        if (audible) {
+          g.shadowColor = col
+          g.shadowBlur = 10 * energy
+        }
+        g.lineWidth = 4.6 + energy * 2.6
+        g.beginPath()
+        g.moveTo(vx, filTop)
+        g.lineTo(vx, filBot)
+        g.stroke()
+        if (audible && energy > 0.2) {
+          g.strokeStyle = '#ffffff'
+          g.lineWidth = 1.8
+          g.beginPath()
+          g.moveTo(vx, filTop + 2)
+          g.lineTo(vx, filBot - 2)
+          g.stroke()
+        }
+        g.shadowBlur = 0
+        g.globalAlpha = 1
+
+        // Physical breaker switch right beneath the lower brass cap
+        const brY = rBot + 20
+        drawBreaker(g, vx, brY, audible, muted, soloed, col)
+        addEtch(
+          v.name.toUpperCase(),
+          vx,
+          brY + 11,
+          'center',
+          vHover || soloed ? '#ffb347' : audible ? 'rgba(180, 206, 224, 0.62)' : 'rgba(100, 114, 126, 0.36)',
+        )
+
+        const noteTxt = audible && v.singing && v.note ? ` · sounding ${midiToNoteName(v.note.midi)}` : ''
+        const stateTxt = soloed ? ' [isolated]' : !audible ? ' [silenced]' : ''
+        addZone(
+          voiceKey,
+          vx - tubeR - 4,
+          rTop - 12,
+          (tubeR + 4) * 2,
+          rH + 40,
+          {
+            title: `THROAT · ${v.name.toUpperCase()} (${v.role})${stateTxt}`,
+            body: `${v.archetype}${noteTxt} — ${v.backstory}`,
+          },
+          { type: 'stem', key: voiceKey },
+        )
+      })
+    })
+
+    // ── 6. RIGHT BAY — THE 6 INSTRUMENT ENGINES & HALL VESSEL ─────────────
+    const bayL = Math.round(W * 0.675)
+    const bayR = Math.round(W * 0.95)
+    const bayW = bayR - bayL
+    const engTop = Math.round(H * 0.205)
+    const engBot = Math.round(H * 0.665)
+    const colGap = 10
+    const rowGap = 10
+    const cellW = Math.floor((bayW - colGap) / 2)
+    const cellH = Math.floor((engBot - engTop - rowGap * 2) / 3)
+
+    ENGINE_DEFS.forEach((def, idx) => {
+      const col = idx % 2
+      const row = Math.floor(idx / 2)
+      const ex = bayL + col * (cellW + colGap)
+      const ey = engTop + row * (cellH + rowGap)
+      const cx = ex + cellW / 2
+      const cy = ey + cellH / 2 - 4
+
+      const present = presentKinds.has(def.key)
+      const firing = soundingKinds.has(def.key)
+      const audible = isAudible(def.key)
+      const muted = mutedSet.has(def.key)
+      const soloed = soloSet.has(def.key)
+      const eHover = hoveredId === `eng:${def.key}`
+      const activeMotion = present && firing && audible && playing
+      const engCol = !audible ? '#3c4c59' : present ? def.color : '#384b5c'
+
+      // Dark concrete housing cell
+      g.fillStyle = 'rgba(8, 13, 19, 0.9)'
+      g.fillRect(ex, ey, cellW, cellH)
+      g.strokeStyle = eHover ? '#ffb347' : soloed ? '#ffe49e' : activeMotion ? engCol : '#283947'
+      g.lineWidth = eHover || soloed ? 2.1 : 1.5
+      g.strokeRect(ex, ey, cellW, cellH)
+
+      // Subtle glowing mechanical diagram unique to each engine
+      const rad = Math.min(cellW * 0.26, cellH * 0.34)
+      g.save()
+      if (activeMotion) {
+        g.shadowColor = engCol
+        g.shadowBlur = 7
+      }
+      g.strokeStyle = engCol
+      g.fillStyle = engCol
+      g.lineWidth = 1.9
+
+      if (def.key === 'bed') {
+        // Twin counter-rotating Band spools + glowing taut strand
+        const sR = Math.max(8, rad * 0.85)
+        const s1x = cx - sR * 1.45
+        const s2x = cx + sR * 1.45
+        const spin = activeMotion ? elapsed * 1.6 : 0
+        for (const [sx, dir] of [
+          [s1x, 1],
+          [s2x, -1],
+        ]) {
+          g.beginPath()
+          g.arc(sx, cy, sR, 0, TAU)
+          g.stroke()
+          for (let sp = 0; sp < 4; sp++) {
+            const a = spin * dir + (sp * Math.PI) / 2
+            g.beginPath()
+            g.moveTo(sx, cy)
+            g.lineTo(sx + Math.cos(a) * sR * 0.82, cy + Math.sin(a) * sR * 0.82)
+            g.stroke()
+          }
+        }
+        g.beginPath()
+        g.moveTo(s1x, cy - sR)
+        g.lineTo(s2x, cy - sR)
+        g.moveTo(s1x, cy + sR)
+        g.lineTo(s2x, cy + sR)
+        g.stroke()
+      } else if (def.key === 'drone') {
+        // Breathing ribbed Helmholtz bellows vessel
+        const breath = activeMotion ? Math.sin(elapsed * 1.3) * 3.5 + smoothMusic * 4 : 0
+        const wB = rad * 1.65 + breath
+        const hB = rad * 0.95
+        for (let r = -2; r <= 2; r++) {
+          const ry = cy + (r / 2.2) * hB
+          const rw = wB * (1 - Math.abs(r) * 0.14)
+          g.beginPath()
+          g.moveTo(cx - rw, ry)
+          g.lineTo(cx + rw, ry)
+          g.stroke()
+        }
+        g.beginPath()
+        g.arc(cx, cy, Math.max(3, 4 + breath * 0.4), 0, TAU)
+        g.fill()
+      } else if (def.key === 'drums') {
+        // Taut circular membrane + striking mallet arm
+        const strike = activeMotion ? beatPulse : 0
+        const dR = rad * (0.95 + strike * 0.14)
+        g.beginPath()
+        g.arc(cx - 4, cy, dR, 0, TAU)
+        g.stroke()
+        if (strike > 0.25) {
+          g.beginPath()
+          g.arc(cx - 4, cy, dR * 0.52, 0, TAU)
+          g.stroke()
+        }
+        // Pivoting mallet arm on right
+        const armAngle = -0.55 + strike * 0.45
+        const pivotX = cx + dR + 10
+        const pivotY = cy + 6
+        const headX = pivotX - Math.cos(armAngle) * (dR + 11)
+        const headY = pivotY - Math.sin(armAngle) * (dR + 11)
+        g.beginPath()
+        g.moveTo(pivotX, pivotY)
+        g.lineTo(headX, headY)
+        g.stroke()
+        g.beginPath()
+        g.arc(headX, headY, 3.2, 0, TAU)
+        g.fill()
+      } else if (def.key === 'pulse') {
+        // Sharp 8-point ticking star ratchet
+        const ticks = activeMotion ? Math.floor(elapsed * ((bpm || 90) / 30)) * (TAU / 8) : 0
+        g.beginPath()
+        for (let p = 0; p < 16; p++) {
+          const a = ticks + (p / 16) * TAU
+          const pr = p % 2 === 0 ? rad * 1.15 : rad * 0.5
+          const px = cx + Math.cos(a) * pr
+          const py = cy + Math.sin(a) * pr
+          if (p === 0) g.moveTo(px, py)
+          else g.lineTo(px, py)
+        }
+        g.closePath()
+        g.stroke()
+      } else if (def.key === 'bass') {
+        // Heavy oscillating bass pendulum beneath pivot
+        const swing = activeMotion ? Math.sin(elapsed * 2.2) * 0.55 : 0
+        const pTop = cy - rad * 0.9
+        const pLen = rad * 1.65
+        const bx = cx + Math.sin(swing) * pLen
+        const by = pTop + Math.cos(swing) * pLen
+        g.beginPath()
+        g.moveTo(cx - 12, pTop)
+        g.lineTo(cx + 12, pTop)
+        g.moveTo(cx, pTop)
+        g.lineTo(bx, by)
+        g.stroke()
+        g.beginPath()
+        g.arc(bx, by, 5.2, 0, TAU)
+        g.fill()
+      } else if (def.key === 'spoken') {
+        // Delicate fluttering glass reed filament
+        const quiver = activeMotion ? 3.6 + smoothVoice * 5 : 0.4
+        g.beginPath()
+        for (let i = 0; i <= 16; i++) {
+          const u = i / 16
+          const rx = cx - rad * 1.5 + u * rad * 3.0
+          const ry = cy + Math.sin(u * Math.PI * 3 + elapsed * 14) * quiver * Math.sin(u * Math.PI)
+          if (i === 0) g.moveTo(rx, ry)
+          else g.lineTo(rx, ry)
+        }
+        g.stroke()
+      }
+      g.shadowBlur = 0
+      g.restore()
+
+      // Physical breaker switch at bottom center of each engine bay
+      drawBreaker(g, cx, ey + cellH - 8, audible, muted, soloed, def.color)
+      const shortLbl = def.key === 'spoken' ? 'REED' : def.key === 'bed' ? 'BAND' : def.key.toUpperCase()
+      addEtch(
+        shortLbl,
+        ex + 6,
+        ey + 10,
+        'left',
+        eHover || soloed ? '#ffb347' : audible && present ? 'rgba(180, 206, 224, 0.62)' : 'rgba(100, 114, 126, 0.36)',
+      )
+
+      // Build timeless description for observer plaque
+      const meta = cachedScore.synthMeta[def.key]
+      let detail = present ? def.role : `${def.role} — resting quiet in this Song`
+      if (present && def.key === 'drums' && meta) {
+        detail = `${meta.style || 'rhythmic'} membrane${meta.kit ? ` · ${meta.kit}` : ''}${meta.groove !== undefined ? ` · cadence ${meta.groove + 1}` : ''}`
+      } else if (present && def.key === 'bass' && meta) {
+        detail = `${meta.style || 'deep'} pendulum · warmth ${Math.round((meta.warmth ?? 0.5) * 100)}%`
+      } else if (present && def.key === 'drone' && meta) {
+        detail = `bellows vessel · warmth ${Math.round((meta.warmth ?? 0.5) * 100)}%`
+      } else if (present && def.key === 'bed') {
+        const uniq = cachedScore.bedUseCount.size
+        detail = `${uniq} woven accompaniment spool${uniq === 1 ? '' : 's'}${session?.musicianism ? ` (${session.musicianism})` : ''}`
+      } else if (present && def.key === 'spoken') {
+        const isWhisp = cachedScore.spokenSpans.some((s) => s.whisper)
+        detail = isWhisp ? 'aspirated whisper reed' : 'spoken cadence reed'
+      }
+      const stLabel = soloed ? ' [isolated]' : !audible ? ' [silenced]' : ''
+
+      addZone(
+        `eng:${def.key}`,
+        ex,
+        ey,
+        cellW,
+        cellH,
+        {
+          title: `${def.name.toUpperCase()}${stLabel}`,
+          body: `${detail}. Click to ${audible ? 'silence' : 're-engage'}; shift-click to isolate.`,
+        },
+        { type: 'stem', key: def.key },
+      )
+    })
+
+    // ── 7. HALL & ECHO COIL VESSEL (Base of Right Bay) ────────────────────
+    const hallY = engBot + 10
+    const hallH = Math.max(24, botY - 16 - hallY)
+    const hallOn = stemState.spaceFxOn
+    const hallHover = hoveredId === 'spaceFx'
+    const hallActive = hallOn && playing && (hasActiveReverb || hasActiveEcho || smoothVoice > 0.08)
+
+    g.fillStyle = 'rgba(8, 13, 19, 0.9)'
+    g.fillRect(bayL, hallY, bayW, hallH)
+    g.strokeStyle = hallHover ? '#ffb347' : hallActive ? '#5fd0b4' : '#283947'
+    g.lineWidth = hallHover ? 2.1 : 1.5
+    g.strokeRect(bayL, hallY, bayW, hallH)
+
+    // Coiled helical spring spanning the Hall vessel
+    const spL = bayL + 12
+    const spR = bayR - 30
+    const spCy = hallY + hallH / 2
+    const spAmp = Math.max(4, hallH * 0.28)
+    g.strokeStyle = hallOn ? (hallActive ? '#5fd0b4' : '#53768a') : '#323f4b'
+    g.lineWidth = 1.8
+    if (hallActive) {
+      g.shadowColor = '#5fd0b4'
+      g.shadowBlur = 7
+    }
+    g.beginPath()
+    const coils = 22
+    for (let i = 0; i <= coils * 2; i++) {
+      const u = i / (coils * 2)
+      const sx = spL + (spR - spL) * u
+      const pulse = hallActive ? Math.sin(u * 10 - elapsed * 5) * 1.5 : 0
+      const sy = spCy + (i % 2 === 0 ? -spAmp : spAmp) + pulse
+      if (i === 0) g.moveTo(sx, spCy)
+      else g.lineTo(sx, sy)
+    }
+    g.stroke()
+    g.shadowBlur = 0
+    drawBreaker(g, bayR - 14, spCy, hallOn, !hallOn, false, '#5fd0b4')
+    addEtch('HALL', bayL + 6, hallY + 10, 'left', hallHover ? '#ffb347' : hallOn ? 'rgba(140, 212, 192, 0.62)' : 'rgba(100, 114, 126, 0.36)')
+
+    addZone(
+      'spaceFx',
+      bayL,
+      hallY,
+      bayW,
+      hallH,
+      {
+        title: `THE HALL & ECHO COIL${hallOn ? '' : ' [DRY]'}`,
+        body: hallOn
+          ? 'Resonant hall and tempo-locked echo chamber ringing across silence drops. Click to switch dry.'
+          : 'Bypassed — every voice and engine plays dry. Click to re-engage the Hall.',
+      },
+      { type: 'spaceFx' },
+    )
+
+    // ── 8. TOP-RIGHT CROWN — ACOUSTIC RELAY LATTICE & TACTUS SPIRE ────────
+    const relayL = bayL
+    const relayTop = topY + 14
+    const relayW = Math.round(bayW * 0.48)
+    const relayH = Math.max(24, engTop - relayTop - 10)
+    g.fillStyle = 'rgba(7, 12, 18, 0.88)'
+    g.fillRect(relayL, relayTop, relayW, relayH)
+    g.strokeStyle = hoveredId === 'relay' ? '#ffb347' : '#2f4556'
+    g.lineWidth = 1.4
+    g.strokeRect(relayL, relayTop, relayW, relayH)
+
+    // 8 columns × 5 rows of glowing acoustic relay lamps
+    const cols = 8
+    const lRows = 5
+    for (let c = 0; c < cols; c++) {
+      const level = Math.pow(clamp(smoothBands[c] * 2.2, 0, 1), 0.72)
+      const lit = Math.round(level * lRows)
+      const lx = relayL + ((c + 0.5) / cols) * relayW
+      for (let r = 0; r < lRows; r++) {
+        const ly = relayTop + relayH - ((r + 0.5) / lRows) * relayH
+        const on = r < lit
+        g.fillStyle = on ? (r >= lRows - 1 ? '#ffb347' : r >= lRows - 3 ? '#cfe6ff' : '#5fd0b4') : '#1c2a36'
+        g.beginPath()
+        g.arc(lx, ly, on ? 2.1 : 1.1, 0, TAU)
+        g.fill()
+      }
+    }
+    addZone(
+      'relay',
+      relayL,
+      relayTop,
+      relayW,
+      relayH,
+      {
+        title: 'ACOUSTIC RELAY LATTICE',
+        body: `Measuring live energy leaving the hull (voices ${Math.round(smoothVoice * 100)}% · accompaniment ${Math.round(smoothMusic * 100)}%).`,
+      },
+    )
+
+    // Tactus Broadcast Spire (placed cleanly left of the top-right knobs!)
+    const spireX = Math.round(relayL + relayW + (bayR - (relayL + relayW)) * 0.34)
+    const spireBaseY = engTop - 10
+    const spireTipY = topY + 20
+    g.strokeStyle = hoveredId === 'tactus' ? '#ffe49e' : '#658096'
+    g.lineWidth = 2.0
+    g.beginPath()
+    g.moveTo(spireX - 8, spireBaseY)
+    g.lineTo(spireX, spireTipY)
+    g.lineTo(spireX + 8, spireBaseY)
+    g.stroke()
+
+    // Radiating concentric dot-matrix Tactus waves
+    const waveCol = playing ? '#ffb347' : '#5b7280'
+    g.fillStyle = waveCol
+    g.shadowColor = waveCol
+    g.shadowBlur = 8
+    g.beginPath()
+    g.arc(spireX, spireTipY, 2.8 + beatPulse * 1.4, 0, TAU)
+    g.fill()
+    g.shadowBlur = 0
+
+    for (let k = 0; k < 3; k++) {
+      const p = (elapsed * 0.65 + k / 3) % 1
+      const wr = 6 + p * 22
+      g.strokeStyle = playing ? `rgba(255, 179, 71, ${((1 - p) * 0.72).toFixed(2)})` : 'rgba(91, 114, 128, 0.28)'
+      g.lineWidth = 1.6
+      g.beginPath()
+      g.arc(spireX, spireTipY, wr, -Math.PI * 0.85, -Math.PI * 0.15)
+      g.stroke()
+    }
+    addZone(
+      'tactus',
+      spireX - 24,
+      spireTipY - 14,
+      48,
+      spireBaseY - spireTipY + 18,
+      {
+        title: 'THE TACTUS BEACON',
+        body: 'Canonical broadcast clock keeping every distant listener aligned to the exact same instant in the Song.',
+      },
+    )
+
+    // Store hit zones for pointer interaction
+    hitZones = zones
+
+    // ── CONCRETE 6 px ROUND-DOT PHOSPHOR QUANTIZATION OVER LIVE SPACE ─────
+    const img = g.getImageData(0, 0, W, H).data
+    const out = outCtx
+    out.clearRect(0, 0, canvas.width, canvas.height)
+
+    // Sample every 3 offscreen px => exact 6 px round-dot grid on screen
+    const step = 3
+    const pitchX = step * scaleX
+    const pitchY = step * scaleY
+    const maxDotR = Math.min(pitchX, pitchY) * 0.45
+
+    for (let oy = 1; oy < H; oy += step) {
+      const rowOff = oy * W
+      const sy = (oy + 0.5) * scaleY
+      for (let ox = 1; ox < W; ox += step) {
+        const idx = (rowOff + ox) * 4
+        const a = img[idx + 3]
+        if (a < 22) continue // transparent gap — let the eternal cosmos breathe through!
+        const r = img[idx]
+        const gr = img[idx + 1]
+        const b = img[idx + 2]
+        const lum = (0.299 * r + 0.587 * gr + 0.114 * b) / 255
+        if (lum < 0.045) continue
+
+        const sx = (ox + 0.5) * scaleX
+        const radius = clamp(0.85 + Math.pow(lum, 0.72) * (maxDotR - 0.85), 0.85, maxDotR)
+        out.fillStyle = `rgba(${r},${gr},${b},${(a / 255).toFixed(2)})`
+        out.beginPath()
+        out.arc(sx, sy, radius, 0, TAU)
+        out.fill()
+      }
+    }
+
+    // Subtle Doto chassis engravings directly on the machine hull
+    out.save()
+    out.font = '700 10px "Doto", ui-monospace, monospace'
+    out.textBaseline = 'middle'
+    for (const et of etchings) {
+      out.textAlign = et.align
+      out.fillStyle = et.color
+      out.fillText(et.text, et.x, et.y)
+    }
+    out.restore()
+  }
+
+  // ── LOWER GIRDER DOM UPDATES ─────────────────────────────────────────────
+
+  function updateDom(state, dt) {
+    const session = state?.session
     const iterationStr = state?.iteration?.iteration ?? session?.iterations?.[0]?.iteration ?? '0'
     const wheels = counterWheelsOf(iterationStr, WHEEL_COUNT)
     for (let i = 0; i < WHEEL_COUNT; i++) {
@@ -2434,92 +2182,41 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
       node.strip.style.transform = `translateY(${(-next * 100).toFixed(2)}%)`
     }
 
-    // Live BPM pulse & traveling pipeline signal pips
-    const partTempo = state?.part?.tempo !== undefined ? state.part.tempo : session?.tempo
-    const isSilent = state?.part?.type === 'silence' || !state?.playing
-    const bpm = isSilent || partTempo === null ? 0 : Number(partTempo) || 0
-    if (bpm > 0 && !reducedMotion()) {
-      beatPhase = (beatPhase + dt * (bpm / 60)) % 1
-      pipPhase = (pipPhase + dt * (bpm / 60) * 3) % Math.max(1, busPips.length)
-    }
-    beatDot.classList.toggle('hit', bpm > 0 && beatPhase < 0.22)
-    if (!reducedMotion() && state?.playing) {
-      const activePip = Math.floor(pipPhase) % Math.max(1, busPips.length)
-      for (let i = 0; i < busPips.length; i++) {
-        busPips[i].classList.toggle('on', i === activePip || i === (activePip + 3) % busPips.length)
-      }
+    const songText = session?.song ? BigInt(session.song).toLocaleString('en') : '—'
+    if (songText !== lastCounterSong) {
+      lastCounterSong = songText
+      counterSong.innerHTML = `song <strong>${songText}</strong>`
     }
 
-    // Top telemetry pills
-    clockPill.textContent = `${fmtClock(t)} / ${fmtClock(session?.seconds || total)}`
-    pacePill.textContent = partTempo === null ? 'free time' : bpm ? `${bpm} bpm` : `${session?.tempo || '—'} bpm`
-    const mode = state?.part?.mode || session?.mode || '—'
-    const pat = state?.part?.pattern || session?.pattern
-    modePill.textContent = pat && pat !== 'free' ? `${mode} · ${pat}` : mode
+    stampName.textContent = session?.name || (session?.song ? `Song ${songText}` : 'standing by')
+    const partType = state?.part?.type ?? ''
+    const tempo = state?.part?.tempo !== undefined ? state.part.tempo : session?.tempo
+    const pace = tempo === null ? 'free time' : tempo ? `${tempo} pulse` : ''
+    const mode = state?.part?.mode ?? session?.mode ?? ''
+    stampMeta.textContent = [partType, pace, mode].filter(Boolean).join(' · ')
 
-    // Arrangement timeline playhead + active part highlight
-    timelinePlayhead.style.left = `${progressPct.toFixed(2)}%`
-    for (const ph of matrixPlayheads) ph.style.left = `${progressPct.toFixed(2)}%`
-    let activePart = null
-    for (const { el, part } of partNodes) {
-      const isNow = t >= part.start && t < part.end
-      el.classList.toggle('active', isNow)
-      if (isNow) activePart = part
-    }
-    const compBits = [activePart?.type || state?.part?.type || '—', activePart?.pattern, activePart?.motif].filter(Boolean)
-    compSubEl.textContent = compBits.join(' · ')
-    partStampEl.textContent = activePart ? `${activePart.type} · ${activePart.mode}` : state?.playing ? 'airing live' : 'standing by'
-
-    // Score & Two-Voice Guide canvas
-    const activeByVoice = drawScoreCanvas(state)
-
-    // Update live Chimera singer rows
-    for (const sNode of singerNodes) {
-      const note = activeByVoice.get(sNode.index)
-      const sounding = Boolean(note && state?.playing)
-      sNode.row.classList.toggle('sounding', sounding)
-      sNode.led.classList.toggle('on', sounding)
-      sNode.noteEl.textContent = sounding ? (note.flow ? 'flow' : midiToNoteName(note.midi)) : '—'
+    // Update engraved observer plaque from hovered assembly or default Song summary
+    const hoveredZone = hoveredId ? hitZones.find((z) => z.id === hoveredId) : null
+    const pTitle = hoveredZone ? hoveredZone.plaque.title : session ? `SONG ${songText}` : 'APPARATUS'
+    const pBody = hoveredZone
+      ? hoveredZone.plaque.body
+      : session
+        ? `${session.arrangementTitle || session.arrangement || 'The Song as it always was'} · ${(session.mood ?? []).slice(0, 3).join(', ')}`
+        : 'Drifting in silence — waiting for the next Song.'
+    const pSig = `${Boolean(hoveredZone)}|${pTitle}|${pBody}`
+    if (pSig !== lastPlaqueSig) {
+      lastPlaqueSig = pSig
+      plaqueEl.classList.toggle('lit', Boolean(hoveredZone))
+      plaqueText.innerHTML = ''
+      const strong = document.createElement('strong')
+      strong.textContent = pTitle
+      plaqueText.append(strong, document.createTextNode(pBody))
     }
 
-    // Update live Musical Components activity LEDs & active Mix FX stamp
-    const activeKinds = new Set()
-    const activeMixTags = new Set()
-    for (const b of cachedScore.trackBlocks) {
-      if (t >= b.at - 0.05 && t <= b.tailEnd) {
-        activeKinds.add(b.kind)
-        if (b.mix?.reverb) activeMixTags.add(`rev ${Math.round(b.mix.reverb * 100)}%`)
-        if (b.mix?.echo) activeMixTags.add(`echo ${b.mix.echoBeats || 0.75}b`)
-        if (b.mix?.filter !== undefined && b.mix.filter < 0.99) activeMixTags.add('lp-flt')
-      }
-    }
-    for (const [key, node] of stemNodes) {
-      if (key === 'spaceFx') continue
-      const firing = state?.playing && activeKinds.has(key)
-      node.row.classList.toggle('sounding', firing)
-      node.led.classList.toggle('on', firing)
-    }
-    fxSendStamp.textContent = activeMixTags.size ? [...activeMixTags].join(' · ') : 'dry · tactus synced'
-
-    // Update synced master FX GR meters
-    if (fxControls && rack) {
-      const m = rack.meters?.()
-      if (m) {
-        fxControls.glueCard.setGr(m.glueGr)
-        fxControls.limCard.setGr(m.limiterGr)
-      }
-    }
-
-    // Spectrum + VU readout
-    vuReadoutEl.textContent = `v ${Math.round(smoothVoice * 100)}% · m ${Math.round(smoothMusic * 100)}%`
-    drawSpectrumCanvas()
-
-    // Live lyric & Rezzy DJ word slit
+    // Recessed word slit (live singing / spoken / Rezzy words)
     const introSpeech = state?.intro?.speech
     const rezzySpeaking = introSpeech && Number.isFinite(state?.rawT) && state.rawT < 0
-    const lines = rezzySpeaking
-      ? [{ kind: 'dj', text: `rezzy: ${introSpeech.words}` }]
-      : (getWords?.() ?? [])
+    const lines = rezzySpeaking ? [{ kind: 'dj', text: `rezzy: ${introSpeech.words}` }] : (getWords?.() ?? [])
     const sig = lines.map((l) => `${l.kind}:${l.text}`).join('\n')
     if (sig !== lastWordSig) {
       lastWordSig = sig
@@ -2527,11 +2224,11 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
         ...lines.map((line, idx) => {
           const isLast = idx === lines.length - 1
           const div = document.createElement('div')
-          div.className = `rv-slit-line${!isLast ? ' older' : ''}${line.kind === 'spoken' ? ' spoken' : ''}${line.kind === 'dj' ? ' dj' : ''}${line.kind === 'bridge' || line.kind === 'interlude' ? ' bridge' : ''}`
+          div.className = `slit-line${!isLast ? ' older' : ''}${line.kind === 'spoken' ? ' spoken' : ''}${line.kind === 'dj' ? ' dj' : ''}${line.kind === 'bridge' || line.kind === 'interlude' ? ' bridge' : ''}`
           div.textContent = line.text
           if (isLast && line.text && line.kind !== 'bridge' && line.kind !== 'interlude') {
             const cur = document.createElement('span')
-            cur.className = 'rv-cursor'
+            cur.className = 'slit-cursor'
             div.appendChild(cur)
           }
           return div
@@ -2539,10 +2236,6 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
       )
     }
   }
-
-  buildStemList(new Set(), true)
-  buildFxRack()
-  stems?.subscribe?.(syncStemButtons)
 
   function loop(ts) {
     if (!active) return
@@ -2555,7 +2248,10 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
     const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.033
     lastTs = ts
     lastDrawTs = ts
-    tick(getState?.() ?? {}, getAudioLevels?.() ?? {}, dt)
+    resize()
+    const state = getState?.() ?? {}
+    drawFrame(state, getAudioLevels?.() ?? {}, dt)
+    updateDom(state, dt)
   }
 
   function setActive(next) {
@@ -2567,13 +2263,17 @@ export function createRadioView({ getState, getAudioLevels, getWords, rack, stem
     if (active) {
       lastTs = 0
       lastDrawTs = 0
-      window.space?.setPaused?.(true)
-      tick(getState?.() ?? {}, getAudioLevels?.() ?? {}, 0.033)
+      resize()
+      syncRestoreBtn()
+      // Keep the eternal cosmic background alive behind the concrete dot-matrix apparatus!
+      window.space?.setPaused?.(false)
+      const state = getState?.() ?? {}
+      drawFrame(state, getAudioLevels?.() ?? {}, 0.033)
+      updateDom(state, 0.033)
       rafId = requestAnimationFrame(loop)
     } else {
       if (rafId) cancelAnimationFrame(rafId)
       rafId = 0
-      window.space?.setPaused?.(false)
     }
     onToggle?.(active)
   }
