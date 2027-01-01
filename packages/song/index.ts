@@ -933,6 +933,38 @@ async function pickFinnishChorus(
   throw new NoVerseFits(`no Finnish chorus could be written to fit its bars, after "${rest[0] ?? opening}"`)
 }
 
+const shortSpanishVerse = [
+  'La luz cae sin cesar,',
+  'un eco en el cristal,',
+  'el mar vuelve a cantar,',
+  'la voz sigue igual.',
+].join('\n')
+
+async function spanishCounted(
+  fitting: Fitting | undefined,
+  part: 'verse' | 'chorus',
+  lines: readonly string[],
+  { from = 0, grace = false } = {},
+) {
+  if (!fitting?.measure) return undefined
+  const counts = fitting[part]
+  if (!counts.length) return undefined
+  const told: string[] = []
+  for (const [i, line] of lines.entries()) {
+    const fit = await fitting.check(part, from + i, line)
+    if (fit === 'fits' || (fit === 'grace' && grace)) continue
+    const syllables = await fitting.measure(line).catch(() => undefined)
+    const most = counts[(from + i) % counts.length]?.most
+    if (syllables === undefined || most === undefined) continue
+    told.push(
+      syllables > most
+        ? `verso ${from + i + 1} fue demasiado largo (${syllables} sílabas, máximo ${most} — acórtalo a ${most <= 7 ? '2–3 palabras cortas' : '3–4 palabras'})`
+        : `verso ${from + i + 1} (${syllables} sílabas) no encajó en el compás — hazlo más sencillo con palabras cortas`,
+    )
+  }
+  return told.length ? `El intento anterior no cupo en los compases: ${told.join('; ')}. Cuenta las sílabas otra vez.` : undefined
+}
+
 async function writeSpanishVerse(
   previous: string,
   mood: readonly string[],
@@ -986,24 +1018,61 @@ async function writeSpanishVerse(
   }
 
   const esMinLength = minLineLength(fitting?.verse)
+  const sparseEsVerse = Boolean(
+    fitting?.verse?.length && Math.max(...openIndices.map((idx) => fitting.verse[idx % fitting.verse.length]!.target)) <= 7,
+  )
   const written = await editVerse(promptInput, instruction, 0.95, {
     lines: expectedLines,
     minLength: esMinLength,
     accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom })),
+    advise: (lines) => spanishCounted(fitting, 'verse', lines, { from: fitFrom, grace: false }),
   })
   if (written !== promptInput) return finish(written)
   if (!fitting) return refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : fallbackVerse
 
-  const graced = await editVerse(promptInput, instruction, 0.95, {
+  const retryEsInput = sparseEsVerse ? `Escribe ${expectedLines} versos cortos (2–3 palabras cortas) en español.` : promptInput
+  const graced = await editVerse(retryEsInput, instruction, 0.95, {
     lines: expectedLines,
     patience: 6,
     minLength: Math.min(esMinLength, 8),
     accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true })),
+    advise: (lines) => spanishCounted(fitting, 'verse', lines, { from: fitFrom, grace: true }),
   })
-  if (graced !== promptInput) return finish(graced)
+  if (graced !== retryEsInput) return finish(graced)
+  const canRelax = Boolean(fitting.checkRelaxed || resting.length || deep.length)
+  if (canRelax) {
+    console.warn(`writeSpanishVerse: relaxing sparse/wear constraints`)
+    const relaxedInstruction = [
+      temporary
+        ? 'Eres compositor y escribes versos originales en español.'
+        : 'Eres la mente que escribe la letra de una canción que nunca termina en español.',
+      `El clima de la canción es ${mood.join(' y ')}.`,
+      guidance ?? '',
+      fitting.checkRelaxed ? 'Cada verso debe ser breve: 2–4 palabras cortas (6–10 sílabas).' : countLine,
+      `Escribe únicamente en español natural y cantable. Devuelve exactamente ${expectedLines} versos.`,
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const relaxed = await editVerse(retryEsInput, relaxedInstruction, 0.95, {
+      lines: expectedLines,
+      patience: 6,
+      minLength: Math.min(esMinLength, 6),
+      accept: async (lines) => safe(lines) && (await fitsAll(fitting, 'verse', lines, { from: fitFrom, grace: true, relaxed: true })),
+      advise: (lines) => spanishCounted(fitting, 'verse', lines, { from: fitFrom, grace: true }),
+    })
+    if (relaxed !== retryEsInput) return finish(relaxed)
+  }
   const fallback = refrainLock ? assembleRefrainVerse(fallbackOpen(), refrainLock) : fallbackVerse
   if (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true })) return fallback
   if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', fallback.split('\n'), { grace: true, relaxed: true }))) return fallback
+  const shortFallback = refrainLock
+    ? assembleRefrainVerse(
+        openIndices.map((idx) => shortSpanishVerse.split('\n')[idx % 4]!),
+        refrainLock,
+      )
+    : shortSpanishVerse
+  if (await fitsAll(fitting, 'verse', shortFallback.split('\n'), { grace: true })) return shortFallback
+  if (fitting.checkRelaxed && (await fitsAll(fitting, 'verse', shortFallback.split('\n'), { grace: true, relaxed: true }))) return shortFallback
   throw new NoVerseFits(`no Spanish verse could be written to fit its bars, after "${fallbackVerse.split('\n')[0]}"`)
 }
 
@@ -1155,6 +1224,7 @@ export async function writeExtraPart(
   lang: 'en' | 'fi' | 'es' = 'en',
   guidance?: string,
   seeds?: ExtraSeeds,
+  echoLines?: readonly string[],
 ): Promise<string> {
   const { part, lines, instruction, spoken, counts, check, measure, say } = ask
   const seedPool = seeds?.[part]?.length
@@ -1206,7 +1276,9 @@ export async function writeExtraPart(
             ...(focus ? [`Inspírate en este recuerdo sin nombrarlo literalmente: ${focus.memory}`] : []),
             ...(resting.length ? [`Deja descansar estas palabras: ${resting.slice(0, 8).join(', ')}.`] : []),
             ...(!spoken && counts?.length
-              ? [`Cada verso debe rondar ${counts.map((c) => c.target).join(', ')} sílabas (máximo ${counts.map((c) => c.most).join(', ')}).`]
+              ? [
+                  `Escribe versos breves (${Math.max(...counts.map((c) => c.target)) <= 7 ? '2–3 palabras cortas' : '3–5 palabras'}): alrededor de ${counts.map((c) => c.target).join(', ')} sílabas (máximo ${counts.map((c) => c.most).join(', ')}).`,
+                ]
               : []),
           ]
         : [
@@ -1265,6 +1337,7 @@ export async function writeExtraPart(
       minLength,
       maxLength,
       patience: 4,
+      advise,
       accept: async (candidate) => {
         if (lang === 'fi' && candidate.some(hasEnglishDrift)) return false
         if (counts?.length && measure) {
@@ -1286,6 +1359,12 @@ export async function writeExtraPart(
   if (previous) return previous
   if (seedPool?.length) {
     return Array.from({ length: lines }, (_, i) => seedPool[i % seedPool.length]!).join('\n')
+  }
+  const usableEcho = echoLines?.map((l) => l.trim()).filter(Boolean)
+  if (usableEcho?.length) {
+    // Prefer the shortest freshly written lines of this Song so they fit tight refrain / pre-chorus bars
+    const byLength = [...usableEcho].sort((a, b) => a.length - b.length)
+    return Array.from({ length: lines }, (_, i) => byLength[i % byLength.length]!).join('\n')
   }
   throw new Error(`the mind could not write ${lines} line(s) for ${part}`)
 }
@@ -1392,7 +1471,7 @@ export async function writeLyrics(
               ask.name,
               lock && ask.part === 'verse' && ask.lines === 4
                 ? await writeFinnishVerse(previous.finalChorus, mood, resting, memories, focusOf(4 + idx), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse, finalChorus], lock)
-                : await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+                : await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds, firstVerse.split('\n')),
             ] as const),
           )
         : Promise.resolve([]),
@@ -1415,7 +1494,7 @@ export async function writeLyrics(
               ask.name,
               lock && ask.part === 'verse' && ask.lines === 4
                 ? await writeSpanishVerse(previous.finalChorus, mood, resting, memories, focusOf(4 + idx), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, [firstVerse, secondVerse, thirdVerse, finalChorus], lock)
-                : await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+                : await writeExtraPart(ask, '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds, firstVerse.split('\n')),
             ] as const),
           )
         : Promise.resolve([]),
@@ -1437,7 +1516,7 @@ export async function writeLyrics(
               ask.name,
               lock && ask.part === 'verse' && ask.lines === 4
                 ? await writeVerse(previous.finalChorus, mood, resting, memories, focusOf(4 + idx), deep, forField('finalChorus', 'verse'), guidance, temporary, lexicon, avoid, lock)
-                : await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds),
+                : await writeExtraPart(ask, previous.extra?.[ask.name] ?? '', mood, resting, memories, focusOf(4 + idx), deep, lang, guidance, seeds, firstVerse.split('\n')),
             ] as const),
           )
         : Promise.resolve([]),
