@@ -717,7 +717,7 @@ const voiceKeyOf = (recording) =>
 
 const choir = { throats: undefined, dict: undefined, dictText: undefined, idle: [], takes: [], jobs: new Map(), next: 0, failed: false }
 
-/** Whether a take needs the English CMU dictionary (Finnish uses Chimera's built-in G2P). */
+/** Whether a take needs the English CMU dictionary (Finnish and Spanish use Chimera's built-in G2P). */
 const needsCmudict = (take) => !take?.lang || take.lang === 'en'
 
 /** Compiles Chimera WASM once on the main thread so all Workers instantiate instantly. */

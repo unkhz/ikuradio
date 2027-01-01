@@ -47,7 +47,7 @@ export async function openThroat(engine, dictionary = '') {
   return {
     /** Loads the English CMU dictionary lazily if the throat was opened without it. */
     loadDictionary,
-    /** Expands `lyrics` in `lang` (`'en'`, `'fi'`, `'tr'`) into Chimera IPA syllables. */
+    /** Expands `lyrics` in `lang` (`'en'`, `'fi'`, `'es'`, `'tr'`) into Chimera IPA syllables. */
     syllables(lyrics, lang = 'en') {
       return call({ fn: 'lyricsToSyllables', text: lyrics, lang })
     },

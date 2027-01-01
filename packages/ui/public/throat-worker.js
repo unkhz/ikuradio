@@ -4,7 +4,7 @@
 // as samples.
 
 import { openThroat, sampleRate } from './throat.js'
-import { performTake, safeThroat } from './choir.js'
+import { performTake, reconcileSyllableMismatch, safeThroat } from './choir.js'
 import { measureVoice } from './mix.js'
 
 let throat
@@ -22,16 +22,17 @@ onmessage = async ({ data }) => {
   const { job, take, body, dictionary, plan } = data
   try {
     if (dictionary) throat.loadDictionary(dictionary)
-    let score = take
-    if (plan) {
-      let syllables = take.syllables
-      if (!syllables && take.lyrics) {
-        try {
-          syllables = throat.syllables(take.lyrics, take.lang ?? 'en')
-        } catch {}
-      }
-      score = performTake(take, plan, syllables)
+    let syllables = take.syllables
+    if (!syllables && take.lyrics && (plan || take.lang === 'es')) {
+      try {
+        syllables = throat.syllables(take.lyrics, take.lang ?? 'en')
+      } catch {}
     }
+    // Reconcile any legacy archived syllable/note mismatch (e.g., early Spanish takes
+    // composed before `notes.rs` routed `Lang::Es` through `SpanishG2P`) — no-op when aligned.
+    const aligned = syllables ? reconcileSyllableMismatch(take, syllables) : { take, syllables }
+    const baseTake = aligned.take
+    const score = plan ? performTake(baseTake, plan, aligned.syllables) : baseTake
     let samples
     const prepareForChimera = (s) => {
       if (!s) return s
@@ -44,7 +45,7 @@ onmessage = async ({ data }) => {
       samples = throat.sing(prepareForChimera(score), body)
     } catch (error) {
       if (!plan) throw error
-      samples = throat.sing(prepareForChimera(take), body)
+      samples = throat.sing(prepareForChimera(baseTake), body)
     }
     const metrics = measureVoice(samples, sampleRate)
     postMessage({ job, samples, metrics }, [samples.buffer])

@@ -4,6 +4,7 @@ import {
   namedSingersFor,
   performTake,
   planChoirPerformance,
+  reconcileSyllableMismatch,
   safeThroat,
   songStyleOf,
   takeOccurrenceKey,
@@ -406,5 +407,36 @@ describe('live choir performance (choir.js)', () => {
     // Still preserves bright-vs-warm distinction
     expect(sharp.brightness).toBeGreaterThan(warm.brightness + 0.1)
     expect(sharp.epilarynx).toBeGreaterThan(warm.epilarynx + 0.08)
+  })
+
+  it('reconciles legacy archived syllable/note mismatches while conserving exact total beats', () => {
+    const baseTake = {
+      bpm: 84,
+      lang: 'es',
+      lyrics: 'Cruzan sombras',
+      notes: [
+        [60, 0.5],
+        [62, 1.0],
+        [64, 2.0],
+        [0, 1.5],
+      ],
+    }
+    // Exact match is a no-op
+    const exact = reconcileSyllableMismatch(baseTake, sampleSyllables(3))
+    expect(exact.take).toBe(baseTake)
+
+    // More syllables than sounding notes (e.g., 5 vs 3): splits longest notes cleanly, preserving total beats
+    const more = reconcileSyllableMismatch(baseTake, sampleSyllables(5))
+    expect(more.take.notes.filter(([m]: [number, number]) => m > 0)).toHaveLength(5)
+    expect(more.syllables).toHaveLength(5)
+    const sumBeats = (ns: [number, number][]) => ns.reduce((a, [, b]) => a + b, 0)
+    expect(sumBeats(more.take.notes)).toBeCloseTo(sumBeats(baseTake.notes as [number, number][]), 3)
+
+    // Fewer syllables than sounding notes (e.g., 2 vs 3): inserts "~" melisma continuation on longest note
+    const fewer = reconcileSyllableMismatch(baseTake, sampleSyllables(2))
+    expect(fewer.take.notes.filter(([m]: [number, number]) => m > 0)).toHaveLength(3)
+    expect(fewer.syllables).toHaveLength(3)
+    expect(fewer.syllables.some((s: { text: string; melisma?: boolean }) => s.text === '~' && s.melisma)).toBe(true)
+    expect(sumBeats(fewer.take.notes)).toBeCloseTo(sumBeats(baseTake.notes as [number, number][]), 3)
   })
 })

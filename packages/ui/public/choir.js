@@ -1042,3 +1042,84 @@ export function performTake(take, plan, syllables) {
     ...(take.body !== undefined ? { body: take.body } : {}),
   })
 }
+
+/**
+ * Reconciles a syllable-to-note count mismatch on legacy archived takes (e.g., early
+ * Spanish Songs recorded before `notes.rs` routed `Lang::Es` through `SpanishG2P`).
+ * No-op whenever `syllables.length === sounding`. Preserves exact total beat duration:
+ * - If more syllables than notes: splits the longest sounding note in half (same pitch)
+ *   until counts match.
+ * - If fewer syllables than notes: extends the syllable standing on the longest sounding
+ *   note with a `"~"` melisma continuation syllable (moving coda & end flags to the tail).
+ */
+export function reconcileSyllableMismatch(take, syllables) {
+  if (!take?.notes?.length || !Array.isArray(syllables) || !syllables.length) {
+    return { take, syllables }
+  }
+  const soundingCount = take.notes.filter((n) => n[0] > 0).length
+  if (soundingCount === 0 || soundingCount === syllables.length) {
+    return { take, syllables }
+  }
+
+  const notes = take.notes.map((n) => [n[0], n[1]])
+  const syls = syllables.map((s) => ({
+    ...s,
+    onset: Array.isArray(s.onset) ? [...s.onset] : [],
+    coda: Array.isArray(s.coda) ? [...s.coda] : [],
+  }))
+
+  let curSounding = soundingCount
+  let guard = 0
+  while (syls.length > curSounding && guard++ < 64) {
+    let bestIdx = -1
+    let bestBeats = -1
+    for (let i = 0; i < notes.length; i++) {
+      if (notes[i][0] > 0 && notes[i][1] > bestBeats) {
+        bestBeats = notes[i][1]
+        bestIdx = i
+      }
+    }
+    if (bestIdx < 0) break
+    const [midi, dur] = notes[bestIdx]
+    const firstHalf = round4(dur / 2)
+    const secondHalf = round4(dur - firstHalf)
+    notes.splice(bestIdx, 1, [midi, firstHalf], [midi, secondHalf])
+    curSounding++
+  }
+
+  guard = 0
+  while (syls.length < curSounding && guard++ < 64) {
+    let bestSylIdx = -1
+    let bestBeats = -1
+    let sIdx = 0
+    for (let i = 0; i < notes.length; i++) {
+      if (notes[i][0] <= 0) continue
+      if (sIdx < syls.length && notes[i][1] > bestBeats) {
+        bestBeats = notes[i][1]
+        bestSylIdx = sIdx
+      }
+      sIdx++
+    }
+    if (bestSylIdx < 0) bestSylIdx = syls.length - 1
+    const base = syls[bestSylIdx]
+    const cont = {
+      text: '~',
+      onset: [],
+      nucleus: { ...base.nucleus },
+      coda: base.coda,
+      melisma: true,
+      wordEnd: base.wordEnd,
+      phraseEnd: base.phraseEnd,
+      ...(base.offglideShare !== undefined ? { offglideShare: base.offglideShare } : {}),
+    }
+    base.coda = []
+    base.wordEnd = false
+    base.phraseEnd = false
+    syls.splice(bestSylIdx + 1, 0, cont)
+  }
+
+  return {
+    take: { ...take, notes, syllables: syls },
+    syllables: syls,
+  }
+}
